@@ -5,6 +5,7 @@ struct ContentView: View {
     @State private var navigationPath: [UUID] = []
     @AppStorage("muse-accounts:ios:selected-workspace:v1") private var storedSelectedGroup = ""
     @AppStorage("muse-accounts:ios:sort-order:v1") private var storedSortOrder = ProfileSortOrder.name.rawValue
+    @State private var favoriteFilter = ProfileFavoriteFilter.all
     @State private var editorProfile: MuseProfile?
     @State private var isShowingEditor = false
     @State private var isShowingWorkspaceManager = false
@@ -32,7 +33,10 @@ struct ContentView: View {
             uniqueKeysWithValues: store.profiles.enumerated().map { ($0.element.id, $0.offset) }
         )
         return store.profiles
-            .filter { selectedGroup == nil || $0.group == selectedGroup }
+            .filter {
+                (selectedGroup == nil || $0.group == selectedGroup)
+                    && (favoriteFilter == .all || $0.isFavorite)
+            }
             .sorted { first, second in
                 if sortOrder == .recentlyOpened {
                     switch (first.lastOpenedAt, second.lastOpenedAt) {
@@ -89,6 +93,9 @@ struct ContentView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     workspaceFilter
+                }
+                ToolbarItem(placement: .topBarLeading) {
+                    favoriteFilterMenu
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     sortMenu
@@ -153,9 +160,15 @@ struct ContentView: View {
         ScrollView {
             if visibleProfiles.isEmpty {
                 ContentUnavailableView(
-                    "当前工作区暂无账号",
+                    favoriteFilter == .favorites
+                        ? (selectedGroup == nil ? "暂无收藏账号" : "当前工作区暂无收藏账号")
+                        : "当前工作区暂无账号",
                     systemImage: "person.crop.rectangle.stack",
-                    description: Text("添加账号或切换工作区。")
+                    description: Text(
+                        favoriteFilter == .favorites
+                            ? "收藏的账号会显示在这里。"
+                            : "添加账号或切换工作区。"
+                    )
                 )
                 .padding(.top, 32)
             } else {
@@ -260,6 +273,26 @@ struct ContentView: View {
             Label(selectedGroup ?? "工作区", systemImage: "folder")
         }
         .accessibilityLabel("按工作区筛选")
+    }
+
+    private var favoriteFilterMenu: some View {
+        Menu {
+            ForEach(ProfileFavoriteFilter.allCases) { filter in
+                Button {
+                    favoriteFilter = filter
+                } label: {
+                    if favoriteFilter == filter {
+                        Label(filter.title, systemImage: "checkmark")
+                    } else {
+                        Text(filter.title)
+                    }
+                }
+            }
+        } label: {
+            Image(systemName: favoriteFilter == .favorites ? "star.fill" : "star")
+                .foregroundStyle(favoriteFilter == .favorites ? .yellow : .primary)
+        }
+        .accessibilityLabel("收藏筛选：\(favoriteFilter.title)")
     }
 
     private var sortMenu: some View {
@@ -469,6 +502,22 @@ private struct ProfileRowContent: View {
 
 #Preview {
     ContentView()
+}
+
+private enum ProfileFavoriteFilter: String, CaseIterable, Identifiable {
+    case all
+    case favorites
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .all:
+            return "全部账号"
+        case .favorites:
+            return "仅收藏账号"
+        }
+    }
 }
 
 private enum ProfileSortOrder: String, CaseIterable, Identifiable {
