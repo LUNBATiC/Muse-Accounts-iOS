@@ -118,8 +118,23 @@ final class ProfileStore: ObservableObject {
         saveProfiles()
     }
 
+    func updateLatestMessagePreview(_ id: UUID, text: String) {
+        let normalizedText = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        let preview = String(normalizedText.prefix(240))
+        guard !preview.isEmpty,
+              let index = profiles.firstIndex(where: { $0.id == id }),
+              profiles[index].latestMessagePreview != preview else {
+            return
+        }
+        profiles[index].latestMessagePreview = preview
+        saveProfiles()
+    }
+
     func clearSession(_ id: UUID) {
-        guard profiles.contains(where: { $0.id == id }), #available(iOS 17.0, *) else { return }
+        guard let index = profiles.firstIndex(where: { $0.id == id }) else { return }
+        profiles[index].latestMessagePreview = nil
+        saveProfiles()
+        guard #available(iOS 17.0, *) else { return }
         WKWebsiteDataStore(forIdentifier: id)
             .removeData(
                 ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(),

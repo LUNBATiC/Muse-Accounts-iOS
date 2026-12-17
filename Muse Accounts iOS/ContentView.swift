@@ -98,8 +98,8 @@ struct ContentView: View {
                     profileList
                 }
             }
-            .navigationTitle("Muse 账号")
-            .navigationBarTitleDisplayMode(.large)
+            .navigationTitle("")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     workspaceFilter
@@ -125,9 +125,11 @@ struct ContentView: View {
             }
             .navigationDestination(for: UUID.self) { profileID in
                 if let profile = store.profile(with: profileID) {
-                    MuseAccountView(profile: profile) {
-                        finishPendingSessionClear(profileID)
-                    }
+                    MuseAccountView(
+                        profile: profile,
+                        onLatestMessageChanged: { store.updateLatestMessagePreview(profileID, text: $0) },
+                        onSessionViewClosed: { finishPendingSessionClear(profileID) }
+                    )
                     .onAppear { store.markOpened(profileID) }
                 } else {
                     ContentUnavailableView("账号不存在", systemImage: "person.crop.circle.badge.questionmark")
@@ -600,6 +602,14 @@ private struct ProfileRowContent: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
+
+                Label(
+                    profile.latestMessagePreview ?? "打开账号后同步最近消息",
+                    systemImage: "text.bubble"
+                )
+                .font(.caption)
+                .foregroundStyle(profile.latestMessagePreview == nil ? .tertiary : .secondary)
+                .lineLimit(2)
 
                 Label(
                     isOpen ? "正在使用" : (profile.hasBeenOpened ? "已打开过" : "未打开"),

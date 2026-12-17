@@ -4,6 +4,7 @@ import WebKit
 struct MuseWebView: UIViewRepresentable {
     let profileID: UUID
     let onDismantle: () -> Void
+    let onLatestMessageChanged: (String) -> Void
     @Binding var loadProgress: Double
     @Binding var loadError: String?
     @Binding var reloadToken: Int
@@ -11,6 +12,7 @@ struct MuseWebView: UIViewRepresentable {
     func makeCoordinator() -> Coordinator {
         Coordinator(
             onDismantle: onDismantle,
+            onLatestMessageChanged: onLatestMessageChanged,
             onProgressChanged: { loadProgress = $0 },
             onErrorChanged: { loadError = $0 },
             reloadToken: reloadToken
@@ -22,6 +24,17 @@ struct MuseWebView: UIViewRepresentable {
         configuration.allowsInlineMediaPlayback = true
         configuration.mediaTypesRequiringUserActionForPlayback = []
         configuration.defaultWebpagePreferences.preferredContentMode = .mobile
+
+        let userContentController = WKUserContentController()
+        userContentController.add(context.coordinator, name: "latestMessage")
+        userContentController.addUserScript(
+            WKUserScript(
+                source: Self.latestMessageObserverScript,
+                injectionTime: .atDocumentEnd,
+                forMainFrameOnly: true
+            )
+        )
+        configuration.userContentController = userContentController
 
         if #available(iOS 17.0, *) {
             configuration.websiteDataStore = WKWebsiteDataStore(forIdentifier: profileID)
@@ -59,12 +72,78 @@ struct MuseWebView: UIViewRepresentable {
     static func dismantleUIView(_ webView: WKWebView, coordinator: Coordinator) {
         webView.stopLoading()
         coordinator.stopObservingProgress()
+        webView.configuration.userContentController.removeScriptMessageHandler(forName: "latestMessage")
         webView.navigationDelegate = nil
         webView.uiDelegate = nil
         DispatchQueue.main.async {
             coordinator.onDismantle()
         }
     }
+
+    private static let latestMessageObserverScript = #"""
+    (() => {
+      const handler = window.webkit?.messageHandlers?.latestMessage;
+      if (!handler) return;
+
+      const selectors = [
+        "[data-message-author-role]",
+        "[data-message-id]",
+        "[data-message-content]",
+        '[data-testid*="conversation-turn" i]',
+        '[data-testid*="message-content" i]',
+        '[class*="chat-message" i]',
+        '[class*="message-content" i]',
+        '[class*="message" i]'
+      ];
+      let lastSentText = "";
+      let debounceTimer;
+
+      function isVisible(element) {
+        const rect = element.getBoundingClientRect();
+        const style = window.getComputedStyle(element);
+        return rect.width > 0 && rect.height > 0 && style.display !== "none" && style.visibility !== "hidden";
+      }
+
+      function textContent(element) {
+        if (element.matches("input, textarea, [contenteditable='true'], [role='textbox']")) return "";
+        return (element.innerText || element.textContent || "").replace(/\s+/g, " ").trim();
+      }
+
+      function findLatestMessage() {
+        for (const selector of selectors) {
+          const candidates = Array.from(document.querySelectorAll(selector))
+            .filter(element => element instanceof HTMLElement && isVisible(element))
+            .filter(element => {
+              const text = textContent(element);
+              return text.length > 1 && text.length <= 12000;
+            });
+          if (candidates.length === 0) continue;
+
+          const leafCandidates = candidates.filter(element => !element.querySelector(selector));
+          const latest = leafCandidates[leafCandidates.length - 1] || candidates[candidates.length - 1];
+          const text = textContent(latest);
+          if (text) return text.slice(0, 2000);
+        }
+        return "";
+      }
+
+      function reportLatestMessage() {
+        const text = findLatestMessage();
+        if (!text || text === lastSentText) return;
+        lastSentText = text;
+        handler.postMessage(text);
+      }
+
+      function scheduleUpdate() {
+        clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(reportLatestMessage, 350);
+      }
+
+      const observer = new MutationObserver(scheduleUpdate);
+      observer.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+      scheduleUpdate();
+    })();
+    """#
 
     private func museRequest() -> URLRequest? {
         guard let url = URL(string: "https://muse.ai/") else { return nil }
@@ -73,8 +152,9 @@ struct MuseWebView: UIViewRepresentable {
         return request
     }
 
-    final class Coordinator: NSObject, WKUIDelegate, WKNavigationDelegate {
+    final class Coordinator: NSObject, WKUIDelegate, WKNavigationDelegate, WKScriptMessageHandler {
         let onDismantle: () -> Void
+        let onLatestMessageChanged: (String) -> Void
         let onProgressChanged: (Double) -> Void
         let onErrorChanged: (String?) -> Void
         var lastReloadToken: Int
@@ -82,14 +162,27 @@ struct MuseWebView: UIViewRepresentable {
 
         init(
             onDismantle: @escaping () -> Void,
+            onLatestMessageChanged: @escaping (String) -> Void,
             onProgressChanged: @escaping (Double) -> Void,
             onErrorChanged: @escaping (String?) -> Void,
             reloadToken: Int
         ) {
             self.onDismantle = onDismantle
+            self.onLatestMessageChanged = onLatestMessageChanged
             self.onProgressChanged = onProgressChanged
             self.onErrorChanged = onErrorChanged
             self.lastReloadToken = reloadToken
+        }
+
+        func userContentController(
+            _ userContentController: WKUserContentController,
+            didReceive message: WKScriptMessage
+        ) {
+            guard message.name == "latestMessage",
+                  let text = message.body as? String else {
+                return
+            }
+            onLatestMessageChanged(text)
         }
 
         func observeProgress(of webView: WKWebView) {
@@ -155,6 +248,7 @@ struct MuseWebView: UIViewRepresentable {
 
 struct MuseAccountView: View {
     let profile: MuseProfile
+    let onLatestMessageChanged: (String) -> Void
     var onSessionViewClosed: () -> Void = {}
     @State private var loadProgress = 0.0
     @State private var loadError: String?
@@ -165,6 +259,7 @@ struct MuseAccountView: View {
             MuseWebView(
                 profileID: profile.id,
                 onDismantle: onSessionViewClosed,
+                onLatestMessageChanged: onLatestMessageChanged,
                 loadProgress: $loadProgress,
                 loadError: $loadError,
                 reloadToken: $reloadToken
