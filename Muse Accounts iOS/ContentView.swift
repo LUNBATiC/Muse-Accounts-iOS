@@ -964,12 +964,11 @@ private struct ProfileRowContent: View {
                         .foregroundStyle(.tertiary)
                 }
 
-                Label(
-                    isOpen ? "正在使用" : "未打开",
-                    systemImage: isOpen ? "globe" : "circle"
-                )
-                .font(.caption2)
-                .foregroundStyle(isOpen ? .green : .secondary)
+                if isOpen {
+                    Label("正在使用", systemImage: "globe")
+                        .font(.caption2)
+                        .foregroundStyle(.green)
+                }
 
                 Text(profile.lastOpenedAt.map {
                     "最近打开：\($0.formatted(date: .abbreviated, time: .shortened))"
