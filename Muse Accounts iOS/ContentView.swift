@@ -3,6 +3,8 @@ import UIKit
 import UniformTypeIdentifiers
 
 struct ContentView: View {
+    @Environment(\.scenePhase) private var scenePhase
+
     @StateObject private var store = ProfileStore()
     @StateObject private var backgroundStore = AccountListBackgroundStore()
     @State private var navigationPath: [UUID] = []
@@ -11,6 +13,7 @@ struct ContentView: View {
     @AppStorage("muse-accounts:ios:group-by-workspace:v1") private var isGroupingByWorkspace = false
     @State private var favoriteFilter = ProfileFavoriteFilter.all
     @State private var collapsedWorkspaceGroups: Set<String> = []
+    @State private var areMessagePreviewsRevealed = false
     @State private var draggedProfileID: UUID?
     @State private var backupDocument = ProfileBackupDocument()
     @State private var isExportingBackup = false
@@ -159,6 +162,11 @@ struct ContentView: View {
             .onAppear { normalizeSelectedGroup() }
             .onChange(of: groups) { _, _ in
                 normalizeSelectedGroup()
+            }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active {
+                areMessagePreviewsRevealed = false
             }
         }
         .sheet(isPresented: $isShowingEditor) {
@@ -443,6 +451,9 @@ struct ContentView: View {
             Toggle(isOn: $isGroupingByWorkspace) {
                 Label("按工作区分组", systemImage: "folder")
             }
+            Toggle(isOn: $areMessagePreviewsRevealed) {
+                Label("显示消息预览", systemImage: "eye")
+            }
             Divider()
             Button {
                 isShowingBackgroundSettings = true
@@ -493,7 +504,11 @@ struct ContentView: View {
             Button {
                 navigationPath.append(profile.id)
             } label: {
-                ProfileRowContent(profile: profile, isOpen: navigationPath.last == profile.id)
+                ProfileRowContent(
+                    profile: profile,
+                    isOpen: navigationPath.last == profile.id,
+                    areMessagePreviewsRevealed: areMessagePreviewsRevealed
+                )
             }
             .buttonStyle(.plain)
             .accessibilityHint("在此账号独立的 Muse 会话中打开")
@@ -653,6 +668,17 @@ private struct WorkspaceProfileSection: Identifiable {
 private struct ProfileRowContent: View {
     let profile: MuseProfile
     let isOpen: Bool
+    let areMessagePreviewsRevealed: Bool
+
+    private var displayedMessagePreview: String {
+        guard let preview = profile.latestMessagePreview else { return "打开账号后同步最近消息" }
+        return areMessagePreviewsRevealed ? preview : "••••••••••••"
+    }
+
+    private var messagePreviewAccessibilityLabel: String {
+        guard let preview = profile.latestMessagePreview else { return "打开账号后同步最近消息" }
+        return areMessagePreviewsRevealed ? "最近消息：\(preview)" : "最近消息已隐藏"
+    }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -684,13 +710,11 @@ private struct ProfileRowContent: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
 
-                Label(
-                    profile.latestMessagePreview ?? "打开账号后同步最近消息",
-                    systemImage: "text.bubble"
-                )
-                .font(.caption)
-                .foregroundStyle(profile.latestMessagePreview == nil ? .tertiary : .secondary)
-                .lineLimit(2)
+                Label(displayedMessagePreview, systemImage: "text.bubble")
+                    .font(.caption)
+                    .foregroundStyle(profile.latestMessagePreview == nil ? .tertiary : .secondary)
+                    .lineLimit(2)
+                    .accessibilityLabel(messagePreviewAccessibilityLabel)
 
                 Label(
                     isOpen ? "正在使用" : (profile.hasBeenOpened ? "已打开过" : "未打开"),
