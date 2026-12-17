@@ -970,11 +970,11 @@ private struct ProfileRowContent: View {
                         .foregroundStyle(.green)
                 }
 
-                Text(profile.lastOpenedAt.map {
-                    "最近打开：\($0.formatted(date: .abbreviated, time: .shortened))"
-                } ?? "从未打开")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                if let lastOpenedAt = profile.lastOpenedAt {
+                    Text("最近打开：\(lastOpenedAt.formatted(date: .abbreviated, time: .shortened))")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 

@@ -59,22 +59,6 @@ struct GlassSurfaceModifier: ViewModifier {
     }
 }
 
-/// Compact variant for bar buttons: shallower shadow so it reads as a control
-/// rather than a floating card.
-struct GlassToolbarButtonModifier: ViewModifier {
-    func body(content: Content) -> some View {
-        content
-            .modifier(
-                GlassSurfaceModifier(
-                    cornerRadius: 12,
-                    shadowOpacity: 0.22,
-                    shadowRadius: 8,
-                    shadowOffsetY: 3
-                )
-            )
-    }
-}
-
 extension View {
     func glassSurface(
         cornerRadius: CGFloat = 24,
