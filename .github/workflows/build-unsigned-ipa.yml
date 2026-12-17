@@ -15,6 +15,23 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Read app version
+        id: version
+        run: |
+          version=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "Muse Accounts iOS/Info.plist")
+          build=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "Muse Accounts iOS/Info.plist")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+          echo "label=v${version}-build${build}" >> "$GITHUB_OUTPUT"
+          echo "Build label: v${version}-build${build}"
+
+      - name: Record build time
+        id: built_at
+        run: |
+          built_at=$(date -u '+%Y-%m-%d %H:%M:%S UTC')
+          echo "value=$built_at" >> "$GITHUB_OUTPUT"
+          echo "Build time: $built_at"
+
       - name: Build unsigned iOS app
         run: |
           xcodebuild \
@@ -34,12 +51,15 @@ jobs:
           test -d "$app_path"
           mkdir -p "$RUNNER_TEMP/Payload" dist
           cp -R "$app_path" "$RUNNER_TEMP/Payload/"
-          (cd "$RUNNER_TEMP" && /usr/bin/zip -qr "$GITHUB_WORKSPACE/dist/Muse-Accounts-iOS-unsigned.ipa" Payload)
+          ipa_name="Muse-Accounts-iOS-${{ steps.version.outputs.label }}-unsigned.ipa"
+          echo "ipa_name=$ipa_name" >> "$GITHUB_ENV"
+          (cd "$RUNNER_TEMP" && /usr/bin/zip -qr "$GITHUB_WORKSPACE/dist/$ipa_name" Payload)
+          ls -lh "dist/$ipa_name"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: muse-accounts-ios-unsigned-ipa
-          path: dist/Muse-Accounts-iOS-unsigned.ipa
+          name: muse-accounts-ios-${{ steps.version.outputs.label }}-unsigned-ipa
+          path: dist/${{ env.ipa_name }}
           if-no-files-found: error
           retention-days: 14
 
@@ -47,10 +67,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          built_at="${{ steps.built_at.outputs.value }}"
+          version="${{ steps.version.outputs.version }}"
+          build="${{ steps.version.outputs.build }}"
+          label="${{ steps.version.outputs.label }}"
+          title="Muse Accounts iOS ${version} (build ${build})"
+          notes="Unsigned IPA for ${label}. File: ${ipa_name}. Built: ${built_at}. Sign it with your own certificate before installation."
+          printf 'version=%s\nbuild=%s\nlabel=%s\nbuilt_at=%s\nipa=%s\n' \
+            "$version" "$build" "$label" "$built_at" "$ipa_name" > dist/version.txt
           if gh release view unsigned-ios >/dev/null 2>&1; then
-            gh release upload unsigned-ios dist/Muse-Accounts-iOS-unsigned.ipa --clobber
+            gh release upload unsigned-ios "dist/${ipa_name}" "dist/version.txt" --clobber
+            gh release edit unsigned-ios --title "$title" --notes "$notes"
+            gh release delete-asset unsigned-ios "Muse-Accounts-iOS-unsigned.ipa" -y >/dev/null 2>&1 || true
           else
-            gh release create unsigned-ios dist/Muse-Accounts-iOS-unsigned.ipa \
-              --title "Unsigned iOS test build" \
-              --notes "Unsigned IPA. Sign it with your own certificate before installation."
+            gh release create unsigned-ios "dist/${ipa_name}" "dist/version.txt" --title "$title" --notes "$notes"
           fi
