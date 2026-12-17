@@ -125,11 +125,12 @@ struct MuseWebView: UIViewRepresentable {
         }
 
         let webView = WKWebView(frame: .zero, configuration: configuration)
+        let pageBackground = UIColor(red: 0.055, green: 0.055, blue: 0.06, alpha: 1)
         webView.isOpaque = false
-        webView.backgroundColor = .black
-        webView.underPageBackgroundColor = .black
+        webView.backgroundColor = pageBackground
+        webView.underPageBackgroundColor = pageBackground
         webView.scrollView.isOpaque = false
-        webView.scrollView.backgroundColor = .black
+        webView.scrollView.backgroundColor = pageBackground
         webView.uiDelegate = context.coordinator
         webView.navigationDelegate = context.coordinator
         webView.allowsBackForwardNavigationGestures = true
@@ -585,7 +586,7 @@ struct MuseAccountView: View {
                 ProgressView(value: controls.progress)
                     .progressViewStyle(.linear)
                     .padding(.horizontal, 12)
-                    .safeAreaPadding(.top)
+                    .padding(.top, 2)
             }
 
             if let message = controls.loadError {
@@ -596,8 +597,7 @@ struct MuseAccountView: View {
                 }
             }
         }
-        .background(.black)
-        .ignoresSafeArea(.container, edges: .top)
+        .background(Color(red: 0.055, green: 0.055, blue: 0.06))
         .toolbar(.hidden, for: .navigationBar)
     }
 
