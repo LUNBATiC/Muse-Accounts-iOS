@@ -209,6 +209,7 @@ struct ContentView: View {
             }
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(.hidden, for: .navigationBar)
             .safeAreaInset(edge: .bottom) {
                 if isSelectingProfiles {
                     selectionActionsBar
@@ -253,8 +254,10 @@ struct ContentView: View {
                         Button {
                             presentEditor(for: nil)
                         } label: {
-                            Image(systemName: "plus")
-                                .fontWeight(.semibold)
+                            toolbarGlass {
+                                Image(systemName: "plus")
+                                    .fontWeight(.semibold)
+                            }
                         }
                         .accessibilityLabel("添加账号")
                     }
@@ -443,52 +446,7 @@ struct ContentView: View {
     private func profileCard(_ profile: MuseProfile) -> some View {
         profileRow(profile)
             .padding(.vertical, 10)
-            .background {
-                if #available(iOS 26.0, *) {
-                    RoundedRectangle(cornerRadius: 24, style: .continuous)
-                        .fill(.clear)
-                        .glassEffect(
-                            .clear,
-                            in: RoundedRectangle(cornerRadius: 24, style: .continuous)
-                        )
-                } else {
-                    RoundedRectangle(cornerRadius: 24, style: .continuous)
-                        .fill(.white.opacity(0.10))
-                }
-            }
-            .overlay {
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: [
-                                .white.opacity(0.20),
-                                .white.opacity(0.04),
-                                .clear
-                            ],
-                            startPoint: .top,
-                            endPoint: .center
-                        )
-                    )
-                    .allowsHitTesting(false)
-            }
-            .overlay {
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .strokeBorder(
-                        LinearGradient(
-                            colors: [
-                                .white.opacity(0.60),
-                                .white.opacity(0.10),
-                                .black.opacity(0.22)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 1
-                    )
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-            .shadow(color: .black.opacity(0.34), radius: 18, x: 0, y: 10)
-            .shadow(color: .white.opacity(0.10), radius: 1, x: 0, y: -1)
+            .glassSurface()
             .padding(.horizontal, 16)
     }
 
@@ -554,7 +512,9 @@ struct ContentView: View {
                 Label("管理工作区", systemImage: "folder.badge.gearshape")
             }
         } label: {
-            Label(selectedGroup ?? "工作区", systemImage: "folder")
+            toolbarGlass {
+                Label(selectedGroup ?? "工作区", systemImage: "folder")
+            }
         }
         .accessibilityLabel("按工作区筛选")
     }
@@ -573,8 +533,10 @@ struct ContentView: View {
                 }
             }
         } label: {
-            Image(systemName: favoriteFilter == .favorites ? "star.fill" : "star")
-                .foregroundStyle(favoriteFilter == .favorites ? .yellow : .primary)
+            toolbarGlass {
+                Image(systemName: favoriteFilter == .favorites ? "star.fill" : "star")
+                    .foregroundStyle(favoriteFilter == .favorites ? .yellow : .primary)
+            }
         }
         .accessibilityLabel("收藏筛选：\(favoriteFilter.title)")
     }
@@ -593,7 +555,9 @@ struct ContentView: View {
                 }
             }
         } label: {
-            Image(systemName: "arrow.up.arrow.down")
+            toolbarGlass {
+                Image(systemName: "arrow.up.arrow.down")
+            }
         }
         .accessibilityLabel("排序方式：\(sortOrder.title)")
     }
@@ -629,9 +593,24 @@ struct ContentView: View {
                 Label("导入资料", systemImage: "square.and.arrow.down")
             }
         } label: {
-            Image(systemName: "ellipsis")
+            toolbarGlass {
+                Image(systemName: "ellipsis")
+            }
         }
         .accessibilityLabel("更多选项")
+    }
+
+    @ViewBuilder
+    private func toolbarGlass<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        content()
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .glassSurface(
+                cornerRadius: 14,
+                shadowOpacity: 0.24,
+                shadowRadius: 8,
+                shadowOffsetY: 3
+            )
     }
 
     private var selectionActionsBar: some View {
