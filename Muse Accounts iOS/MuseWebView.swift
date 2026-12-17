@@ -452,6 +452,15 @@ struct MuseWebView: UIViewRepresentable {
             }
         }
 
+        func applyTopInset(to webView: WKWebView) {
+            let inset = max(webView.safeAreaInsets.top, webView.window?.safeAreaInsets.top ?? 0)
+            guard inset > 0 else { return }
+            webView.evaluateJavaScript(
+                "window.__museSetTopInset && window.__museSetTopInset(\(inset))",
+                completionHandler: nil
+            )
+        }
+
         func userContentController(
             _ userContentController: WKUserContentController,
             didReceive message: WKScriptMessage
@@ -484,11 +493,13 @@ struct MuseWebView: UIViewRepresentable {
 
         func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
             controls.recordProgress(max(webView.estimatedProgress, 0.03))
+            applyTopInset(to: webView)
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             webView.scrollView.refreshControl?.endRefreshing()
             controls.recordSuccess()
+            applyTopInset(to: webView)
         }
 
         func webView(
@@ -572,16 +583,6 @@ struct MuseAccountView: View {
     @Environment(\.dismiss) private var dismiss
     @StateObject private var controls = MuseWebViewControls()
 
-    /// The window's top safe area is applied as padding instead of a system inset,
-    /// so the page background still fills behind the status bar while Muse's own
-    /// header stays clear of the Dynamic Island.
-    private var topSafeAreaInset: CGFloat {
-        UIApplication.shared.connectedScenes
-            .compactMap { $0 as? UIWindowScene }
-            .flatMap { $0.windows }
-            .first(where: { $0.isKeyWindow })?.safeAreaInsets.top ?? 0
-    }
-
     var body: some View {
         ZStack(alignment: .top) {
             MuseWebView(
@@ -607,7 +608,6 @@ struct MuseAccountView: View {
                 }
             }
         }
-        .padding(.top, topSafeAreaInset)
         .background(Color(red: 0.055, green: 0.055, blue: 0.06).ignoresSafeArea())
         .ignoresSafeArea(.container, edges: .top)
         .toolbar(.hidden, for: .navigationBar)
