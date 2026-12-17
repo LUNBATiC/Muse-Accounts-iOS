@@ -73,11 +73,11 @@ struct ContentView: View {
             }
         }
         .sheet(isPresented: $isShowingEditor) {
-            ProfileEditorView(profile: editorProfile) { name, note, group in
+            ProfileEditorView(profile: editorProfile) { name, note, group, avatarData in
                 if let editorProfile {
-                    store.update(editorProfile.id, name: name, note: note, group: group)
+                    store.update(editorProfile.id, name: name, note: note, group: group, avatarData: avatarData)
                 } else {
-                    store.add(name: name, note: note, group: group)
+                    store.add(name: name, note: note, group: group, avatarData: avatarData)
                 }
             }
         }
@@ -220,15 +220,7 @@ private struct ProfileRowContent: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 13, style: .continuous)
-                    .fill(Color.accentColor.opacity(0.12))
-                    .frame(width: 44, height: 44)
-                Text(String(profile.name.prefix(1)).uppercased())
-                    .font(.headline.weight(.semibold))
-                    .foregroundStyle(Color.accentColor)
-            }
-            .accessibilityHidden(true)
+            ProfileAvatarView(name: profile.name, imageData: profile.avatarData, size: 44)
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 5) {

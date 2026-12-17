@@ -16,21 +16,23 @@ final class ProfileStore: ObservableObject {
         profiles.first { $0.id == id }
     }
 
-    func add(name: String, note: String, group: String) {
+    func add(name: String, note: String, group: String, avatarData: Data? = nil) {
         let profile = MuseProfile(
             name: name.trimmingCharacters(in: .whitespacesAndNewlines),
             note: note.trimmingCharacters(in: .whitespacesAndNewlines),
-            group: group.trimmingCharacters(in: .whitespacesAndNewlines)
+            group: group.trimmingCharacters(in: .whitespacesAndNewlines),
+            avatarData: avatarData
         )
         profiles.append(profile)
         saveProfiles()
     }
 
-    func update(_ id: UUID, name: String, note: String, group: String) {
+    func update(_ id: UUID, name: String, note: String, group: String, avatarData: Data?) {
         guard let index = profiles.firstIndex(where: { $0.id == id }) else { return }
         profiles[index].name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         profiles[index].note = note.trimmingCharacters(in: .whitespacesAndNewlines)
         profiles[index].group = group.trimmingCharacters(in: .whitespacesAndNewlines)
+        profiles[index].avatarData = avatarData
         saveProfiles()
     }
 

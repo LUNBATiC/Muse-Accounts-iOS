@@ -7,6 +7,7 @@ struct MuseProfile: Identifiable, Codable, Equatable {
     var group: String
     var isFavorite: Bool
     var hasBeenOpened: Bool
+    var avatarData: Data?
 
     init(
         id: UUID = UUID(),
@@ -14,7 +15,8 @@ struct MuseProfile: Identifiable, Codable, Equatable {
         note: String = "",
         group: String = "",
         isFavorite: Bool = false,
-        hasBeenOpened: Bool = false
+        hasBeenOpened: Bool = false,
+        avatarData: Data? = nil
     ) {
         self.id = id
         self.name = name
@@ -22,5 +24,6 @@ struct MuseProfile: Identifiable, Codable, Equatable {
         self.group = group
         self.isFavorite = isFavorite
         self.hasBeenOpened = hasBeenOpened
+        self.avatarData = avatarData
     }
 }
