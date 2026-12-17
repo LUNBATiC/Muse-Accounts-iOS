@@ -342,15 +342,15 @@ struct ContentView: View {
                     RoundedRectangle(cornerRadius: 24, style: .continuous)
                         .fill(.clear)
                         .glassEffect(
-                            .regular.tint(tint.opacity(0.38)),
+                            .clear.tint(tint.opacity(0.22)),
                             in: RoundedRectangle(cornerRadius: 24, style: .continuous)
                         )
                 } else {
                     RoundedRectangle(cornerRadius: 24, style: .continuous)
-                        .fill(.ultraThinMaterial)
-                        .overlay {
+                        .fill(tint.opacity(0.16))
+                        .background {
                             RoundedRectangle(cornerRadius: 24, style: .continuous)
-                                .fill(tint.opacity(0.18))
+                                .fill(Color(uiColor: .systemBackground).opacity(0.22))
                         }
                 }
             }
