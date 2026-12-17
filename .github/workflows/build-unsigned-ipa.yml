@@ -1,0 +1,44 @@
+name: Build unsigned iOS IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build unsigned iOS app
+        run: |
+          xcodebuild \
+            -project "Muse Accounts iOS.xcodeproj" \
+            -scheme "Muse Accounts iOS" \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            IPHONEOS_DEPLOYMENT_TARGET=17.0 \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+          app_path="$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos/Muse Accounts iOS.app"
+          test -d "$app_path"
+          mkdir -p "$RUNNER_TEMP/Payload" dist
+          cp -R "$app_path" "$RUNNER_TEMP/Payload/"
+          (cd "$RUNNER_TEMP" && /usr/bin/zip -qr "$GITHUB_WORKSPACE/dist/Muse-Accounts-iOS-unsigned.ipa" Payload)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: muse-accounts-ios-unsigned-ipa
+          path: dist/Muse-Accounts-iOS-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
