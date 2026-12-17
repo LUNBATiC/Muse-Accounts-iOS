@@ -6,6 +6,9 @@ struct MuseWebView: UIViewRepresentable {
 
     func makeUIView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
+        configuration.allowsInlineMediaPlayback = true
+        configuration.mediaTypesRequiringUserActionForPlayback = .all
+
         if #available(iOS 17.0, *) {
             configuration.websiteDataStore = WKWebsiteDataStore(forIdentifier: profileID)
         } else {
