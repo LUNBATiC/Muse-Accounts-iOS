@@ -52,6 +52,14 @@ struct AccountListSettingsView: View {
                         Text("此设备尚未设置 Face ID 或密码，无法使用隐私锁。")
                     }
                 }
+
+                Section {
+                    LabeledContent("版本") {
+                        Text(appVersion)
+                    }
+                } header: {
+                    Text("关于")
+                }
             }
             .navigationTitle("设置")
             .navigationBarTitleDisplayMode(.inline)
@@ -63,6 +71,12 @@ struct AccountListSettingsView: View {
                 }
             }
         }
+    }
+
+    private var appVersion: String {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—"
+        return "\(version)（build \(build)）"
     }
 
     /// Enabling and disabling both verify the device owner, so the lock cannot simply be
