@@ -30,6 +30,11 @@ struct MuseWebView: UIViewRepresentable {
         }
 
         let webView = WKWebView(frame: .zero, configuration: configuration)
+        webView.isOpaque = false
+        webView.backgroundColor = .black
+        webView.underPageBackgroundColor = .black
+        webView.scrollView.isOpaque = false
+        webView.scrollView.backgroundColor = .black
         webView.uiDelegate = context.coordinator
         webView.navigationDelegate = context.coordinator
         webView.allowsBackForwardNavigationGestures = true
@@ -191,6 +196,7 @@ struct MuseAccountView: View {
                 .padding(.top, 24)
             }
         }
+        .background(.black)
         .navigationTitle(profile.name)
         .navigationBarTitleDisplayMode(.inline)
     }
