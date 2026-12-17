@@ -7,6 +7,13 @@ final class ProfileStore: ObservableObject {
     @Published private(set) var profiles: [MuseProfile] = []
 
     private let storageKey = "muse-accounts:profiles:v1"
+    private let storageURL = FileManager.default
+        .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("muse-accounts-profiles-v1.json")
+    private let persistenceQueue = DispatchQueue(
+        label: "com.lunbatic.muse-accounts.profile-persistence",
+        qos: .utility
+    )
 
     init() {
         loadProfiles()
@@ -73,15 +80,42 @@ final class ProfileStore: ObservableObject {
     }
 
     private func loadProfiles() {
-        guard let data = UserDefaults.standard.data(forKey: storageKey),
-              let storedProfiles = try? JSONDecoder().decode([MuseProfile].self, from: data) else {
+        if let data = try? Data(contentsOf: storageURL),
+           let storedProfiles = try? JSONDecoder().decode([MuseProfile].self, from: data) {
+            profiles = storedProfiles
+            return
+        }
+
+        guard let legacyData = UserDefaults.standard.data(forKey: storageKey),
+              let storedProfiles = try? JSONDecoder().decode([MuseProfile].self, from: legacyData) else {
             return
         }
         profiles = storedProfiles
+        persist(legacyData, removingLegacyPreferences: true)
     }
 
     private func saveProfiles() {
         guard let data = try? JSONEncoder().encode(profiles) else { return }
-        UserDefaults.standard.set(data, forKey: storageKey)
+        persist(data)
+    }
+
+    private func persist(_ data: Data, removingLegacyPreferences: Bool = false) {
+        let url = storageURL
+        let legacyKey = storageKey
+        persistenceQueue.async {
+            do {
+                try FileManager.default.createDirectory(
+                    at: url.deletingLastPathComponent(),
+                    withIntermediateDirectories: true,
+                    attributes: nil
+                )
+                try data.write(to: url, options: .atomic)
+                if removingLegacyPreferences {
+                    UserDefaults.standard.removeObject(forKey: legacyKey)
+                }
+            } catch {
+                return
+            }
+        }
     }
 }

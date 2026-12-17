@@ -3,9 +3,8 @@ import SwiftUI
 struct ContentView: View {
     @StateObject private var store = ProfileStore()
     @State private var navigationPath: [UUID] = []
-    @State private var searchText = ""
-    @State private var selectedGroup: String?
-    @State private var sortOrder: ProfileSortOrder = .name
+    @AppStorage("muse-accounts:ios:selected-workspace:v1") private var storedSelectedGroup = ""
+    @AppStorage("muse-accounts:ios:sort-order:v1") private var storedSortOrder = ProfileSortOrder.name.rawValue
     @State private var editorProfile: MuseProfile?
     @State private var isShowingEditor = false
     @State private var profileToDelete: MuseProfile?
@@ -13,20 +12,23 @@ struct ContentView: View {
     @State private var profileToClearSession: MuseProfile?
     @State private var pendingSessionClearIDs: Set<UUID> = []
 
+    private var selectedGroup: String? {
+        guard !storedSelectedGroup.isEmpty, groups.contains(storedSelectedGroup) else { return nil }
+        return storedSelectedGroup
+    }
+
+    private var sortOrder: ProfileSortOrder {
+        ProfileSortOrder(rawValue: storedSortOrder) ?? .name
+    }
+
     private var groups: [String] {
         Array(Set(store.profiles.map(\.group).filter { !$0.isEmpty }))
             .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 
     private var visibleProfiles: [MuseProfile] {
-        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        return store.profiles
-            .filter { profile in
-                (selectedGroup == nil || profile.group == selectedGroup) &&
-                    (query.isEmpty || profile.name.localizedCaseInsensitiveContains(query) ||
-                     profile.note.localizedCaseInsensitiveContains(query) ||
-                     profile.group.localizedCaseInsensitiveContains(query))
-            }
+        store.profiles
+            .filter { selectedGroup == nil || $0.group == selectedGroup }
             .sorted { first, second in
                 if first.isFavorite != second.isFavorite {
                     return first.isFavorite
@@ -80,7 +82,6 @@ struct ContentView: View {
                     .accessibilityLabel("添加账号")
                 }
             }
-            .searchable(text: $searchText, prompt: "搜索名称、备注或工作区")
             .navigationDestination(for: UUID.self) { profileID in
                 if let profile = store.profile(with: profileID) {
                     MuseAccountView(profile: profile) {
@@ -91,10 +92,9 @@ struct ContentView: View {
                     ContentUnavailableView("账号不存在", systemImage: "person.crop.circle.badge.questionmark")
                 }
             }
-            .onChange(of: groups) { _, currentGroups in
-                if let selectedGroup, !currentGroups.contains(selectedGroup) {
-                    self.selectedGroup = nil
-                }
+            .onAppear { normalizeSelectedGroup() }
+            .onChange(of: groups) { _, _ in
+                normalizeSelectedGroup()
             }
         }
         .sheet(isPresented: $isShowingEditor) {
@@ -126,21 +126,53 @@ struct ContentView: View {
     }
 
     private var profileList: some View {
-        List {
+        ScrollView {
             if visibleProfiles.isEmpty {
                 ContentUnavailableView(
-                    "没有匹配的账号",
-                    systemImage: "magnifyingglass",
-                    description: Text("试试其他搜索词或工作区。")
+                    "当前工作区暂无账号",
+                    systemImage: "person.crop.rectangle.stack",
+                    description: Text("添加账号或切换工作区。")
                 )
-                .listRowSeparator(.hidden)
+                .padding(.top, 32)
             } else {
-                ForEach(visibleProfiles) { profile in
-                    profileRow(profile)
+                VStack(spacing: 0) {
+                    ForEach(Array(visibleProfiles.enumerated()), id: \.element.id) { index, profile in
+                        profileRow(profile)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 10)
+
+                        if index < visibleProfiles.count - 1 {
+                            Rectangle()
+                                .fill(.primary.opacity(0.1))
+                                .frame(height: 0.5)
+                                .padding(.leading, 72)
+                                .padding(.trailing, 16)
+                        }
+                    }
                 }
+                .background {
+                    if #available(iOS 26.0, *) {
+                        RoundedRectangle(cornerRadius: 28, style: .continuous)
+                            .fill(.clear)
+                            .glassEffect(
+                                .regular,
+                                in: RoundedRectangle(cornerRadius: 28, style: .continuous)
+                            )
+                    } else {
+                        RoundedRectangle(cornerRadius: 28, style: .continuous)
+                            .fill(.ultraThinMaterial)
+                    }
+                }
+                .overlay {
+                    RoundedRectangle(cornerRadius: 28, style: .continuous)
+                        .strokeBorder(.primary.opacity(0.12), lineWidth: 1)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
             }
         }
-        .listStyle(.insetGrouped)
+        .scrollIndicators(.hidden)
     }
 
     private var emptyState: some View {
@@ -161,7 +193,7 @@ struct ContentView: View {
     private var workspaceFilter: some View {
         Menu {
             Button {
-                selectedGroup = nil
+                storedSelectedGroup = ""
             } label: {
                 if selectedGroup == nil {
                     Label("全部工作区", systemImage: "checkmark")
@@ -174,7 +206,7 @@ struct ContentView: View {
                 Divider()
                 ForEach(groups, id: \.self) { group in
                     Button {
-                        selectedGroup = group
+                        storedSelectedGroup = group
                     } label: {
                         if selectedGroup == group {
                             Label(group, systemImage: "checkmark")
@@ -194,7 +226,7 @@ struct ContentView: View {
         Menu {
             ForEach(ProfileSortOrder.allCases) { order in
                 Button {
-                    sortOrder = order
+                    storedSortOrder = order.rawValue
                 } label: {
                     if sortOrder == order {
                         Label(order.title, systemImage: "checkmark")
@@ -275,7 +307,6 @@ struct ContentView: View {
             Text("只会清除该账号保存的 Muse 网站数据，名称、备注、工作区和收藏状态都会保留。")
         }
         .padding(.vertical, 4)
-        .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 12))
     }
 
     private func clearSession(for profile: MuseProfile) {
@@ -292,6 +323,11 @@ struct ContentView: View {
     private func finishPendingSessionClear(_ profileID: UUID) {
         guard pendingSessionClearIDs.remove(profileID) != nil else { return }
         store.clearSession(profileID)
+    }
+
+    private func normalizeSelectedGroup() {
+        guard !storedSelectedGroup.isEmpty, !groups.contains(storedSelectedGroup) else { return }
+        storedSelectedGroup = ""
     }
 
     private func presentEditor(for profile: MuseProfile?) {

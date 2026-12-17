@@ -1,3 +1,4 @@
+import ImageIO
 import PhotosUI
 import SwiftUI
 import UIKit
@@ -75,8 +76,7 @@ struct ProfileEditorView: View {
                 guard let photo else { return }
                 Task {
                     guard let data = try? await photo.loadTransferable(type: Data.self),
-                          let image = UIImage(data: data),
-                          let processedData = Self.makeAvatarData(from: image) else { return }
+                          let processedData = Self.makeAvatarData(from: data) else { return }
                     avatarData = processedData
                 }
             }
@@ -97,20 +97,16 @@ struct ProfileEditorView: View {
         }
     }
 
-    private static func makeAvatarData(from image: UIImage) -> Data? {
-        guard image.size.width > 0, image.size.height > 0 else { return nil }
-
-        let dimension: CGFloat = 256
-        let scale = max(dimension / image.size.width, dimension / image.size.height)
-        let scaledSize = CGSize(width: image.size.width * scale, height: image.size.height * scale)
-        let origin = CGPoint(
-            x: (dimension - scaledSize.width) / 2,
-            y: (dimension - scaledSize.height) / 2
-        )
-        let renderer = UIGraphicsImageRenderer(size: CGSize(width: dimension, height: dimension))
-        let thumbnail = renderer.image { _ in
-            image.draw(in: CGRect(origin: origin, size: scaledSize))
+    private static func makeAvatarData(from data: Data) -> Data? {
+        guard let imageSource = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceThumbnailMaxPixelSize: 256,
+            kCGImageSourceCreateThumbnailWithTransform: true
+        ]
+        guard let thumbnail = CGImageSourceCreateThumbnailAtIndex(imageSource, 0, options as CFDictionary) else {
+            return nil
         }
-        return thumbnail.jpegData(compressionQuality: 0.8)
+        return UIImage(cgImage: thumbnail).jpegData(compressionQuality: 0.8)
     }
 }
