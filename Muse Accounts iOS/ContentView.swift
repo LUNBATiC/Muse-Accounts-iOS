@@ -223,16 +223,21 @@ struct ContentView: View {
                         profileRow(profile)
                             .padding(.vertical, 10)
                             .background {
+                                let tint = AvatarColorSampler.color(from: profile.avatarData)
                                 if #available(iOS 26.0, *) {
                                     RoundedRectangle(cornerRadius: 24, style: .continuous)
                                         .fill(.clear)
                                         .glassEffect(
-                                            .regular,
+                                            .regular.tint(tint.opacity(0.38)),
                                             in: RoundedRectangle(cornerRadius: 24, style: .continuous)
                                         )
                                 } else {
                                     RoundedRectangle(cornerRadius: 24, style: .continuous)
                                         .fill(.ultraThinMaterial)
+                                        .overlay {
+                                            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                                                .fill(tint.opacity(0.18))
+                                        }
                                 }
                             }
                             .overlay {
