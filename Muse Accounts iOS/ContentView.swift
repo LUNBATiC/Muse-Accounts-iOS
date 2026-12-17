@@ -6,6 +6,7 @@ struct ContentView: View {
     @AppStorage("muse-accounts:ios:selected-workspace:v1") private var storedSelectedGroup = ""
     @AppStorage("muse-accounts:ios:sort-order:v1") private var storedSortOrder = ProfileSortOrder.name.rawValue
     @State private var favoriteFilter = ProfileFavoriteFilter.all
+    @State private var searchText = ""
     @State private var editorProfile: MuseProfile?
     @State private var isShowingEditor = false
     @State private var isShowingWorkspaceManager = false
@@ -32,10 +33,15 @@ struct ContentView: View {
         let manualPositions = Dictionary(
             uniqueKeysWithValues: store.profiles.enumerated().map { ($0.element.id, $0.offset) }
         )
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         return store.profiles
-            .filter {
-                (selectedGroup == nil || $0.group == selectedGroup)
-                    && (favoriteFilter == .all || $0.isFavorite)
+            .filter { profile in
+                let matchesSearch = query.isEmpty
+                    || profile.name.localizedCaseInsensitiveContains(query)
+                    || profile.note.localizedCaseInsensitiveContains(query)
+                return matchesSearch
+                    && (selectedGroup == nil || profile.group == selectedGroup)
+                    && (favoriteFilter == .all || profile.isFavorite)
             }
             .sorted { first, second in
                 if sortOrder == .recentlyOpened {
@@ -160,14 +166,18 @@ struct ContentView: View {
         ScrollView {
             if visibleProfiles.isEmpty {
                 ContentUnavailableView(
-                    favoriteFilter == .favorites
-                        ? (selectedGroup == nil ? "暂无收藏账号" : "当前工作区暂无收藏账号")
-                        : "当前工作区暂无账号",
+                    searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        ? (favoriteFilter == .favorites
+                            ? (selectedGroup == nil ? "暂无收藏账号" : "当前工作区暂无收藏账号")
+                            : "当前工作区暂无账号")
+                        : "没有匹配的账号",
                     systemImage: "person.crop.rectangle.stack",
                     description: Text(
-                        favoriteFilter == .favorites
-                            ? "收藏的账号会显示在这里。"
-                            : "添加账号或切换工作区。"
+                        searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            ? (favoriteFilter == .favorites
+                                ? "收藏的账号会显示在这里。"
+                                : "添加账号或切换工作区。")
+                            : "尝试其他名称或备注关键词。"
                     )
                 )
                 .padding(.top, 32)
@@ -219,6 +229,7 @@ struct ContentView: View {
             }
         }
         .scrollIndicators(.hidden)
+        .searchable(text: $searchText, prompt: "搜索账号或备注")
     }
 
     private var emptyState: some View {
