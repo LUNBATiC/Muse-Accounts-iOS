@@ -103,14 +103,14 @@ struct MuseWebView: UIViewRepresentable {
             WKUserScript(
                 source: Self.chromeCleanupScript,
                 injectionTime: .atDocumentStart,
-                forMainFrameOnly: true
+                forMainFrameOnly: false
             )
         )
         userContentController.addUserScript(
             WKUserScript(
-                source: Self.latestMessageObserverScript,
+                source: MuseMessageObserver.script,
                 injectionTime: .atDocumentEnd,
-                forMainFrameOnly: true
+                forMainFrameOnly: false
             )
         )
         configuration.userContentController = userContentController

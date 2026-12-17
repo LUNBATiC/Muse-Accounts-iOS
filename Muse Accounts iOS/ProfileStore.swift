@@ -140,8 +140,10 @@ final class ProfileStore: ObservableObject {
               profiles[index].latestMessagePreview != preview else {
             return
         }
-        profiles[index].latestMessagePreview = preview
-        profiles[index].latestMessagePreviewUpdatedAt = Date()
+        var updatedProfile = profiles[index]
+        updatedProfile.latestMessagePreview = preview
+        updatedProfile.latestMessagePreviewUpdatedAt = Date()
+        profiles[index] = updatedProfile
         schedulePreviewPersist()
     }
 
