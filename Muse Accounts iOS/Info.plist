@@ -13,11 +13,13 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.0.30</string>
+	<string>1.0.32</string>
 	<key>CFBundleVersion</key>
-	<string>31</string>
+	<string>33</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Muse 通话需要访问摄像头。</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>用于解锁账号列表，保护账号名称、头像和消息预览。</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Muse 语音通话需要访问麦克风。</string>
 	<key>UIDeviceFamily</key>

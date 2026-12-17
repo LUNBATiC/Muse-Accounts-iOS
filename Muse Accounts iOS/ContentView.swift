@@ -12,9 +12,11 @@ struct ContentView: View {
     @AppStorage("muse-accounts:ios:sort-order:v1") private var storedSortOrder = ProfileSortOrder.name.rawValue
     @AppStorage("muse-accounts:ios:group-by-workspace:v1") private var isGroupingByWorkspace = false
     @AppStorage("muse-accounts:ios:message-preview-length:v1") private var storedMessagePreviewLength = MessagePreviewLength.standard.rawValue
+    @AppStorage("muse-accounts:ios:privacy-lock:v1") private var isPrivacyLockEnabled = false
+    @State private var isListUnlocked = false
     @State private var favoriteFilter = ProfileFavoriteFilter.all
     @State private var collapsedWorkspaceGroups: Set<String> = []
-    @State private var areMessagePreviewsRevealed = false
+    @AppStorage("muse-accounts:ios:show-message-previews:v1") private var areMessagePreviewsRevealed = false
     @State private var isSelectingProfiles = false
     @State private var selectedProfileIDs: Set<UUID> = []
     @State private var draggedProfileID: UUID?
@@ -117,6 +119,67 @@ struct ContentView: View {
     }
 
     var body: some View {
+        Group {
+            if isLocked {
+                privacyLockScreen
+            } else {
+                accountList
+            }
+        }
+        .task {
+            authenticateForLockIfNeeded()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active {
+                isListUnlocked = false
+            } else {
+                normalizeSelectedGroup()
+                authenticateForLockIfNeeded()
+            }
+        }
+    }
+
+    private var isLocked: Bool {
+        isPrivacyLockEnabled && !isListUnlocked
+    }
+
+    private func authenticateForLockIfNeeded() {
+        guard isPrivacyLockEnabled, !isListUnlocked else { return }
+        Task {
+            if await ProfilePrivacyLock.authenticate() {
+                isListUnlocked = true
+            }
+        }
+    }
+
+    private var privacyLockScreen: some View {
+        VStack(spacing: 18) {
+            Image(systemName: "lock.shield")
+                .font(.system(size: 52, weight: .light))
+                .foregroundStyle(.secondary)
+            VStack(spacing: 6) {
+                Text("账号列表已锁定")
+                    .font(.title3.weight(.semibold))
+                Text("解锁后才能查看账号名称、头像和消息预览。")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+            Button {
+                authenticateForLockIfNeeded()
+            } label: {
+                Label("解锁", systemImage: "faceid")
+                    .frame(minWidth: 120)
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(!ProfilePrivacyLock.isAvailable)
+        }
+        .padding(32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(uiColor: .systemBackground).ignoresSafeArea())
+    }
+
+    private var accountList: some View {
         NavigationStack(path: $navigationPath) {
             Group {
                 if store.profiles.isEmpty {
@@ -184,11 +247,6 @@ struct ContentView: View {
             .onAppear { normalizeSelectedGroup() }
             .onChange(of: groups) { _, _ in
                 normalizeSelectedGroup()
-            }
-        }
-        .onChange(of: scenePhase) { _, phase in
-            if phase != .active {
-                areMessagePreviewsRevealed = false
             }
         }
         .sheet(isPresented: $isShowingEditor) {
@@ -337,28 +395,51 @@ struct ContentView: View {
         profileRow(profile)
             .padding(.vertical, 10)
             .background {
-                let tint = AvatarColorSampler.color(from: profile.avatarData)
                 if #available(iOS 26.0, *) {
                     RoundedRectangle(cornerRadius: 24, style: .continuous)
                         .fill(.clear)
                         .glassEffect(
-                            .clear.tint(tint.opacity(0.22)),
+                            .clear,
                             in: RoundedRectangle(cornerRadius: 24, style: .continuous)
                         )
                 } else {
                     RoundedRectangle(cornerRadius: 24, style: .continuous)
-                        .fill(tint.opacity(0.16))
-                        .background {
-                            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                                .fill(Color(uiColor: .systemBackground).opacity(0.22))
-                        }
+                        .fill(.white.opacity(0.10))
                 }
             }
             .overlay {
                 RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .strokeBorder(.primary.opacity(0.12), lineWidth: 1)
+                    .fill(
+                        LinearGradient(
+                            colors: [
+                                .white.opacity(0.20),
+                                .white.opacity(0.04),
+                                .clear
+                            ],
+                            startPoint: .top,
+                            endPoint: .center
+                        )
+                    )
+                    .allowsHitTesting(false)
+            }
+            .overlay {
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [
+                                .white.opacity(0.60),
+                                .white.opacity(0.10),
+                                .black.opacity(0.22)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 1
+                    )
             }
             .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .shadow(color: .black.opacity(0.34), radius: 18, x: 0, y: 10)
+            .shadow(color: .white.opacity(0.10), radius: 1, x: 0, y: -1)
             .padding(.horizontal, 16)
     }
 
@@ -485,6 +566,10 @@ struct ContentView: View {
                 Label("消息预览长度", systemImage: "text.alignleft")
             }
             Divider()
+            Toggle(isOn: privacyLockBinding) {
+                Label("隐私锁", systemImage: "lock.shield")
+            }
+            Divider()
             Button {
                 beginSelection()
             } label: {
@@ -538,6 +623,25 @@ struct ContentView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
         .background(.bar)
+    }
+
+    private var privacyLockBinding: Binding<Bool> {
+        Binding(
+            get: { isPrivacyLockEnabled },
+            set: { isEnabled in
+                isPrivacyLockEnabled = isEnabled
+                guard isEnabled else { return }
+                isListUnlocked = true
+                Task {
+                    if await ProfilePrivacyLock.authenticate() {
+                        isListUnlocked = true
+                    } else {
+                        isPrivacyLockEnabled = false
+                        isListUnlocked = false
+                    }
+                }
+            }
+        )
     }
 
     private func beginSelection() {
@@ -849,8 +953,8 @@ private struct ProfileRowContent: View {
                 }
 
                 Label(
-                    isOpen ? "正在使用" : (profile.hasBeenOpened ? "已打开过" : "未打开"),
-                    systemImage: isOpen ? "globe" : (profile.hasBeenOpened ? "checkmark.circle" : "circle")
+                    isOpen ? "正在使用" : "未打开",
+                    systemImage: isOpen ? "globe" : "circle"
                 )
                 .font(.caption2)
                 .foregroundStyle(isOpen ? .green : .secondary)
