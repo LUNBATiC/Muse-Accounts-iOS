@@ -11,6 +11,7 @@ struct ContentView: View {
     @AppStorage("muse-accounts:ios:selected-workspace:v1") private var storedSelectedGroup = ""
     @AppStorage("muse-accounts:ios:sort-order:v1") private var storedSortOrder = ProfileSortOrder.name.rawValue
     @AppStorage("muse-accounts:ios:group-by-workspace:v1") private var isGroupingByWorkspace = false
+    @AppStorage("muse-accounts:ios:message-preview-length:v1") private var storedMessagePreviewLength = MessagePreviewLength.standard.rawValue
     @State private var favoriteFilter = ProfileFavoriteFilter.all
     @State private var collapsedWorkspaceGroups: Set<String> = []
     @State private var areMessagePreviewsRevealed = false
@@ -453,6 +454,13 @@ struct ContentView: View {
             }
             Toggle(isOn: $areMessagePreviewsRevealed) {
                 Label("显示消息预览", systemImage: "eye")
+            }
+            Picker(selection: $storedMessagePreviewLength) {
+                ForEach(MessagePreviewLength.allCases) { length in
+                    Text(length.title).tag(length.rawValue)
+                }
+            } label: {
+                Label("消息预览长度", systemImage: "text.alignleft")
             }
             Divider()
             Button {

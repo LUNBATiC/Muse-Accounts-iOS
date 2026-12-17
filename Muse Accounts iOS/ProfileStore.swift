@@ -120,7 +120,7 @@ final class ProfileStore: ObservableObject {
 
     func updateLatestMessagePreview(_ id: UUID, text: String) {
         let normalizedText = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        let preview = String(normalizedText.prefix(240))
+        let preview = String(normalizedText.prefix(MessagePreviewLength.current.rawValue))
         guard !preview.isEmpty,
               let index = profiles.firstIndex(where: { $0.id == id }),
               profiles[index].latestMessagePreview != preview else {
