@@ -1,0 +1,130 @@
+import SwiftUI
+
+struct WorkspaceManagerView: View {
+    @ObservedObject var store: ProfileStore
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var groupToRename: String?
+    @State private var renamedGroupName = ""
+    @State private var groupPendingDeletion: String?
+
+    private var groups: [String] {
+        Array(Set(store.profiles.map(\.group).filter { !$0.isEmpty }))
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
+    private var renameAlertIsPresented: Binding<Bool> {
+        Binding(
+            get: { groupToRename != nil },
+            set: { isPresented in
+                if !isPresented {
+                    groupToRename = nil
+                }
+            }
+        )
+    }
+
+    private var deleteConfirmationIsPresented: Binding<Bool> {
+        Binding(
+            get: { groupPendingDeletion != nil },
+            set: { isPresented in
+                if !isPresented {
+                    groupPendingDeletion = nil
+                }
+            }
+        )
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if groups.isEmpty {
+                    ContentUnavailableView(
+                        "暂无工作区",
+                        systemImage: "folder",
+                        description: Text("在账号资料中填写工作区名称后，可在这里统一管理。")
+                    )
+                } else {
+                    Section("工作区") {
+                        ForEach(groups, id: \.self) { group in
+                            HStack {
+                                Label(group, systemImage: "folder")
+                                    .lineLimit(1)
+
+                                Spacer(minLength: 12)
+
+                                Button {
+                                    groupToRename = group
+                                    renamedGroupName = group
+                                } label: {
+                                    Image(systemName: "pencil")
+                                        .frame(width: 36, height: 36)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.borderless)
+                                .accessibilityLabel("重命名\(group)")
+
+                                Button(role: .destructive) {
+                                    groupPendingDeletion = group
+                                } label: {
+                                    Image(systemName: "trash")
+                                        .frame(width: 36, height: 36)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.borderless)
+                                .accessibilityLabel("删除\(group)")
+                            }
+                            .padding(.vertical, 2)
+                        }
+                    }
+
+                    Section {
+                        Text("重命名会更新该工作区内的所有账号。删除只会取消工作区，不会删除账号资料或 Muse 会话。")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .listStyle(.insetGrouped)
+            .navigationTitle("工作区管理")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { dismiss() }
+                }
+            }
+            .alert("重命名工作区", isPresented: renameAlertIsPresented) {
+                TextField("工作区名称", text: $renamedGroupName)
+                Button("取消", role: .cancel) {
+                    groupToRename = nil
+                }
+                Button("保存") {
+                    if let groupToRename {
+                        store.renameGroup(groupToRename, to: renamedGroupName)
+                    }
+                    groupToRename = nil
+                }
+                .disabled(renamedGroupName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            } message: {
+                Text("新名称会应用到该工作区的所有账号。")
+            }
+            .confirmationDialog(
+                "删除工作区“\(groupPendingDeletion ?? "")”？",
+                isPresented: deleteConfirmationIsPresented,
+                titleVisibility: .visible
+            ) {
+                Button("删除工作区", role: .destructive) {
+                    if let groupPendingDeletion {
+                        store.deleteGroup(groupPendingDeletion)
+                    }
+                    groupPendingDeletion = nil
+                }
+                Button("取消", role: .cancel) {
+                    groupPendingDeletion = nil
+                }
+            } message: {
+                Text("该工作区中的账号会保留，但会变为未分组。")
+            }
+        }
+    }
+}

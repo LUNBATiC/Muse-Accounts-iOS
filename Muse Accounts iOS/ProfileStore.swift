@@ -43,6 +43,27 @@ final class ProfileStore: ObservableObject {
         saveProfiles()
     }
 
+    func renameGroup(_ group: String, to newName: String) {
+        let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, name != group else { return }
+
+        let matchingIndices = profiles.indices.filter { profiles[$0].group == group }
+        guard !matchingIndices.isEmpty else { return }
+        for index in matchingIndices {
+            profiles[index].group = name
+        }
+        saveProfiles()
+    }
+
+    func deleteGroup(_ group: String) {
+        let matchingIndices = profiles.indices.filter { profiles[$0].group == group }
+        guard !matchingIndices.isEmpty else { return }
+        for index in matchingIndices {
+            profiles[index].group = ""
+        }
+        saveProfiles()
+    }
+
     func toggleFavorite(_ id: UUID) {
         guard let index = profiles.firstIndex(where: { $0.id == id }) else { return }
         profiles[index].isFavorite.toggle()

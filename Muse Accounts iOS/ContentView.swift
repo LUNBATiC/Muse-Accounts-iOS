@@ -7,6 +7,7 @@ struct ContentView: View {
     @AppStorage("muse-accounts:ios:sort-order:v1") private var storedSortOrder = ProfileSortOrder.name.rawValue
     @State private var editorProfile: MuseProfile?
     @State private var isShowingEditor = false
+    @State private var isShowingWorkspaceManager = false
     @State private var profileToDelete: MuseProfile?
     @State private var isShowingDeleteConfirmation = false
     @State private var profileToClearSession: MuseProfile?
@@ -105,6 +106,9 @@ struct ContentView: View {
                     store.add(name: name, note: note, group: group, avatarData: avatarData)
                 }
             }
+        }
+        .sheet(isPresented: $isShowingWorkspaceManager) {
+            WorkspaceManagerView(store: store)
         }
         .confirmationDialog(
             "删除账号？",
@@ -215,6 +219,13 @@ struct ContentView: View {
                         }
                     }
                 }
+            }
+
+            Divider()
+            Button {
+                isShowingWorkspaceManager = true
+            } label: {
+                Label("管理工作区", systemImage: "folder.badge.gearshape")
             }
         } label: {
             Label(selectedGroup ?? "工作区", systemImage: "folder")
