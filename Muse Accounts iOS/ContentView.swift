@@ -716,6 +716,16 @@ private struct ProfileRowContent: View {
                     .lineLimit(2)
                     .accessibilityLabel(messagePreviewAccessibilityLabel)
 
+                if let updatedAt = profile.latestMessagePreviewUpdatedAt {
+                    Text("预览更新时间：\(updatedAt, style: .relative)")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                } else if profile.latestMessagePreview != nil {
+                    Text("预览更新时间未知")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                }
+
                 Label(
                     isOpen ? "正在使用" : (profile.hasBeenOpened ? "已打开过" : "未打开"),
                     systemImage: isOpen ? "globe" : (profile.hasBeenOpened ? "checkmark.circle" : "circle")

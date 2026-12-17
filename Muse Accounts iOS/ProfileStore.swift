@@ -127,12 +127,14 @@ final class ProfileStore: ObservableObject {
             return
         }
         profiles[index].latestMessagePreview = preview
+        profiles[index].latestMessagePreviewUpdatedAt = Date()
         saveProfiles()
     }
 
     func clearSession(_ id: UUID) {
         guard let index = profiles.firstIndex(where: { $0.id == id }) else { return }
         profiles[index].latestMessagePreview = nil
+        profiles[index].latestMessagePreviewUpdatedAt = nil
         saveProfiles()
         guard #available(iOS 17.0, *) else { return }
         WKWebsiteDataStore(forIdentifier: id)

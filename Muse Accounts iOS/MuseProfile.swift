@@ -10,6 +10,7 @@ struct MuseProfile: Identifiable, Codable, Equatable {
     var lastOpenedAt: Date?
     var avatarData: Data?
     var latestMessagePreview: String?
+    var latestMessagePreviewUpdatedAt: Date?
 
     init(
         id: UUID = UUID(),
@@ -20,7 +21,8 @@ struct MuseProfile: Identifiable, Codable, Equatable {
         hasBeenOpened: Bool = false,
         lastOpenedAt: Date? = nil,
         avatarData: Data? = nil,
-        latestMessagePreview: String? = nil
+        latestMessagePreview: String? = nil,
+        latestMessagePreviewUpdatedAt: Date? = nil
     ) {
         self.id = id
         self.name = name
@@ -31,5 +33,6 @@ struct MuseProfile: Identifiable, Codable, Equatable {
         self.lastOpenedAt = lastOpenedAt
         self.avatarData = avatarData
         self.latestMessagePreview = latestMessagePreview
+        self.latestMessagePreviewUpdatedAt = latestMessagePreviewUpdatedAt
     }
 }
