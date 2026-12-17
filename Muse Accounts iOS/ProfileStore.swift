@@ -48,6 +48,16 @@ final class ProfileStore: ObservableObject {
         saveProfiles()
     }
 
+    func clearSession(_ id: UUID) {
+        guard profiles.contains(where: { $0.id == id }), #available(iOS 17.0, *) else { return }
+        WKWebsiteDataStore(forIdentifier: id)
+            .removeData(
+                ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(),
+                modifiedSince: .distantPast,
+                completionHandler: {}
+            )
+    }
+
     func delete(_ id: UUID) {
         profiles.removeAll { $0.id == id }
         saveProfiles()

@@ -3,6 +3,11 @@ import WebKit
 
 struct MuseWebView: UIViewRepresentable {
     let profileID: UUID
+    let onDismantle: () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onDismantle: onDismantle)
+    }
 
     func makeUIView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
@@ -24,13 +29,31 @@ struct MuseWebView: UIViewRepresentable {
     }
 
     func updateUIView(_ webView: WKWebView, context: Context) {}
+
+    static func dismantleUIView(_ webView: WKWebView, coordinator: Coordinator) {
+        webView.stopLoading()
+        webView.navigationDelegate = nil
+        webView.uiDelegate = nil
+        DispatchQueue.main.async {
+            coordinator.onDismantle()
+        }
+    }
+
+    final class Coordinator {
+        let onDismantle: () -> Void
+
+        init(onDismantle: @escaping () -> Void) {
+            self.onDismantle = onDismantle
+        }
+    }
 }
 
 struct MuseAccountView: View {
     let profile: MuseProfile
+    var onSessionViewClosed: () -> Void = {}
 
     var body: some View {
-        MuseWebView(profileID: profile.id)
+        MuseWebView(profileID: profile.id, onDismantle: onSessionViewClosed)
             .navigationTitle(profile.name)
             .navigationBarTitleDisplayMode(.inline)
     }

@@ -9,6 +9,8 @@ struct ContentView: View {
     @State private var isShowingEditor = false
     @State private var profileToDelete: MuseProfile?
     @State private var isShowingDeleteConfirmation = false
+    @State private var profileToClearSession: MuseProfile?
+    @State private var pendingSessionClearIDs: Set<UUID> = []
 
     private var groups: [String] {
         Array(Set(store.profiles.map(\.group).filter { !$0.isEmpty }))
@@ -60,8 +62,10 @@ struct ContentView: View {
             .searchable(text: $searchText, prompt: "搜索名称、备注或工作区")
             .navigationDestination(for: UUID.self) { profileID in
                 if let profile = store.profile(with: profileID) {
-                    MuseAccountView(profile: profile)
-                        .onAppear { store.markOpened(profileID) }
+                    MuseAccountView(profile: profile) {
+                        finishPendingSessionClear(profileID)
+                    }
+                    .onAppear { store.markOpened(profileID) }
                 } else {
                     ContentUnavailableView("账号不存在", systemImage: "person.crop.circle.badge.questionmark")
                 }
@@ -190,6 +194,11 @@ struct ContentView: View {
                     Label("编辑资料", systemImage: "pencil")
                 }
                 Button(role: .destructive) {
+                    profileToClearSession = profile
+                } label: {
+                    Label("清除会话", systemImage: "eraser")
+                }
+                Button(role: .destructive) {
                     profileToDelete = profile
                     isShowingDeleteConfirmation = true
                 } label: {
@@ -204,8 +213,45 @@ struct ContentView: View {
             }
             .accessibilityLabel("\(profile.name) 的操作")
         }
+        .confirmationDialog(
+            "清除 \(profile.name) 的 Muse 会话？",
+            isPresented: Binding(
+                get: { profileToClearSession?.id == profile.id },
+                set: { isPresented in
+                    if !isPresented, profileToClearSession?.id == profile.id {
+                        profileToClearSession = nil
+                    }
+                }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("清除会话", role: .destructive) {
+                clearSession(for: profile)
+            }
+            Button("取消", role: .cancel) {
+                profileToClearSession = nil
+            }
+        } message: {
+            Text("只会清除该账号保存的 Muse 网站数据，名称、备注、工作区和收藏状态都会保留。")
+        }
         .padding(.vertical, 4)
         .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 12))
+    }
+
+    private func clearSession(for profile: MuseProfile) {
+        profileToClearSession = nil
+
+        if navigationPath.contains(profile.id) {
+            pendingSessionClearIDs.insert(profile.id)
+            navigationPath.removeAll { $0 == profile.id }
+        } else {
+            store.clearSession(profile.id)
+        }
+    }
+
+    private func finishPendingSessionClear(_ profileID: UUID) {
+        guard pendingSessionClearIDs.remove(profileID) != nil else { return }
+        store.clearSession(profileID)
     }
 
     private func presentEditor(for profile: MuseProfile?) {
