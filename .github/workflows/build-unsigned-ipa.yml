@@ -7,7 +7,7 @@ on:
       - main
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -42,3 +42,15 @@ jobs:
           path: dist/Muse-Accounts-iOS-unsigned.ipa
           if-no-files-found: error
           retention-days: 14
+
+      - name: Publish direct download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view unsigned-ios >/dev/null 2>&1; then
+            gh release upload unsigned-ios dist/Muse-Accounts-iOS-unsigned.ipa --clobber
+          else
+            gh release create unsigned-ios dist/Muse-Accounts-iOS-unsigned.ipa \
+              --title "Unsigned iOS test build" \
+              --notes "Unsigned IPA. Sign it with your own certificate before installation."
+          fi
