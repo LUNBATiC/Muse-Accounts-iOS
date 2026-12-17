@@ -536,6 +536,14 @@ struct ContentView: View {
                 }
                 .disabled(profile.latestMessagePreview == nil)
                 Button {
+                    store.toggleMessagePreviewHidden(profile.id)
+                } label: {
+                    Label(
+                        profile.isMessagePreviewHidden ? "在此账号显示消息预览" : "在此账号隐藏消息预览",
+                        systemImage: profile.isMessagePreviewHidden ? "eye" : "eye.slash"
+                    )
+                }
+                Button {
                     store.duplicate(profile.id)
                 } label: {
                     Label("复制账号", systemImage: "plus.square.on.square")
@@ -679,12 +687,14 @@ private struct ProfileRowContent: View {
     let areMessagePreviewsRevealed: Bool
 
     private var displayedMessagePreview: String {
-        guard let preview = profile.latestMessagePreview else { return "打开账号后同步最近消息" }
-        return areMessagePreviewsRevealed ? preview : "••••••••••••"
+        guard profile.latestMessagePreview != nil else { return "打开账号后同步最近消息" }
+        if profile.isMessagePreviewHidden { return "最近消息已隐藏" }
+        return areMessagePreviewsRevealed ? profile.latestMessagePreview ?? "" : "••••••••••••"
     }
 
     private var messagePreviewAccessibilityLabel: String {
         guard let preview = profile.latestMessagePreview else { return "打开账号后同步最近消息" }
+        if profile.isMessagePreviewHidden { return "最近消息已隐藏" }
         return areMessagePreviewsRevealed ? "最近消息：\(preview)" : "最近消息已隐藏"
     }
 
@@ -718,7 +728,7 @@ private struct ProfileRowContent: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
 
-                Label(displayedMessagePreview, systemImage: "text.bubble")
+                Label(displayedMessagePreview, systemImage: profile.isMessagePreviewHidden ? "eye.slash" : "text.bubble")
                     .font(.caption)
                     .foregroundStyle(profile.latestMessagePreview == nil ? .tertiary : .secondary)
                     .lineLimit(2)

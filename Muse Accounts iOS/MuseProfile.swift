@@ -11,6 +11,7 @@ struct MuseProfile: Identifiable, Codable, Equatable {
     var avatarData: Data?
     var latestMessagePreview: String?
     var latestMessagePreviewUpdatedAt: Date?
+    var isMessagePreviewHidden: Bool
 
     init(
         id: UUID = UUID(),
@@ -22,7 +23,8 @@ struct MuseProfile: Identifiable, Codable, Equatable {
         lastOpenedAt: Date? = nil,
         avatarData: Data? = nil,
         latestMessagePreview: String? = nil,
-        latestMessagePreviewUpdatedAt: Date? = nil
+        latestMessagePreviewUpdatedAt: Date? = nil,
+        isMessagePreviewHidden: Bool = false
     ) {
         self.id = id
         self.name = name
@@ -34,5 +36,35 @@ struct MuseProfile: Identifiable, Codable, Equatable {
         self.avatarData = avatarData
         self.latestMessagePreview = latestMessagePreview
         self.latestMessagePreviewUpdatedAt = latestMessagePreviewUpdatedAt
+        self.isMessagePreviewHidden = isMessagePreviewHidden
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case name
+        case note
+        case group
+        case isFavorite
+        case hasBeenOpened
+        case lastOpenedAt
+        case avatarData
+        case latestMessagePreview
+        case latestMessagePreviewUpdatedAt
+        case isMessagePreviewHidden
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        note = try container.decode(String.self, forKey: .note)
+        group = try container.decode(String.self, forKey: .group)
+        isFavorite = try container.decode(Bool.self, forKey: .isFavorite)
+        hasBeenOpened = try container.decode(Bool.self, forKey: .hasBeenOpened)
+        lastOpenedAt = try container.decodeIfPresent(Date.self, forKey: .lastOpenedAt)
+        avatarData = try container.decodeIfPresent(Data.self, forKey: .avatarData)
+        latestMessagePreview = try container.decodeIfPresent(String.self, forKey: .latestMessagePreview)
+        latestMessagePreviewUpdatedAt = try container.decodeIfPresent(Date.self, forKey: .latestMessagePreviewUpdatedAt)
+        isMessagePreviewHidden = try container.decodeIfPresent(Bool.self, forKey: .isMessagePreviewHidden) ?? false
     }
 }

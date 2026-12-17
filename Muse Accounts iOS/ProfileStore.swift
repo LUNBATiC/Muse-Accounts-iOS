@@ -131,6 +131,12 @@ final class ProfileStore: ObservableObject {
         saveProfiles()
     }
 
+    func toggleMessagePreviewHidden(_ id: UUID) {
+        guard let index = profiles.firstIndex(where: { $0.id == id }) else { return }
+        profiles[index].isMessagePreviewHidden.toggle()
+        saveProfiles()
+    }
+
     func clearSession(_ id: UUID) {
         guard let index = profiles.firstIndex(where: { $0.id == id }) else { return }
         profiles[index].latestMessagePreview = nil
