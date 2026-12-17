@@ -5,6 +5,7 @@ struct ContentView: View {
     @State private var navigationPath: [UUID] = []
     @State private var searchText = ""
     @State private var selectedGroup: String?
+    @State private var sortOrder: ProfileSortOrder = .name
     @State private var editorProfile: MuseProfile?
     @State private var isShowingEditor = false
     @State private var profileToDelete: MuseProfile?
@@ -30,7 +31,24 @@ struct ContentView: View {
                 if first.isFavorite != second.isFavorite {
                     return first.isFavorite
                 }
-                return first.name.localizedStandardCompare(second.name) == .orderedAscending
+
+                switch sortOrder {
+                case .name:
+                    return first.name.localizedStandardCompare(second.name) == .orderedAscending
+                case .workspace:
+                    let firstGroup = first.group.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let secondGroup = second.group.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if firstGroup.isEmpty != secondGroup.isEmpty {
+                        return !firstGroup.isEmpty
+                    }
+                    if !firstGroup.isEmpty {
+                        let comparison = firstGroup.localizedStandardCompare(secondGroup)
+                        if comparison != .orderedSame {
+                            return comparison == .orderedAscending
+                        }
+                    }
+                    return first.name.localizedStandardCompare(second.name) == .orderedAscending
+                }
             }
     }
 
@@ -48,6 +66,9 @@ struct ContentView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     workspaceFilter
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    sortMenu
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
@@ -167,6 +188,25 @@ struct ContentView: View {
             Label(selectedGroup ?? "工作区", systemImage: "folder")
         }
         .accessibilityLabel("按工作区筛选")
+    }
+
+    private var sortMenu: some View {
+        Menu {
+            ForEach(ProfileSortOrder.allCases) { order in
+                Button {
+                    sortOrder = order
+                } label: {
+                    if sortOrder == order {
+                        Label(order.title, systemImage: "checkmark")
+                    } else {
+                        Text(order.title)
+                    }
+                }
+            }
+        } label: {
+            Image(systemName: "arrow.up.arrow.down")
+        }
+        .accessibilityLabel("排序方式：\(sortOrder.title)")
     }
 
     private func profileRow(_ profile: MuseProfile) -> some View {
@@ -314,4 +354,20 @@ private struct ProfileRowContent: View {
 
 #Preview {
     ContentView()
+}
+
+private enum ProfileSortOrder: String, CaseIterable, Identifiable {
+    case name
+    case workspace
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .name:
+            return "名称 A–Z"
+        case .workspace:
+            return "工作区 A–Z"
+        }
+    }
 }
