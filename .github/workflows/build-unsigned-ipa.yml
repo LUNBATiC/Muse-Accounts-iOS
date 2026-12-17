@@ -9,6 +9,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: unsigned-ios-build
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: macos-latest
