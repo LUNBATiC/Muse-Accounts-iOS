@@ -12,7 +12,7 @@ struct MuseWebView: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.allowsInlineMediaPlayback = true
-        configuration.mediaTypesRequiringUserActionForPlayback = .all
+        configuration.mediaTypesRequiringUserActionForPlayback = []
 
         if #available(iOS 17.0, *) {
             configuration.websiteDataStore = WKWebsiteDataStore(forIdentifier: profileID)
@@ -21,6 +21,7 @@ struct MuseWebView: UIViewRepresentable {
         }
 
         let webView = WKWebView(frame: .zero, configuration: configuration)
+        webView.uiDelegate = context.coordinator
         webView.allowsBackForwardNavigationGestures = true
         if let url = URL(string: "https://muse.ai/") {
             webView.load(URLRequest(url: url))
@@ -39,11 +40,21 @@ struct MuseWebView: UIViewRepresentable {
         }
     }
 
-    final class Coordinator {
+    final class Coordinator: NSObject, WKUIDelegate {
         let onDismantle: () -> Void
 
         init(onDismantle: @escaping () -> Void) {
             self.onDismantle = onDismantle
+        }
+
+        func webView(
+            _ webView: WKWebView,
+            requestMediaCapturePermissionFor origin: WKSecurityOrigin,
+            initiatedByFrame frame: WKFrameInfo,
+            type: WKMediaCaptureType,
+            decisionHandler: @escaping (WKPermissionDecision) -> Void
+        ) {
+            decisionHandler(.prompt)
         }
     }
 }
