@@ -34,6 +34,19 @@ struct ContentView: View {
         return store.profiles
             .filter { selectedGroup == nil || $0.group == selectedGroup }
             .sorted { first, second in
+                if sortOrder == .recentlyOpened {
+                    switch (first.lastOpenedAt, second.lastOpenedAt) {
+                    case let (.some(firstDate), .some(secondDate)) where firstDate != secondDate:
+                        return firstDate > secondDate
+                    case (.some, .none):
+                        return true
+                    case (.none, .some):
+                        return false
+                    default:
+                        break
+                    }
+                }
+
                 if first.isFavorite != second.isFavorite {
                     return first.isFavorite
                 }
@@ -53,6 +66,8 @@ struct ContentView: View {
                             return comparison == .orderedAscending
                         }
                     }
+                    return first.name.localizedStandardCompare(second.name) == .orderedAscending
+                case .recentlyOpened:
                     return first.name.localizedStandardCompare(second.name) == .orderedAscending
                 case .manual:
                     return manualPositions[first.id, default: 0] < manualPositions[second.id, default: 0]
@@ -434,6 +449,12 @@ private struct ProfileRowContent: View {
                 )
                 .font(.caption2)
                 .foregroundStyle(isOpen ? .green : .secondary)
+
+                Text(profile.lastOpenedAt.map {
+                    "最近打开：\($0.formatted(date: .abbreviated, time: .shortened))"
+                } ?? "从未打开")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -453,6 +474,7 @@ private struct ProfileRowContent: View {
 private enum ProfileSortOrder: String, CaseIterable, Identifiable {
     case name
     case workspace
+    case recentlyOpened
     case manual
 
     var id: Self { self }
@@ -463,6 +485,8 @@ private enum ProfileSortOrder: String, CaseIterable, Identifiable {
             return "名称 A–Z"
         case .workspace:
             return "工作区 A–Z"
+        case .recentlyOpened:
+            return "最近打开"
         case .manual:
             return "手动排序"
         }
