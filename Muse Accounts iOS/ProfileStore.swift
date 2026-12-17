@@ -64,6 +64,25 @@ final class ProfileStore: ObservableObject {
         saveProfiles()
     }
 
+    @discardableResult
+    func moveProfile(_ profileID: UUID, relativeTo targetID: UUID, after: Bool) -> Bool {
+        guard profileID != targetID,
+              let sourceIndex = profiles.firstIndex(where: { $0.id == profileID }),
+              let targetIndex = profiles.firstIndex(where: { $0.id == targetID }),
+              profiles[sourceIndex].isFavorite == profiles[targetIndex].isFavorite else {
+            return false
+        }
+
+        let movedProfile = profiles.remove(at: sourceIndex)
+        guard let updatedTargetIndex = profiles.firstIndex(where: { $0.id == targetID }) else {
+            profiles.insert(movedProfile, at: min(sourceIndex, profiles.count))
+            return false
+        }
+        profiles.insert(movedProfile, at: updatedTargetIndex + (after ? 1 : 0))
+        saveProfiles()
+        return true
+    }
+
     func toggleFavorite(_ id: UUID) {
         guard let index = profiles.firstIndex(where: { $0.id == id }) else { return }
         profiles[index].isFavorite.toggle()

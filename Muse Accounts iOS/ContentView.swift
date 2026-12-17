@@ -28,7 +28,10 @@ struct ContentView: View {
     }
 
     private var visibleProfiles: [MuseProfile] {
-        store.profiles
+        let manualPositions = Dictionary(
+            uniqueKeysWithValues: store.profiles.enumerated().map { ($0.element.id, $0.offset) }
+        )
+        return store.profiles
             .filter { selectedGroup == nil || $0.group == selectedGroup }
             .sorted { first, second in
                 if first.isFavorite != second.isFavorite {
@@ -51,6 +54,8 @@ struct ContentView: View {
                         }
                     }
                     return first.name.localizedStandardCompare(second.name) == .orderedAscending
+                case .manual:
+                    return manualPositions[first.id, default: 0] < manualPositions[second.id, default: 0]
                 }
             }
     }
@@ -139,6 +144,15 @@ struct ContentView: View {
                 )
                 .padding(.top, 32)
             } else {
+                if sortOrder == .manual {
+                    Text("拖动账号右侧把手调整顺序；收藏账号始终排在前面。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 24)
+                        .padding(.top, 12)
+                }
+
                 VStack(spacing: 0) {
                     ForEach(Array(visibleProfiles.enumerated()), id: \.element.id) { index, profile in
                         profileRow(profile)
@@ -252,7 +266,33 @@ struct ContentView: View {
         .accessibilityLabel("排序方式：\(sortOrder.title)")
     }
 
+    @ViewBuilder
     private func profileRow(_ profile: MuseProfile) -> some View {
+        if sortOrder == .manual {
+            profileRowContent(profile)
+                .background {
+                    GeometryReader { geometry in
+                        Color.clear
+                            .dropDestination(for: String.self) { identifiers, location in
+                                guard let identifier = identifiers.first,
+                                      let draggedProfileID = UUID(uuidString: identifier) else {
+                                    return false
+                                }
+                                return store.moveProfile(
+                                    draggedProfileID,
+                                    relativeTo: profile.id,
+                                    after: location.y > geometry.size.height / 2
+                                )
+                            }
+                    }
+                }
+                .draggable(profile.id.uuidString)
+        } else {
+            profileRowContent(profile)
+        }
+    }
+
+    private func profileRowContent(_ profile: MuseProfile) -> some View {
         HStack(spacing: 8) {
             Button {
                 navigationPath.append(profile.id)
@@ -295,6 +335,13 @@ struct ContentView: View {
                     .contentShape(Rectangle())
             }
             .accessibilityLabel("\(profile.name) 的操作")
+
+            if sortOrder == .manual {
+                Image(systemName: "line.3.horizontal")
+                    .foregroundStyle(.tertiary)
+                    .frame(width: 24, height: 44)
+                    .accessibilityLabel("拖动排序")
+            }
         }
         .confirmationDialog(
             "清除 \(profile.name) 的 Muse 会话？",
@@ -406,6 +453,7 @@ private struct ProfileRowContent: View {
 private enum ProfileSortOrder: String, CaseIterable, Identifiable {
     case name
     case workspace
+    case manual
 
     var id: Self { self }
 
@@ -415,6 +463,8 @@ private enum ProfileSortOrder: String, CaseIterable, Identifiable {
             return "名称 A–Z"
         case .workspace:
             return "工作区 A–Z"
+        case .manual:
+            return "手动排序"
         }
     }
 }
