@@ -528,6 +528,14 @@ struct ContentView: View {
                     Label("编辑资料", systemImage: "pencil")
                 }
                 Button {
+                    if let preview = profile.latestMessagePreview {
+                        UIPasteboard.general.string = preview
+                    }
+                } label: {
+                    Label("复制最近消息", systemImage: "doc.on.doc")
+                }
+                .disabled(profile.latestMessagePreview == nil)
+                Button {
                     store.duplicate(profile.id)
                 } label: {
                     Label("复制账号", systemImage: "plus.square.on.square")
