@@ -89,6 +89,19 @@ final class ProfileStore: ObservableObject {
         saveProfiles()
     }
 
+    func setFavorite(_ profileIDs: Set<UUID>, isFavorite: Bool) {
+        guard !profileIDs.isEmpty else { return }
+        var didChange = false
+        for index in profiles.indices where profileIDs.contains(profiles[index].id) {
+            if profiles[index].isFavorite != isFavorite {
+                profiles[index].isFavorite = isFavorite
+                didChange = true
+            }
+        }
+        guard didChange else { return }
+        saveProfiles()
+    }
+
     func duplicate(_ id: UUID) {
         guard let profile = profile(with: id) else { return }
         profiles.append(

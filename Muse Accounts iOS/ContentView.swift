@@ -15,6 +15,8 @@ struct ContentView: View {
     @State private var favoriteFilter = ProfileFavoriteFilter.all
     @State private var collapsedWorkspaceGroups: Set<String> = []
     @State private var areMessagePreviewsRevealed = false
+    @State private var isSelectingProfiles = false
+    @State private var selectedProfileIDs: Set<UUID> = []
     @State private var draggedProfileID: UUID?
     @State private var backupDocument = ProfileBackupDocument()
     @State private var isExportingBackup = false
@@ -125,27 +127,46 @@ struct ContentView: View {
             }
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
+            .safeAreaInset(edge: .bottom) {
+                if isSelectingProfiles {
+                    selectionActionsBar
+                }
+            }
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    workspaceFilter
-                }
-                ToolbarItem(placement: .topBarLeading) {
-                    favoriteFilterMenu
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    sortMenu
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    profileOptionsMenu
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        presentEditor(for: nil)
-                    } label: {
-                        Image(systemName: "plus")
-                            .fontWeight(.semibold)
+                if isSelectingProfiles {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("完成") {
+                            endSelection()
+                        }
                     }
-                    .accessibilityLabel("添加账号")
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Text("已选 \(selectedProfileIDs.count)")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .accessibilityLabel("已选择 \(selectedProfileIDs.count) 个账号")
+                    }
+                } else {
+                    ToolbarItem(placement: .topBarLeading) {
+                        workspaceFilter
+                    }
+                    ToolbarItem(placement: .topBarLeading) {
+                        favoriteFilterMenu
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        sortMenu
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        profileOptionsMenu
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            presentEditor(for: nil)
+                        } label: {
+                            Image(systemName: "plus")
+                                .fontWeight(.semibold)
+                        }
+                        .accessibilityLabel("添加账号")
+                    }
                 }
             }
             .navigationDestination(for: UUID.self) { profileID in
@@ -455,12 +476,19 @@ struct ContentView: View {
             Toggle(isOn: $areMessagePreviewsRevealed) {
                 Label("显示消息预览", systemImage: "eye")
             }
+            Divider()
             Picker(selection: $storedMessagePreviewLength) {
                 ForEach(MessagePreviewLength.allCases) { length in
                     Text(length.title).tag(length.rawValue)
                 }
             } label: {
                 Label("消息预览长度", systemImage: "text.alignleft")
+            }
+            Divider()
+            Button {
+                beginSelection()
+            } label: {
+                Label("多选账号", systemImage: "checkmark.circle")
             }
             Divider()
             Button {
@@ -485,9 +513,54 @@ struct ContentView: View {
         .accessibilityLabel("更多选项")
     }
 
+    private var selectionActionsBar: some View {
+        HStack(spacing: 12) {
+            Button {
+                store.setFavorite(selectedProfileIDs, isFavorite: true)
+                endSelection()
+            } label: {
+                Label("收藏", systemImage: "star")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(selectedProfileIDs.isEmpty)
+
+            Button {
+                store.setFavorite(selectedProfileIDs, isFavorite: false)
+                endSelection()
+            } label: {
+                Label("取消收藏", systemImage: "star.slash")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .disabled(selectedProfileIDs.isEmpty)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(.bar)
+    }
+
+    private func beginSelection() {
+        selectedProfileIDs = []
+        isSelectingProfiles = true
+    }
+
+    private func endSelection() {
+        isSelectingProfiles = false
+        selectedProfileIDs = []
+    }
+
+    private func toggleSelection(of profile: MuseProfile) {
+        if selectedProfileIDs.contains(profile.id) {
+            selectedProfileIDs.remove(profile.id)
+        } else {
+            selectedProfileIDs.insert(profile.id)
+        }
+    }
+
     @ViewBuilder
     private func profileRow(_ profile: MuseProfile) -> some View {
-        if sortOrder == .manual {
+        if sortOrder == .manual, !isSelectingProfiles {
             profileRowContent(profile)
                 .onDrag {
                     draggedProfileID = profile.id
@@ -509,78 +582,101 @@ struct ContentView: View {
 
     private func profileRowContent(_ profile: MuseProfile) -> some View {
         HStack(spacing: 8) {
-            Button {
-                navigationPath.append(profile.id)
-            } label: {
-                ProfileRowContent(
-                    profile: profile,
-                    isOpen: navigationPath.last == profile.id,
-                    areMessagePreviewsRevealed: areMessagePreviewsRevealed
-                )
-            }
-            .buttonStyle(.plain)
-            .accessibilityHint("在此账号独立的 Muse 会话中打开")
-
-            Menu {
+            if isSelectingProfiles {
                 Button {
-                    store.toggleFavorite(profile.id)
+                    toggleSelection(of: profile)
                 } label: {
-                    Label(
-                        profile.isFavorite ? "取消收藏" : "收藏账号",
-                        systemImage: profile.isFavorite ? "star.slash" : "star"
+                    HStack(spacing: 10) {
+                        Image(systemName: selectedProfileIDs.contains(profile.id) ? "checkmark.circle.fill" : "circle")
+                            .font(.title3)
+                            .foregroundStyle(selectedProfileIDs.contains(profile.id) ? Color.accentColor : Color.secondary)
+                            .accessibilityHidden(true)
+                        ProfileRowContent(
+                            profile: profile,
+                            isOpen: navigationPath.last == profile.id,
+                            areMessagePreviewsRevealed: areMessagePreviewsRevealed
+                        )
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(profile.name)，\(selectedProfileIDs.contains(profile.id) ? "已选择" : "未选择")")
+                .accessibilityAddTraits(selectedProfileIDs.contains(profile.id) ? .isSelected : [])
+            } else {
+                Button {
+                    navigationPath.append(profile.id)
+                } label: {
+                    ProfileRowContent(
+                        profile: profile,
+                        isOpen: navigationPath.last == profile.id,
+                        areMessagePreviewsRevealed: areMessagePreviewsRevealed
                     )
                 }
-                Button {
-                    presentEditor(for: profile)
-                } label: {
-                    Label("编辑资料", systemImage: "pencil")
-                }
-                Button {
-                    if let preview = profile.latestMessagePreview {
-                        UIPasteboard.general.string = preview
+                .buttonStyle(.plain)
+                .accessibilityHint("在此账号独立的 Muse 会话中打开")
+            }
+
+            if !isSelectingProfiles {
+                Menu {
+                    Button {
+                        store.toggleFavorite(profile.id)
+                    } label: {
+                        Label(
+                            profile.isFavorite ? "取消收藏" : "收藏账号",
+                            systemImage: profile.isFavorite ? "star.slash" : "star"
+                        )
+                    }
+                    Button {
+                        presentEditor(for: profile)
+                    } label: {
+                        Label("编辑资料", systemImage: "pencil")
+                    }
+                    Button {
+                        if let preview = profile.latestMessagePreview {
+                            UIPasteboard.general.string = preview
+                        }
+                    } label: {
+                        Label("复制最近消息", systemImage: "doc.on.doc")
+                    }
+                    .disabled(profile.latestMessagePreview == nil)
+                    Button {
+                        store.toggleMessagePreviewHidden(profile.id)
+                    } label: {
+                        Label(
+                            profile.isMessagePreviewHidden ? "在此账号显示消息预览" : "在此账号隐藏消息预览",
+                            systemImage: profile.isMessagePreviewHidden ? "eye" : "eye.slash"
+                        )
+                    }
+                    Button {
+                        store.duplicate(profile.id)
+                    } label: {
+                        Label("复制账号", systemImage: "plus.square.on.square")
+                    }
+                    Button(role: .destructive) {
+                        profileToClearSession = profile
+                    } label: {
+                        Label("清除会话", systemImage: "eraser")
+                    }
+                    Button(role: .destructive) {
+                        profileToDelete = profile
+                        isShowingDeleteConfirmation = true
+                    } label: {
+                        Label("删除账号", systemImage: "trash")
                     }
                 } label: {
-                    Label("复制最近消息", systemImage: "doc.on.doc")
+                    Image(systemName: "ellipsis")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 36, height: 44)
+                        .contentShape(Rectangle())
                 }
-                .disabled(profile.latestMessagePreview == nil)
-                Button {
-                    store.toggleMessagePreviewHidden(profile.id)
-                } label: {
-                    Label(
-                        profile.isMessagePreviewHidden ? "在此账号显示消息预览" : "在此账号隐藏消息预览",
-                        systemImage: profile.isMessagePreviewHidden ? "eye" : "eye.slash"
-                    )
-                }
-                Button {
-                    store.duplicate(profile.id)
-                } label: {
-                    Label("复制账号", systemImage: "plus.square.on.square")
-                }
-                Button(role: .destructive) {
-                    profileToClearSession = profile
-                } label: {
-                    Label("清除会话", systemImage: "eraser")
-                }
-                Button(role: .destructive) {
-                    profileToDelete = profile
-                    isShowingDeleteConfirmation = true
-                } label: {
-                    Label("删除账号", systemImage: "trash")
-                }
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 36, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel("\(profile.name) 的操作")
+                .accessibilityLabel("\(profile.name) 的操作")
 
-            if sortOrder == .manual {
-                Image(systemName: "line.3.horizontal")
-                    .foregroundStyle(.tertiary)
-                    .frame(width: 24, height: 44)
-                    .accessibilityLabel("拖动排序")
+                if sortOrder == .manual {
+                    Image(systemName: "line.3.horizontal")
+                        .foregroundStyle(.tertiary)
+                        .frame(width: 24, height: 44)
+                        .accessibilityLabel("拖动排序")
+                }
             }
         }
         .confirmationDialog(
