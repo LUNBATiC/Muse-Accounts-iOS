@@ -33,7 +33,7 @@ final class AccountListBackgroundStore: ObservableObject {
                 withIntermediateDirectories: true,
                 attributes: nil
             )
-            try compressedData.write(to: storageURL, options: .atomic)
+            try compressedData.write(to: storageURL, options: [.atomic, .completeFileProtection])
             imageData = compressedData
             return true
         } catch {

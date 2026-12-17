@@ -1,0 +1,82 @@
+import SwiftUI
+
+struct AccountListSettingsView: View {
+    @Environment(\.dismiss) private var dismiss
+
+    @Binding var isGroupingByWorkspace: Bool
+    @Binding var areMessagePreviewsRevealed: Bool
+    @Binding var storedMessagePreviewLength: Int
+    @Binding var isPrivacyLockEnabled: Bool
+
+    let isPrivacyLockAvailable: Bool
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Toggle(isOn: $isGroupingByWorkspace) {
+                        Label("按工作区分组", systemImage: "folder")
+                    }
+                } header: {
+                    Text("外观")
+                }
+
+                Section {
+                    Toggle(isOn: $areMessagePreviewsRevealed) {
+                        Label("显示消息预览", systemImage: "eye")
+                    }
+                    Picker(selection: $storedMessagePreviewLength) {
+                        ForEach(MessagePreviewLength.allCases) { length in
+                            Text(length.title).tag(length.rawValue)
+                        }
+                    } label: {
+                        Label("消息预览长度", systemImage: "text.alignleft")
+                    }
+                } header: {
+                    Text("消息预览")
+                } footer: {
+                    Text("长度设置只影响之后同步到的消息，已有预览保持不变。")
+                }
+
+                Section {
+                    Toggle(isOn: privacyLockBinding) {
+                        Label("隐私锁", systemImage: "lock.shield")
+                    }
+                    .disabled(!isPrivacyLockAvailable)
+                } header: {
+                    Text("隐私")
+                } footer: {
+                    if isPrivacyLockAvailable {
+                        Text("打开后会要求使用 Face ID 或设备密码解锁账号列表，关闭时同样需要验证。它只遮挡界面，不会加密或删除任何已保存的账号资料。")
+                    } else {
+                        Text("此设备尚未设置 Face ID 或密码，无法使用隐私锁。")
+                    }
+                }
+            }
+            .navigationTitle("设置")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("完成") {
+                        dismiss()
+                    }
+                }
+            }
+        }
+    }
+
+    /// Enabling and disabling both verify the device owner, so the lock cannot simply be
+    /// switched off by whoever happens to be holding an unlocked phone.
+    private var privacyLockBinding: Binding<Bool> {
+        Binding(
+            get: { isPrivacyLockEnabled },
+            set: { isEnabled in
+                guard isEnabled != isPrivacyLockEnabled else { return }
+                Task {
+                    guard await ProfilePrivacyLock.authenticate() else { return }
+                    isPrivacyLockEnabled = isEnabled
+                }
+            }
+        )
+    }
+}

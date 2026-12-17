@@ -85,62 +85,123 @@ struct MuseWebView: UIViewRepresentable {
       const handler = window.webkit?.messageHandlers?.latestMessage;
       if (!handler) return;
 
-      const selectors = [
+      const messageSelectors = [
         "[data-message-author-role]",
         "[data-message-id]",
         "[data-message-content]",
         '[data-testid*="conversation-turn" i]',
         '[data-testid*="message-content" i]',
         '[class*="chat-message" i]',
-        '[class*="message-content" i]',
-        '[class*="message" i]'
+        '[class*="message-bubble" i]'
       ];
+      const contentSelector = [
+        "[data-message-content]",
+        '[class*="message-content" i]',
+        '[class*="markdown" i]',
+        '[class*="prose" i]',
+        '[class*="bubble-content" i]'
+      ].join(",");
+      const chromeSelector = [
+        "button", "input", "textarea", "select", "svg", "nav", "footer",
+        '[role="button"]', '[role="textbox"]', '[aria-hidden="true"]',
+        '[contenteditable="true"]',
+        '[class*="timestamp" i]', '[class*="avatar" i]',
+        '[class*="toolbar" i]', '[class*="action" i]',
+        '[class*="reaction" i]', '[class*="sidebar" i]', '[class*="header" i]'
+      ].join(",");
+
       let lastSentText = "";
-      let debounceTimer;
+      let debounceTimer = null;
+      let contentObserver = null;
+      let observedRoot = null;
 
       function isVisible(element) {
         const rect = element.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return false;
         const style = window.getComputedStyle(element);
-        return rect.width > 0 && rect.height > 0 && style.display !== "none" && style.visibility !== "hidden";
+        return style.display !== "none" && style.visibility !== "hidden" && style.opacity !== "0";
       }
 
-      function textContent(element) {
-        if (element.matches("input, textarea, [contenteditable='true'], [role='textbox']")) return "";
-        return (element.innerText || element.textContent || "").replace(/\s+/g, " ").trim();
-      }
-
-      function findLatestMessage() {
-        for (const selector of selectors) {
-          const candidates = Array.from(document.querySelectorAll(selector))
-            .filter(element => element instanceof HTMLElement && isVisible(element))
-            .filter(element => {
-              const text = textContent(element);
-              return text.length > 1 && text.length <= 12000;
-            });
-          if (candidates.length === 0) continue;
-
-          const leafCandidates = candidates.filter(element => !element.querySelector(selector));
-          const latest = leafCandidates[leafCandidates.length - 1] || candidates[candidates.length - 1];
-          const text = textContent(latest);
-          if (text) return text.slice(0, 2000);
+      // Collects readable text while walking past buttons, labels and other UI chrome.
+      function collectText(element) {
+        if (!element) return "";
+        const parts = [];
+        const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT, {
+          acceptNode(node) {
+            const parent = node.parentElement;
+            if (!parent || parent.closest(chromeSelector) || !isVisible(parent)) {
+              return NodeFilter.FILTER_REJECT;
+            }
+            return NodeFilter.FILTER_ACCEPT;
+          }
+        });
+        while (walker.nextNode()) {
+          const value = walker.currentNode.nodeValue;
+          if (value && value.trim()) parts.push(value.trim());
         }
-        return "";
+        return parts.join(" ").replace(/\s+/g, " ").trim();
+      }
+
+      function findMessages() {
+        const candidates = new Set();
+        for (const selector of messageSelectors) {
+          for (const element of document.querySelectorAll(selector)) {
+            if (element instanceof HTMLElement && isVisible(element)) candidates.add(element);
+          }
+        }
+        if (candidates.size === 0) return [];
+
+        // A message is often wrapped by several matching nodes; keep the outermost one.
+        const outermost = Array.from(candidates).filter(element => {
+          let parent = element.parentElement;
+          while (parent) {
+            if (candidates.has(parent)) return false;
+            parent = parent.parentElement;
+          }
+          return true;
+        });
+
+        return outermost
+          .map(element => {
+            const content = element.querySelector(contentSelector) || element;
+            return { element, text: collectText(content) || collectText(element) };
+          })
+          .filter(candidate => candidate.text.length > 1 && candidate.text.length <= 12000)
+          .sort((first, second) =>
+            first.element.compareDocumentPosition(second.element) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1
+          );
+      }
+
+      function observeContent(root) {
+        if (!root || observedRoot === root) return;
+        if (contentObserver) contentObserver.disconnect();
+        observedRoot = root;
+        contentObserver = new MutationObserver(scheduleUpdate);
+        contentObserver.observe(root, { childList: true, subtree: true, characterData: true });
       }
 
       function reportLatestMessage() {
-        const text = findLatestMessage();
+        const messages = findMessages();
+        if (messages.length === 0) return;
+
+        const latest = messages[messages.length - 1];
+        observeContent(latest.element.parentElement);
+
+        const text = latest.text.slice(0, 2000);
         if (!text || text === lastSentText) return;
         lastSentText = text;
         handler.postMessage(text);
       }
 
       function scheduleUpdate() {
-        clearTimeout(debounceTimer);
-        debounceTimer = setTimeout(reportLatestMessage, 350);
+        if (debounceTimer) clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(reportLatestMessage, 400);
       }
 
-      const observer = new MutationObserver(scheduleUpdate);
-      observer.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+      // Structure changes are rare, so they are watched document-wide. Text changes are
+      // watched only inside the message list, which keeps typing from rescanning the page.
+      const structureObserver = new MutationObserver(scheduleUpdate);
+      structureObserver.observe(document.body, { childList: true, subtree: true });
       scheduleUpdate();
     })();
     """#

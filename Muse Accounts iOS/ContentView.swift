@@ -14,6 +14,7 @@ struct ContentView: View {
     @AppStorage("muse-accounts:ios:message-preview-length:v1") private var storedMessagePreviewLength = MessagePreviewLength.standard.rawValue
     @AppStorage("muse-accounts:ios:privacy-lock:v1") private var isPrivacyLockEnabled = false
     @State private var isListUnlocked = false
+    @State private var isAuthenticatingForLock = false
     @State private var favoriteFilter = ProfileFavoriteFilter.all
     @State private var collapsedWorkspaceGroups: Set<String> = []
     @AppStorage("muse-accounts:ios:show-message-previews:v1") private var areMessagePreviewsRevealed = false
@@ -28,7 +29,9 @@ struct ContentView: View {
     @State private var editorProfile: MuseProfile?
     @State private var isShowingEditor = false
     @State private var isShowingWorkspaceManager = false
+    @State private var isShowingSettings = false
     @State private var isShowingBackgroundSettings = false
+    @State private var batchFavoriteMessage: String?
     @State private var profileToDelete: MuseProfile?
     @State private var isShowingDeleteConfirmation = false
     @State private var profileToClearSession: MuseProfile?
@@ -129,6 +132,19 @@ struct ContentView: View {
         .task {
             authenticateForLockIfNeeded()
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+            // Cover the list before iOS takes the app switcher snapshot.
+            if isPrivacyLockEnabled {
+                isListUnlocked = false
+            }
+        }
+        .onChange(of: batchFavoriteMessage) { _, message in
+            guard message != nil else { return }
+            Task {
+                try? await Task.sleep(for: .seconds(2))
+                withAnimation { batchFavoriteMessage = nil }
+            }
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active {
                 isListUnlocked = false
@@ -144,9 +160,12 @@ struct ContentView: View {
     }
 
     private func authenticateForLockIfNeeded() {
-        guard isPrivacyLockEnabled, !isListUnlocked else { return }
+        guard isPrivacyLockEnabled, !isListUnlocked, !isAuthenticatingForLock else { return }
+        isAuthenticatingForLock = true
         Task {
-            if await ProfilePrivacyLock.authenticate() {
+            let unlocked = await ProfilePrivacyLock.authenticate()
+            isAuthenticatingForLock = false
+            if unlocked {
                 isListUnlocked = true
             }
         }
@@ -193,6 +212,15 @@ struct ContentView: View {
             .safeAreaInset(edge: .bottom) {
                 if isSelectingProfiles {
                     selectionActionsBar
+                } else if let batchFavoriteMessage {
+                    Text(batchFavoriteMessage)
+                        .font(.footnote.weight(.medium))
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .background(.regularMaterial, in: Capsule())
+                        .padding(.bottom, 8)
+                        .transition(.opacity.combined(with: .move(edge: .bottom)))
+                        .accessibilityAddTraits(.isStaticText)
                 }
             }
             .toolbar {
@@ -248,6 +276,14 @@ struct ContentView: View {
             .onChange(of: groups) { _, _ in
                 normalizeSelectedGroup()
             }
+            .onChange(of: navigationPath) { previousPath, newPath in
+                // Returning to the list re-locks it, so the lock is not bypassed by navigating back.
+                guard isPrivacyLockEnabled else { return }
+                if !previousPath.isEmpty, newPath.isEmpty {
+                    isListUnlocked = false
+                    authenticateForLockIfNeeded()
+                }
+            }
         }
         .sheet(isPresented: $isShowingEditor) {
             ProfileEditorView(profile: editorProfile) { name, note, group, avatarData in
@@ -257,6 +293,15 @@ struct ContentView: View {
                     store.add(name: name, note: note, group: group, avatarData: avatarData)
                 }
             }
+        }
+        .sheet(isPresented: $isShowingSettings) {
+            AccountListSettingsView(
+                isGroupingByWorkspace: $isGroupingByWorkspace,
+                areMessagePreviewsRevealed: $areMessagePreviewsRevealed,
+                storedMessagePreviewLength: $storedMessagePreviewLength,
+                isPrivacyLockEnabled: $isPrivacyLockEnabled,
+                isPrivacyLockAvailable: ProfilePrivacyLock.isAvailable
+            )
         }
         .sheet(isPresented: $isShowingWorkspaceManager) {
             WorkspaceManagerView(store: store)
@@ -321,12 +366,16 @@ struct ContentView: View {
                 .padding(.top, 32)
             } else {
                 if sortOrder == .manual {
-                    Text("按住账号卡片拖动调整顺序；收藏账号始终排在前面。")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 24)
-                        .padding(.top, 12)
+                    Text(
+                        draggedProfileID == nil
+                            ? "按住账号卡片拖动调整顺序；收藏账号始终排在前面。"
+                            : "只能在同一收藏分组内拖动——收藏账号与非收藏账号之间无法互换位置。"
+                    )
+                    .font(.caption)
+                    .foregroundStyle(draggedProfileID == nil ? Color.secondary : Color.orange)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 24)
+                    .padding(.top, 12)
                 }
 
                 if isGroupingByWorkspace {
@@ -551,23 +600,10 @@ struct ContentView: View {
 
     private var profileOptionsMenu: some View {
         Menu {
-            Toggle(isOn: $isGroupingByWorkspace) {
-                Label("按工作区分组", systemImage: "folder")
-            }
-            Toggle(isOn: $areMessagePreviewsRevealed) {
-                Label("显示消息预览", systemImage: "eye")
-            }
-            Divider()
-            Picker(selection: $storedMessagePreviewLength) {
-                ForEach(MessagePreviewLength.allCases) { length in
-                    Text(length.title).tag(length.rawValue)
-                }
+            Button {
+                isShowingSettings = true
             } label: {
-                Label("消息预览长度", systemImage: "text.alignleft")
-            }
-            Divider()
-            Toggle(isOn: privacyLockBinding) {
-                Label("隐私锁", systemImage: "lock.shield")
+                Label("设置", systemImage: "gearshape")
             }
             Divider()
             Button {
@@ -601,8 +637,7 @@ struct ContentView: View {
     private var selectionActionsBar: some View {
         HStack(spacing: 12) {
             Button {
-                store.setFavorite(selectedProfileIDs, isFavorite: true)
-                endSelection()
+                applyBatchFavorite(true)
             } label: {
                 Label("收藏", systemImage: "star")
                     .frame(maxWidth: .infinity)
@@ -611,8 +646,7 @@ struct ContentView: View {
             .disabled(selectedProfileIDs.isEmpty)
 
             Button {
-                store.setFavorite(selectedProfileIDs, isFavorite: false)
-                endSelection()
+                applyBatchFavorite(false)
             } label: {
                 Label("取消收藏", systemImage: "star.slash")
                     .frame(maxWidth: .infinity)
@@ -625,25 +659,6 @@ struct ContentView: View {
         .background(.bar)
     }
 
-    private var privacyLockBinding: Binding<Bool> {
-        Binding(
-            get: { isPrivacyLockEnabled },
-            set: { isEnabled in
-                isPrivacyLockEnabled = isEnabled
-                guard isEnabled else { return }
-                isListUnlocked = true
-                Task {
-                    if await ProfilePrivacyLock.authenticate() {
-                        isListUnlocked = true
-                    } else {
-                        isPrivacyLockEnabled = false
-                        isListUnlocked = false
-                    }
-                }
-            }
-        )
-    }
-
     private func beginSelection() {
         selectedProfileIDs = []
         isSelectingProfiles = true
@@ -654,11 +669,68 @@ struct ContentView: View {
         selectedProfileIDs = []
     }
 
+    private func applyBatchFavorite(_ isFavorite: Bool) {
+        let count = selectedProfileIDs.count
+        guard count > 0 else { return }
+        store.setFavorite(selectedProfileIDs, isFavorite: isFavorite)
+        endSelection()
+        batchFavoriteMessage = isFavorite ? "已将 \(count) 个账号设为收藏" : "已取消 \(count) 个账号的收藏"
+    }
+
     private func toggleSelection(of profile: MuseProfile) {
         if selectedProfileIDs.contains(profile.id) {
             selectedProfileIDs.remove(profile.id)
         } else {
             selectedProfileIDs.insert(profile.id)
+        }
+    }
+
+    @ViewBuilder
+    private func profileActionMenuItems(_ profile: MuseProfile) -> some View {
+        Button {
+            store.toggleFavorite(profile.id)
+        } label: {
+            Label(
+                profile.isFavorite ? "取消收藏" : "收藏账号",
+                systemImage: profile.isFavorite ? "star.slash" : "star"
+            )
+        }
+        Button {
+            presentEditor(for: profile)
+        } label: {
+            Label("编辑资料", systemImage: "pencil")
+        }
+        Button {
+            if let preview = profile.latestMessagePreview {
+                UIPasteboard.general.string = preview
+            }
+        } label: {
+            Label("复制最近消息", systemImage: "doc.on.doc")
+        }
+        .disabled(profile.latestMessagePreview == nil)
+        Button {
+            store.toggleMessagePreviewHidden(profile.id)
+        } label: {
+            Label(
+                profile.isMessagePreviewHidden ? "在此账号显示消息预览" : "在此账号隐藏消息预览",
+                systemImage: profile.isMessagePreviewHidden ? "eye" : "eye.slash"
+            )
+        }
+        Button {
+            store.duplicate(profile.id)
+        } label: {
+            Label("复制账号", systemImage: "plus.square.on.square")
+        }
+        Button(role: .destructive) {
+            profileToClearSession = profile
+        } label: {
+            Label("清除会话", systemImage: "eraser")
+        }
+        Button(role: .destructive) {
+            profileToDelete = profile
+            isShowingDeleteConfirmation = true
+        } label: {
+            Label("删除账号", systemImage: "trash")
         }
     }
 
@@ -721,51 +793,7 @@ struct ContentView: View {
 
             if !isSelectingProfiles {
                 Menu {
-                    Button {
-                        store.toggleFavorite(profile.id)
-                    } label: {
-                        Label(
-                            profile.isFavorite ? "取消收藏" : "收藏账号",
-                            systemImage: profile.isFavorite ? "star.slash" : "star"
-                        )
-                    }
-                    Button {
-                        presentEditor(for: profile)
-                    } label: {
-                        Label("编辑资料", systemImage: "pencil")
-                    }
-                    Button {
-                        if let preview = profile.latestMessagePreview {
-                            UIPasteboard.general.string = preview
-                        }
-                    } label: {
-                        Label("复制最近消息", systemImage: "doc.on.doc")
-                    }
-                    .disabled(profile.latestMessagePreview == nil)
-                    Button {
-                        store.toggleMessagePreviewHidden(profile.id)
-                    } label: {
-                        Label(
-                            profile.isMessagePreviewHidden ? "在此账号显示消息预览" : "在此账号隐藏消息预览",
-                            systemImage: profile.isMessagePreviewHidden ? "eye" : "eye.slash"
-                        )
-                    }
-                    Button {
-                        store.duplicate(profile.id)
-                    } label: {
-                        Label("复制账号", systemImage: "plus.square.on.square")
-                    }
-                    Button(role: .destructive) {
-                        profileToClearSession = profile
-                    } label: {
-                        Label("清除会话", systemImage: "eraser")
-                    }
-                    Button(role: .destructive) {
-                        profileToDelete = profile
-                        isShowingDeleteConfirmation = true
-                    } label: {
-                        Label("删除账号", systemImage: "trash")
-                    }
+                    profileActionMenuItems(profile)
                 } label: {
                     Image(systemName: "ellipsis")
                         .font(.body.weight(.semibold))
@@ -781,6 +809,11 @@ struct ContentView: View {
                         .frame(width: 24, height: 44)
                         .accessibilityLabel("拖动排序")
                 }
+            }
+        }
+        .contextMenu {
+            if !isSelectingProfiles {
+                profileActionMenuItems(profile)
             }
         }
         .confirmationDialog(

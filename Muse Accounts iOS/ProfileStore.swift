@@ -14,6 +14,7 @@ final class ProfileStore: ObservableObject {
         label: "com.lunbatic.muse-accounts.profile-persistence",
         qos: .utility
     )
+    private var pendingPreviewSave: Task<Void, Never>?
 
     init() {
         loadProfiles()
@@ -141,7 +142,17 @@ final class ProfileStore: ObservableObject {
         }
         profiles[index].latestMessagePreview = preview
         profiles[index].latestMessagePreviewUpdatedAt = Date()
-        saveProfiles()
+        schedulePreviewPersist()
+    }
+
+    /// Coalesces bursts of preview updates so a live Muse page does not rewrite the file repeatedly.
+    private func schedulePreviewPersist() {
+        pendingPreviewSave?.cancel()
+        pendingPreviewSave = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(1500))
+            guard !Task.isCancelled else { return }
+            saveProfiles()
+        }
     }
 
     func toggleMessagePreviewHidden(_ id: UUID) {
@@ -208,7 +219,11 @@ final class ProfileStore: ObservableObject {
                     withIntermediateDirectories: true,
                     attributes: nil
                 )
-                try data.write(to: url, options: .atomic)
+                // Profile names, notes and cached messages stay unreadable while the device is locked.
+                try data.write(
+                    to: url,
+                    options: [.atomic, .completeFileProtection]
+                )
                 if removingLegacyPreferences {
                     UserDefaults.standard.removeObject(forKey: legacyKey)
                 }
