@@ -572,6 +572,16 @@ struct MuseAccountView: View {
     @Environment(\.dismiss) private var dismiss
     @StateObject private var controls = MuseWebViewControls()
 
+    /// The window's top safe area is applied as padding instead of a system inset,
+    /// so the page background still fills behind the status bar while Muse's own
+    /// header stays clear of the Dynamic Island.
+    private var topSafeAreaInset: CGFloat {
+        UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap { $0.windows }
+            .first(where: { $0.isKeyWindow })?.safeAreaInsets.top ?? 0
+    }
+
     var body: some View {
         ZStack(alignment: .top) {
             MuseWebView(
@@ -597,7 +607,9 @@ struct MuseAccountView: View {
                 }
             }
         }
-        .background(Color(red: 0.055, green: 0.055, blue: 0.06))
+        .padding(.top, topSafeAreaInset)
+        .background(Color(red: 0.055, green: 0.055, blue: 0.06).ignoresSafeArea())
+        .ignoresSafeArea(.container, edges: .top)
         .toolbar(.hidden, for: .navigationBar)
     }
 

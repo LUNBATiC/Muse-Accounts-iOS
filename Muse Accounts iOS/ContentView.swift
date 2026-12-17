@@ -254,10 +254,8 @@ struct ContentView: View {
                         Button {
                             presentEditor(for: nil)
                         } label: {
-                            toolbarGlass {
-                                Image(systemName: "plus")
-                                    .fontWeight(.semibold)
-                            }
+                            Image(systemName: "plus")
+                                .fontWeight(.semibold)
                         }
                         .accessibilityLabel("添加账号")
                     }
@@ -512,9 +510,7 @@ struct ContentView: View {
                 Label("管理工作区", systemImage: "folder.badge.gearshape")
             }
         } label: {
-            toolbarGlass {
-                Label(selectedGroup ?? "工作区", systemImage: "folder")
-            }
+            Label(selectedGroup ?? "工作区", systemImage: "folder")
         }
         .accessibilityLabel("按工作区筛选")
     }
@@ -533,10 +529,8 @@ struct ContentView: View {
                 }
             }
         } label: {
-            toolbarGlass {
-                Image(systemName: favoriteFilter == .favorites ? "star.fill" : "star")
-                    .foregroundStyle(favoriteFilter == .favorites ? .yellow : .primary)
-            }
+            Image(systemName: favoriteFilter == .favorites ? "star.fill" : "star")
+                .foregroundStyle(favoriteFilter == .favorites ? .yellow : .primary)
         }
         .accessibilityLabel("收藏筛选：\(favoriteFilter.title)")
     }
@@ -555,9 +549,7 @@ struct ContentView: View {
                 }
             }
         } label: {
-            toolbarGlass {
-                Image(systemName: "arrow.up.arrow.down")
-            }
+            Image(systemName: "arrow.up.arrow.down")
         }
         .accessibilityLabel("排序方式：\(sortOrder.title)")
     }
@@ -593,24 +585,9 @@ struct ContentView: View {
                 Label("导入资料", systemImage: "square.and.arrow.down")
             }
         } label: {
-            toolbarGlass {
-                Image(systemName: "ellipsis")
-            }
+            Image(systemName: "ellipsis")
         }
         .accessibilityLabel("更多选项")
-    }
-
-    @ViewBuilder
-    private func toolbarGlass<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        content()
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .glassSurface(
-                cornerRadius: 14,
-                shadowOpacity: 0.24,
-                shadowRadius: 8,
-                shadowOffsetY: 3
-            )
     }
 
     private var selectionActionsBar: some View {
@@ -770,24 +747,11 @@ struct ContentView: View {
                 .accessibilityHint("在此账号独立的 Muse 会话中打开")
             }
 
-            if !isSelectingProfiles {
-                Menu {
-                    profileActionMenuItems(profile)
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 36, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityLabel("\(profile.name) 的操作")
-
-                if sortOrder == .manual {
-                    Image(systemName: "line.3.horizontal")
-                        .foregroundStyle(.tertiary)
-                        .frame(width: 24, height: 44)
-                        .accessibilityLabel("拖动排序")
-                }
+            if !isSelectingProfiles, sortOrder == .manual {
+                Image(systemName: "line.3.horizontal")
+                    .foregroundStyle(.tertiary)
+                    .frame(width: 24, height: 44)
+                    .accessibilityLabel("拖动排序")
             }
         }
         .contextMenu {
