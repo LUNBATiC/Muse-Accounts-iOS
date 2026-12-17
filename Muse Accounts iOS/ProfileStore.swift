@@ -89,6 +89,22 @@ final class ProfileStore: ObservableObject {
         saveProfiles()
     }
 
+    func duplicate(_ id: UUID) {
+        guard let profile = profile(with: id) else { return }
+        profiles.append(
+            MuseProfile(
+                name: "\(profile.name) 副本",
+                note: profile.note,
+                group: profile.group,
+                isFavorite: profile.isFavorite,
+                hasBeenOpened: false,
+                lastOpenedAt: nil,
+                avatarData: profile.avatarData
+            )
+        )
+        saveProfiles()
+    }
+
     func markOpened(_ id: UUID) {
         guard let index = profiles.firstIndex(where: { $0.id == id }) else { return }
         profiles[index].hasBeenOpened = true

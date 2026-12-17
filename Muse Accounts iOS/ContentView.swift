@@ -375,6 +375,11 @@ struct ContentView: View {
                 } label: {
                     Label("编辑资料", systemImage: "pencil")
                 }
+                Button {
+                    store.duplicate(profile.id)
+                } label: {
+                    Label("复制账号", systemImage: "plus.square.on.square")
+                }
                 Button(role: .destructive) {
                     profileToClearSession = profile
                 } label: {
