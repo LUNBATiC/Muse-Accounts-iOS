@@ -482,23 +482,7 @@ struct MuseAccountView: View {
         .navigationTitle(profile.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                Button {
-                    controls.goBack()
-                } label: {
-                    glassToolbarIcon("chevron.left")
-                }
-                .disabled(!controls.canGoBack)
-                .accessibilityLabel("网页后退")
-
-                Button {
-                    controls.goForward()
-                } label: {
-                    glassToolbarIcon("chevron.right")
-                }
-                .disabled(!controls.canGoForward)
-                .accessibilityLabel("网页前进")
-
+            ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     controls.reload()
                 } label: {
