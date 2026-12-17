@@ -1,13 +1,15 @@
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 struct ContentView: View {
     @StateObject private var store = ProfileStore()
+    @StateObject private var backgroundStore = AccountListBackgroundStore()
     @State private var navigationPath: [UUID] = []
     @AppStorage("muse-accounts:ios:selected-workspace:v1") private var storedSelectedGroup = ""
     @AppStorage("muse-accounts:ios:sort-order:v1") private var storedSortOrder = ProfileSortOrder.name.rawValue
     @State private var favoriteFilter = ProfileFavoriteFilter.all
-    @State private var searchText = ""
+    @State private var draggedProfileID: UUID?
     @State private var backupDocument = ProfileBackupDocument()
     @State private var isExportingBackup = false
     @State private var isImportingBackup = false
@@ -16,6 +18,7 @@ struct ContentView: View {
     @State private var editorProfile: MuseProfile?
     @State private var isShowingEditor = false
     @State private var isShowingWorkspaceManager = false
+    @State private var isShowingBackgroundSettings = false
     @State private var profileToDelete: MuseProfile?
     @State private var isShowingDeleteConfirmation = false
     @State private var profileToClearSession: MuseProfile?
@@ -39,14 +42,9 @@ struct ContentView: View {
         let manualPositions = Dictionary(
             uniqueKeysWithValues: store.profiles.enumerated().map { ($0.element.id, $0.offset) }
         )
-        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         return store.profiles
             .filter { profile in
-                let matchesSearch = query.isEmpty
-                    || profile.name.localizedCaseInsensitiveContains(query)
-                    || profile.note.localizedCaseInsensitiveContains(query)
-                return matchesSearch
-                    && (selectedGroup == nil || profile.group == selectedGroup)
+                (selectedGroup == nil || profile.group == selectedGroup)
                     && (favoriteFilter == .all || profile.isFavorite)
             }
             .sorted { first, second in
@@ -113,7 +111,7 @@ struct ContentView: View {
                     sortMenu
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    profileBackupMenu
+                    profileOptionsMenu
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
@@ -151,6 +149,9 @@ struct ContentView: View {
         }
         .sheet(isPresented: $isShowingWorkspaceManager) {
             WorkspaceManagerView(store: store)
+        }
+        .sheet(isPresented: $isShowingBackgroundSettings) {
+            AccountListBackgroundSettingsView(store: backgroundStore)
         }
         .confirmationDialog(
             "删除账号？",
@@ -196,24 +197,20 @@ struct ContentView: View {
         ScrollView {
             if visibleProfiles.isEmpty {
                 ContentUnavailableView(
-                    searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                        ? (favoriteFilter == .favorites
-                            ? (selectedGroup == nil ? "暂无收藏账号" : "当前工作区暂无收藏账号")
-                            : "当前工作区暂无账号")
-                        : "没有匹配的账号",
+                    favoriteFilter == .favorites
+                        ? (selectedGroup == nil ? "暂无收藏账号" : "当前工作区暂无收藏账号")
+                        : "当前工作区暂无账号",
                     systemImage: "person.crop.rectangle.stack",
                     description: Text(
-                        searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                            ? (favoriteFilter == .favorites
-                                ? "收藏的账号会显示在这里。"
-                                : "添加账号或切换工作区。")
-                            : "尝试其他名称或备注关键词。"
+                        favoriteFilter == .favorites
+                            ? "收藏的账号会显示在这里。"
+                            : "添加账号或切换工作区。"
                     )
                 )
                 .padding(.top, 32)
             } else {
                 if sortOrder == .manual {
-                    Text("拖动账号右侧把手调整顺序；收藏账号始终排在前面。")
+                    Text("按住账号卡片拖动调整顺序；收藏账号始终排在前面。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -221,45 +218,55 @@ struct ContentView: View {
                         .padding(.top, 12)
                 }
 
-                VStack(spacing: 0) {
-                    ForEach(Array(visibleProfiles.enumerated()), id: \.element.id) { index, profile in
+                VStack(spacing: 12) {
+                    ForEach(visibleProfiles, id: \.id) { profile in
                         profileRow(profile)
-                            .padding(.horizontal, 16)
                             .padding(.vertical, 10)
-
-                        if index < visibleProfiles.count - 1 {
-                            Rectangle()
-                                .fill(.primary.opacity(0.1))
-                                .frame(height: 0.5)
-                                .padding(.leading, 72)
-                                .padding(.trailing, 16)
-                        }
+                            .background {
+                                if #available(iOS 26.0, *) {
+                                    RoundedRectangle(cornerRadius: 24, style: .continuous)
+                                        .fill(.clear)
+                                        .glassEffect(
+                                            .regular,
+                                            in: RoundedRectangle(cornerRadius: 24, style: .continuous)
+                                        )
+                                } else {
+                                    RoundedRectangle(cornerRadius: 24, style: .continuous)
+                                        .fill(.ultraThinMaterial)
+                                }
+                            }
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                                    .strokeBorder(.primary.opacity(0.12), lineWidth: 1)
+                            }
+                            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                            .padding(.horizontal, 16)
                     }
                 }
-                .background {
-                    if #available(iOS 26.0, *) {
-                        RoundedRectangle(cornerRadius: 28, style: .continuous)
-                            .fill(.clear)
-                            .glassEffect(
-                                .regular,
-                                in: RoundedRectangle(cornerRadius: 28, style: .continuous)
-                            )
-                    } else {
-                        RoundedRectangle(cornerRadius: 28, style: .continuous)
-                            .fill(.ultraThinMaterial)
-                    }
-                }
-                .overlay {
-                    RoundedRectangle(cornerRadius: 28, style: .continuous)
-                        .strokeBorder(.primary.opacity(0.12), lineWidth: 1)
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-                .padding(.horizontal, 16)
                 .padding(.top, 12)
             }
         }
         .scrollIndicators(.hidden)
-        .searchable(text: $searchText, prompt: "搜索账号或备注")
+        .background {
+            listBackground
+        }
+    }
+
+    @ViewBuilder
+    private var listBackground: some View {
+        if let data = backgroundStore.imageData, let image = UIImage(data: data) {
+            GeometryReader { geometry in
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: geometry.size.width, height: geometry.size.height)
+                    .clipped()
+                    .overlay(Color(uiColor: .systemBackground).opacity(0.46))
+            }
+            .ignoresSafeArea()
+        } else {
+            Color(uiColor: .systemBackground)
+        }
     }
 
     private var emptyState: some View {
@@ -355,8 +362,14 @@ struct ContentView: View {
         .accessibilityLabel("排序方式：\(sortOrder.title)")
     }
 
-    private var profileBackupMenu: some View {
+    private var profileOptionsMenu: some View {
         Menu {
+            Button {
+                isShowingBackgroundSettings = true
+            } label: {
+                Label("列表背景", systemImage: "photo")
+            }
+            Divider()
             Button {
                 prepareBackupExport()
             } label: {
@@ -368,32 +381,28 @@ struct ContentView: View {
                 Label("导入资料", systemImage: "square.and.arrow.down")
             }
         } label: {
-            Image(systemName: "externaldrive")
+            Image(systemName: "ellipsis")
         }
-        .accessibilityLabel("账号资料备份")
+        .accessibilityLabel("更多选项")
     }
 
     @ViewBuilder
     private func profileRow(_ profile: MuseProfile) -> some View {
         if sortOrder == .manual {
             profileRowContent(profile)
-                .background {
-                    GeometryReader { geometry in
-                        Color.clear
-                            .dropDestination(for: String.self) { identifiers, location in
-                                guard let identifier = identifiers.first,
-                                      let draggedProfileID = UUID(uuidString: identifier) else {
-                                    return false
-                                }
-                                return store.moveProfile(
-                                    draggedProfileID,
-                                    relativeTo: profile.id,
-                                    after: location.y > geometry.size.height / 2
-                                )
-                            }
-                    }
+                .onDrag {
+                    draggedProfileID = profile.id
+                    return NSItemProvider(object: profile.id.uuidString as NSString)
                 }
-                .draggable(profile.id.uuidString)
+                .onDrop(
+                    of: [UTType.text],
+                    delegate: ProfileReorderDropDelegate(
+                        targetID: profile.id,
+                        targetIsFavorite: profile.isFavorite,
+                        store: store,
+                        draggedProfileID: $draggedProfileID
+                    )
+                )
         } else {
             profileRowContent(profile)
         }
