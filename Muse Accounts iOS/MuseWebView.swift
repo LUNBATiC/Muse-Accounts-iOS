@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import WebKit
 
 /// Owns one account page's navigation and loading state, so the surrounding
@@ -79,6 +80,7 @@ struct MuseWebView: UIViewRepresentable {
     let controls: MuseWebViewControls
     let onDismantle: () -> Void
     let onLatestMessageChanged: (String) -> Void
+    var onBack: (() -> Void)? = nil
 
     static let homeURL = URL(string: "https://muse.ai/")!
 
@@ -86,7 +88,8 @@ struct MuseWebView: UIViewRepresentable {
         Coordinator(
             controls: controls,
             onDismantle: onDismantle,
-            onLatestMessageChanged: onLatestMessageChanged
+            onLatestMessageChanged: onLatestMessageChanged,
+            onBack: onBack
         )
     }
 
@@ -138,6 +141,14 @@ struct MuseWebView: UIViewRepresentable {
             for: .valueChanged
         )
         webView.scrollView.refreshControl = refreshControl
+
+        let edgePan = UIScreenEdgePanGestureRecognizer(
+            target: context.coordinator,
+            action: #selector(Coordinator.handleBackEdgePan(_:))
+        )
+        edgePan.edges = .left
+        webView.addGestureRecognizer(edgePan)
+        webView.scrollView.panGestureRecognizer.require(toFail: edgePan)
 
         context.coordinator.observeProgress(of: webView)
         controls.attach(webView)
@@ -417,16 +428,27 @@ struct MuseWebView: UIViewRepresentable {
         let controls: MuseWebViewControls
         let onDismantle: () -> Void
         let onLatestMessageChanged: (String) -> Void
+        let onBack: (() -> Void)?
         private var progressObservation: NSKeyValueObservation?
 
         init(
             controls: MuseWebViewControls,
             onDismantle: @escaping () -> Void,
-            onLatestMessageChanged: @escaping (String) -> Void
+            onLatestMessageChanged: @escaping (String) -> Void,
+            onBack: (() -> Void)?
         ) {
             self.controls = controls
             self.onDismantle = onDismantle
             self.onLatestMessageChanged = onLatestMessageChanged
+            self.onBack = onBack
+        }
+
+        @objc func handleBackEdgePan(_ gesture: UIScreenEdgePanGestureRecognizer) {
+            guard gesture.state == .ended else { return }
+            let translation = gesture.translation(in: gesture.view)
+            if translation.x > 60 {
+                onBack?()
+            }
         }
 
         func userContentController(
@@ -546,6 +568,7 @@ struct MuseAccountView: View {
     let onLatestMessageChanged: (String) -> Void
     var onSessionViewClosed: () -> Void = {}
 
+    @Environment(\.dismiss) private var dismiss
     @StateObject private var controls = MuseWebViewControls()
 
     var body: some View {
@@ -554,14 +577,15 @@ struct MuseAccountView: View {
                 profileID: profile.id,
                 controls: controls,
                 onDismantle: onSessionViewClosed,
-                onLatestMessageChanged: onLatestMessageChanged
+                onLatestMessageChanged: onLatestMessageChanged,
+                onBack: { dismiss() }
             )
 
             if controls.loadError == nil, controls.progress > 0, controls.progress < 1 {
                 ProgressView(value: controls.progress)
                     .progressViewStyle(.linear)
                     .padding(.horizontal, 12)
-                    .padding(.top, 2)
+                    .safeAreaPadding(.top)
             }
 
             if let message = controls.loadError {
@@ -573,18 +597,8 @@ struct MuseAccountView: View {
             }
         }
         .background(.black)
-        .navigationTitle(profile.name)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    controls.reload()
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                }
-                .accessibilityLabel("刷新页面")
-            }
-        }
+        .ignoresSafeArea(.container, edges: .top)
+        .toolbar(.hidden, for: .navigationBar)
     }
 
     /// Shown only when there is nothing to look at yet.
