@@ -105,6 +105,12 @@ final class ProfileStore: ObservableObject {
         saveProfiles()
     }
 
+    func appendImportedProfiles(_ importedProfiles: [MuseProfile]) {
+        guard !importedProfiles.isEmpty else { return }
+        profiles.append(contentsOf: importedProfiles)
+        saveProfiles()
+    }
+
     func markOpened(_ id: UUID) {
         guard let index = profiles.firstIndex(where: { $0.id == id }) else { return }
         profiles[index].hasBeenOpened = true

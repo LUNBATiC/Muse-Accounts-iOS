@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct ContentView: View {
     @StateObject private var store = ProfileStore()
@@ -7,6 +8,11 @@ struct ContentView: View {
     @AppStorage("muse-accounts:ios:sort-order:v1") private var storedSortOrder = ProfileSortOrder.name.rawValue
     @State private var favoriteFilter = ProfileFavoriteFilter.all
     @State private var searchText = ""
+    @State private var backupDocument = ProfileBackupDocument()
+    @State private var isExportingBackup = false
+    @State private var isImportingBackup = false
+    @State private var backupErrorMessage = ""
+    @State private var isShowingBackupError = false
     @State private var editorProfile: MuseProfile?
     @State private var isShowingEditor = false
     @State private var isShowingWorkspaceManager = false
@@ -107,6 +113,9 @@ struct ContentView: View {
                     sortMenu
                 }
                 ToolbarItem(placement: .topBarTrailing) {
+                    profileBackupMenu
+                }
+                ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         presentEditor(for: nil)
                     } label: {
@@ -159,6 +168,27 @@ struct ContentView: View {
             }
         } message: {
             Text("这也会清除该账号独立保存的 Muse 登录会话。")
+        }
+        .fileExporter(
+            isPresented: $isExportingBackup,
+            document: backupDocument,
+            contentType: .json,
+            defaultFilename: "Muse-Accounts-Backup"
+        ) { result in
+            if case let .failure(error) = result, !isUserCancellation(error) {
+                presentBackupError(error)
+            }
+        }
+        .fileImporter(
+            isPresented: $isImportingBackup,
+            allowedContentTypes: [.json],
+            allowsMultipleSelection: false,
+            onCompletion: importBackup
+        )
+        .alert("资料备份失败", isPresented: $isShowingBackupError) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(backupErrorMessage)
         }
     }
 
@@ -325,6 +355,24 @@ struct ContentView: View {
         .accessibilityLabel("排序方式：\(sortOrder.title)")
     }
 
+    private var profileBackupMenu: some View {
+        Menu {
+            Button {
+                prepareBackupExport()
+            } label: {
+                Label("导出资料", systemImage: "square.and.arrow.up")
+            }
+            Button {
+                isImportingBackup = true
+            } label: {
+                Label("导入资料", systemImage: "square.and.arrow.down")
+            }
+        } label: {
+            Image(systemName: "externaldrive")
+        }
+        .accessibilityLabel("账号资料备份")
+    }
+
     @ViewBuilder
     private func profileRow(_ profile: MuseProfile) -> some View {
         if sortOrder == .manual {
@@ -450,6 +498,53 @@ struct ContentView: View {
     private func normalizeSelectedGroup() {
         guard !storedSelectedGroup.isEmpty, !groups.contains(storedSelectedGroup) else { return }
         storedSelectedGroup = ""
+    }
+
+    private func prepareBackupExport() {
+        do {
+            backupDocument = try ProfileBackupDocument(profiles: store.profiles)
+            isExportingBackup = true
+        } catch {
+            presentBackupError(error)
+        }
+    }
+
+    private func importBackup(_ result: Result<[URL], Error>) {
+        switch result {
+        case .success(let urls):
+            guard let url = urls.first else { return }
+            let hasScopedAccess = url.startAccessingSecurityScopedResource()
+            defer {
+                if hasScopedAccess {
+                    url.stopAccessingSecurityScopedResource()
+                }
+            }
+
+            do {
+                let data = try Data(contentsOf: url)
+                let importedProfiles = try ProfileBackupDocument.decodeProfiles(from: data)
+                store.appendImportedProfiles(importedProfiles)
+            } catch {
+                presentBackupError(error)
+            }
+        case .failure(let error):
+            if !isUserCancellation(error) {
+                presentBackupError(error)
+            }
+        }
+    }
+
+    private func isUserCancellation(_ error: Error) -> Bool {
+        if error is CancellationError {
+            return true
+        }
+        let nsError = error as NSError
+        return nsError.domain == NSCocoaErrorDomain && nsError.code == NSUserCancelledError
+    }
+
+    private func presentBackupError(_ error: Error) {
+        backupErrorMessage = error.localizedDescription
+        isShowingBackupError = true
     }
 
     private func presentEditor(for profile: MuseProfile?) {
