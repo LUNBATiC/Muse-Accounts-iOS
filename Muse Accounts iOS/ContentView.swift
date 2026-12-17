@@ -8,7 +8,9 @@ struct ContentView: View {
     @State private var navigationPath: [UUID] = []
     @AppStorage("muse-accounts:ios:selected-workspace:v1") private var storedSelectedGroup = ""
     @AppStorage("muse-accounts:ios:sort-order:v1") private var storedSortOrder = ProfileSortOrder.name.rawValue
+    @AppStorage("muse-accounts:ios:group-by-workspace:v1") private var isGroupingByWorkspace = false
     @State private var favoriteFilter = ProfileFavoriteFilter.all
+    @State private var collapsedWorkspaceGroups: Set<String> = []
     @State private var draggedProfileID: UUID?
     @State private var backupDocument = ProfileBackupDocument()
     @State private var isExportingBackup = false
@@ -86,6 +88,25 @@ struct ContentView: View {
                 case .manual:
                     return manualPositions[first.id, default: 0] < manualPositions[second.id, default: 0]
                 }
+            }
+    }
+
+    private var workspaceSections: [WorkspaceProfileSection] {
+        let profilesByWorkspace = Dictionary(grouping: visibleProfiles) {
+            $0.group.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return profilesByWorkspace.keys
+            .sorted { first, second in
+                if first.isEmpty != second.isEmpty {
+                    return !first.isEmpty
+                }
+                return first.localizedStandardCompare(second) == .orderedAscending
+            }
+            .map { workspace in
+                WorkspaceProfileSection(
+                    workspace: workspace,
+                    profiles: profilesByWorkspace[workspace] ?? []
+                )
             }
     }
 
@@ -220,37 +241,43 @@ struct ContentView: View {
                         .padding(.top, 12)
                 }
 
-                VStack(spacing: 12) {
-                    ForEach(visibleProfiles, id: \.id) { profile in
-                        profileRow(profile)
-                            .padding(.vertical, 10)
-                            .background {
-                                let tint = AvatarColorSampler.color(from: profile.avatarData)
-                                if #available(iOS 26.0, *) {
-                                    RoundedRectangle(cornerRadius: 24, style: .continuous)
-                                        .fill(.clear)
-                                        .glassEffect(
-                                            .regular.tint(tint.opacity(0.38)),
-                                            in: RoundedRectangle(cornerRadius: 24, style: .continuous)
-                                        )
-                                } else {
-                                    RoundedRectangle(cornerRadius: 24, style: .continuous)
-                                        .fill(.ultraThinMaterial)
-                                        .overlay {
-                                            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                                                .fill(tint.opacity(0.18))
-                                        }
+                if isGroupingByWorkspace {
+                    VStack(spacing: 12) {
+                        ForEach(workspaceSections) { section in
+                            DisclosureGroup(isExpanded: workspaceExpansionBinding(for: section.workspace)) {
+                                VStack(spacing: 12) {
+                                    ForEach(section.profiles, id: \.id) { profile in
+                                        profileCard(profile)
+                                    }
                                 }
+                                .padding(.top, 12)
+                            } label: {
+                                HStack {
+                                    Label(
+                                        section.title,
+                                        systemImage: section.workspace.isEmpty ? "tray" : "folder"
+                                    )
+                                    Spacer()
+                                    Text("\(section.profiles.count)")
+                                        .font(.caption.monospacedDigit())
+                                        .foregroundStyle(.secondary)
+                                }
+                                .font(.headline)
+                                .padding(.vertical, 6)
+                                .contentShape(Rectangle())
                             }
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 24, style: .continuous)
-                                    .strokeBorder(.primary.opacity(0.12), lineWidth: 1)
-                            }
-                            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
                             .padding(.horizontal, 16)
+                        }
                     }
+                    .padding(.top, 12)
+                } else {
+                    VStack(spacing: 12) {
+                        ForEach(visibleProfiles, id: \.id) { profile in
+                            profileCard(profile)
+                        }
+                    }
+                    .padding(.top, 12)
                 }
-                .padding(.top, 12)
             }
         }
         .scrollIndicators(.hidden)
@@ -274,6 +301,48 @@ struct ContentView: View {
         } else {
             Color(uiColor: .systemBackground)
         }
+    }
+
+    private func profileCard(_ profile: MuseProfile) -> some View {
+        profileRow(profile)
+            .padding(.vertical, 10)
+            .background {
+                let tint = AvatarColorSampler.color(from: profile.avatarData)
+                if #available(iOS 26.0, *) {
+                    RoundedRectangle(cornerRadius: 24, style: .continuous)
+                        .fill(.clear)
+                        .glassEffect(
+                            .regular.tint(tint.opacity(0.38)),
+                            in: RoundedRectangle(cornerRadius: 24, style: .continuous)
+                        )
+                } else {
+                    RoundedRectangle(cornerRadius: 24, style: .continuous)
+                        .fill(.ultraThinMaterial)
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                                .fill(tint.opacity(0.18))
+                        }
+                }
+            }
+            .overlay {
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .strokeBorder(.primary.opacity(0.12), lineWidth: 1)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .padding(.horizontal, 16)
+    }
+
+    private func workspaceExpansionBinding(for workspace: String) -> Binding<Bool> {
+        Binding(
+            get: { !collapsedWorkspaceGroups.contains(workspace) },
+            set: { isExpanded in
+                if isExpanded {
+                    collapsedWorkspaceGroups.remove(workspace)
+                } else {
+                    collapsedWorkspaceGroups.insert(workspace)
+                }
+            }
+        )
     }
 
     private var emptyState: some View {
@@ -371,6 +440,10 @@ struct ContentView: View {
 
     private var profileOptionsMenu: some View {
         Menu {
+            Toggle(isOn: $isGroupingByWorkspace) {
+                Label("按工作区分组", systemImage: "folder")
+            }
+            Divider()
             Button {
                 isShowingBackgroundSettings = true
             } label: {
@@ -567,6 +640,14 @@ struct ContentView: View {
         editorProfile = profile
         isShowingEditor = true
     }
+}
+
+private struct WorkspaceProfileSection: Identifiable {
+    let workspace: String
+    let profiles: [MuseProfile]
+
+    var id: String { workspace }
+    var title: String { workspace.isEmpty ? "未分组" : workspace }
 }
 
 private struct ProfileRowContent: View {
