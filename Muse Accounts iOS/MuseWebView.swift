@@ -482,11 +482,9 @@ private struct MusePageStatusOverlay: View {
     private var isAwayFromHome: Bool {
         guard let currentURL = controls.currentURL else { return false }
         let homeURL = URL(string: profile.siteAddress) ?? MuseWebView.homeURL
-        if currentURL.host?.lowercased() != homeURL.host?.lowercased() {
-            return true
-        }
-        let path = currentURL.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        return !path.isEmpty
+        // A site's own chat pages change their path all the time, so only another
+        // host counts as being away from the account's home page.
+        return currentURL.host?.lowercased() != homeURL.host?.lowercased()
     }
 
     private var currentSiteHost: String? {
