@@ -1299,6 +1299,18 @@ struct ContentView: View {
             .buttonStyle(.bordered)
             .disabled(selectedProfileIDs.isEmpty)
 
+            Button {
+                applyBatchPin()
+            } label: {
+                Label(
+                    shouldUnpinSelection ? "取消置顶" : "置顶",
+                    systemImage: shouldUnpinSelection ? "pin.slash" : "pin"
+                )
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .disabled(selectedProfileIDs.isEmpty)
+
             Button(role: .destructive) {
                 isShowingBatchClearConfirmation = true
             } label: {
@@ -1330,6 +1342,24 @@ struct ContentView: View {
     private func endSelection() {
         isSelectingProfiles = false
         selectedProfileIDs = []
+    }
+
+    /// True only when every selected account is already pinned, so the same
+    /// button then unpins them all.
+    private var shouldUnpinSelection: Bool {
+        let selected = store.profiles.filter { selectedProfileIDs.contains($0.id) }
+        return !selected.isEmpty && selected.allSatisfy { $0.pinnedAt != nil }
+    }
+
+    private func applyBatchPin() {
+        let selected = store.profiles.filter { selectedProfileIDs.contains($0.id) }
+        guard !selected.isEmpty else { return }
+        let isPinned = !selected.allSatisfy { $0.pinnedAt != nil }
+        store.setPinned(selectedProfileIDs, isPinned: isPinned)
+        endSelection()
+        batchFavoriteMessage = isPinned
+            ? "已置顶 \(selected.count) 个账号"
+            : "已取消 \(selected.count) 个账号的置顶"
     }
 
     private func applyBatchFavorite(_ isFavorite: Bool) {

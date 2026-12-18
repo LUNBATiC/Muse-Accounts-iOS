@@ -100,6 +100,28 @@ final class ProfileStore: ObservableObject {
         saveProfiles()
     }
 
+    /// Pins or unpins the given profiles at once. Newly pinned profiles are
+    /// stamped in list order, so their pin order matches how they sit in the list.
+    func setPinned(_ profileIDs: Set<UUID>, isPinned: Bool) {
+        guard !profileIDs.isEmpty else { return }
+        var stamp = Date()
+        var didChange = false
+        for index in profiles.indices where profileIDs.contains(profiles[index].id) {
+            if isPinned {
+                if profiles[index].pinnedAt == nil {
+                    profiles[index].pinnedAt = stamp
+                    stamp = stamp.addingTimeInterval(0.001)
+                    didChange = true
+                }
+            } else if profiles[index].pinnedAt != nil {
+                profiles[index].pinnedAt = nil
+                didChange = true
+            }
+        }
+        guard didChange else { return }
+        saveProfiles()
+    }
+
     func setFavorite(_ profileIDs: Set<UUID>, isFavorite: Bool) {
         guard !profileIDs.isEmpty else { return }
         var didChange = false
