@@ -352,6 +352,24 @@ struct ContentView: View {
                 accountList
             }
         }
+        .overlay(alignment: .topLeading) {
+            if !isLocked, !isSelectingProfiles {
+                GeometryReader { proxy in
+                    Button {
+                        presentEditor(for: nil)
+                    } label: {
+                        Image(systemName: "plus")
+                            .font(.title3.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .frame(width: 40, height: 40)
+                            .background(.regularMaterial, in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("添加账号")
+                    .position(x: 36, y: proxy.safeAreaInsets.top + 22)
+                }
+            }
+        }
         .task {
             restoreFromICloudIfNeeded()
             MusePagePool.shared.onPreviewCaptured = { profileID, text in
