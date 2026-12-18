@@ -957,12 +957,19 @@ struct ContentView: View {
         }
     }
 
+    /// A stable per-card number, so each card's glint and entrance can run on its
+    /// own timing instead of moving together.
+    private func cardSeed(_ profile: MuseProfile) -> Int {
+        profile.id.uuidString.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0x7fffffff }
+    }
+
     private func profileCard(_ profile: MuseProfile) -> some View {
+        let seed = cardSeed(profile)
         let card = profileRow(profile)
             .padding(.vertical, 10)
-            .glassSurface()
+            .glassSurface(shimmerSeed: seed)
             .padding(.horizontal, 16)
-            .animatedCardAppear()
+            .animatedCardAppear(delay: Double(seed % 8) * 0.045)
         return Group {
             if isGroupingByWorkspace, sortOrder != .manual, !isSelectingProfiles {
                 card.onDrag { NSItemProvider(object: profile.id.uuidString as NSString) }
@@ -1015,11 +1022,11 @@ struct ContentView: View {
                 )
         } else if isGroupingByWorkspace, !isSelectingProfiles {
             profileTileContent(profile)
-                .animatedCardAppear()
+                .animatedCardAppear(delay: Double(cardSeed(profile) % 8) * 0.045)
                 .onDrag { NSItemProvider(object: profile.id.uuidString as NSString) }
         } else {
             profileTileContent(profile)
-                .animatedCardAppear()
+                .animatedCardAppear(delay: Double(cardSeed(profile) % 8) * 0.045)
         }
     }
 
@@ -1109,7 +1116,7 @@ struct ContentView: View {
             .frame(maxWidth: .infinity)
             .padding(.vertical, 14)
             .padding(.horizontal, 8)
-            .glassSurface()
+            .glassSurface(shimmerSeed: cardSeed(profile))
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(profile.name)，\(isSelected ? "已选择" : "未选择")")

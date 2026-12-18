@@ -7,6 +7,7 @@ struct GlassSurfaceModifier: ViewModifier {
     var shadowOpacity: Double = 0.34
     var shadowRadius: CGFloat = 18
     var shadowOffsetY: CGFloat = 10
+    var shimmerSeed: Int = 0
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isShimmering = false
@@ -81,7 +82,15 @@ struct GlassSurfaceModifier: ViewModifier {
             }
             .onAppear {
                 guard !reduceMotion, !isShimmering else { return }
-                withAnimation(.easeInOut(duration: 4.5).repeatForever(autoreverses: false)) {
+                // Each card gets its own phase and speed, so the glints never
+                // sweep in perfect lockstep.
+                let phase = Double(abs(shimmerSeed) % 100) / 100
+                let duration = 4.2 + phase * 2.2
+                withAnimation(
+                    .easeInOut(duration: duration)
+                    .repeatForever(autoreverses: false)
+                    .delay(phase * duration)
+                ) {
                     isShimmering = true
                 }
             }
@@ -92,6 +101,7 @@ struct GlassSurfaceModifier: ViewModifier {
 }
 
 private struct CardAppearModifier: ViewModifier {
+    var delay: Double = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hasAppeared = false
 
@@ -104,7 +114,7 @@ private struct CardAppearModifier: ViewModifier {
                 if reduceMotion {
                     hasAppeared = true
                 } else {
-                    withAnimation(.spring(response: 0.45, dampingFraction: 0.82)) {
+                    withAnimation(.spring(response: 0.45, dampingFraction: 0.82).delay(delay)) {
                         hasAppeared = true
                     }
                 }
@@ -113,22 +123,24 @@ private struct CardAppearModifier: ViewModifier {
 }
 
 extension View {
-    func animatedCardAppear() -> some View {
-        modifier(CardAppearModifier())
+    func animatedCardAppear(delay: Double = 0) -> some View {
+        modifier(CardAppearModifier(delay: delay))
     }
 
     func glassSurface(
         cornerRadius: CGFloat = 24,
         shadowOpacity: Double = 0.34,
         shadowRadius: CGFloat = 18,
-        shadowOffsetY: CGFloat = 10
+        shadowOffsetY: CGFloat = 10,
+        shimmerSeed: Int = 0
     ) -> some View {
         modifier(
             GlassSurfaceModifier(
                 cornerRadius: cornerRadius,
                 shadowOpacity: shadowOpacity,
                 shadowRadius: shadowRadius,
-                shadowOffsetY: shadowOffsetY
+                shadowOffsetY: shadowOffsetY,
+                shimmerSeed: shimmerSeed
             )
         )
     }
