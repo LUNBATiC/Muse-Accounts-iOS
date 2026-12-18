@@ -349,10 +349,14 @@ struct ContentView: View {
             }
         }
         .task {
+            restoreFromICloudIfNeeded()
             MusePagePool.shared.onPreviewCaptured = { profileID, text in
                 store.updateLatestMessagePreview(profileID, text: text)
             }
             authenticateForLockIfNeeded()
+        }
+        .onChange(of: store.profiles) { _, _ in
+            saveToICloud()
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
             MusePagePool.shared.evictAllButActive()
@@ -420,6 +424,7 @@ struct ContentView: View {
     /// Leaving the app either locks at once or starts the chosen delay; a delay keeps
     /// the list unlocked until its time has passed.
     private func handleLeavingApp() {
+        saveToICloud()
         guard isPrivacyLockEnabled, isListUnlocked else { return }
         if autoLockDelay == .immediate {
             isListUnlocked = false
@@ -1467,6 +1472,42 @@ struct ContentView: View {
                 Label("复制当前列表", systemImage: "list.bullet.clipboard")
             }
             Button {
+                saveToICloud()
+                batchFavoriteMessage = ICloudBackup.isAvailable
+                    ? "已备份到 iCloud"
+                    : "未开启 iCloud，无法备份"
+            } label: {
+                Label("备份到 iCloud", systemImage: "icloud.and.arrow.up")
+            }
+            Button {
+                guard let contents = ICloudBackup.load(), !contents.profiles.isEmpty else {
+                    batchFavoriteMessage = "iCloud 里还没有备份"
+                    return
+                }
+                store.appendImportedProfiles(contents.profiles.map { original in
+                    var copy = original
+                    copy = MuseProfile(
+                        name: original.name,
+                        note: original.note,
+                        group: original.group,
+                        isFavorite: original.isFavorite,
+                        hasBeenOpened: original.hasBeenOpened,
+                        lastOpenedAt: original.lastOpenedAt,
+                        avatarData: original.avatarData,
+                        latestMessagePreview: original.latestMessagePreview,
+                        latestMessagePreviewUpdatedAt: original.latestMessagePreviewUpdatedAt,
+                        isMessagePreviewHidden: original.isMessagePreviewHidden,
+                        siteAddress: original.siteAddress,
+                        pinnedAt: original.pinnedAt
+                    )
+                    return copy
+                })
+                if let settings = contents.settings { applyImportedSettings(settings) }
+                batchFavoriteMessage = "已从 iCloud 恢复 \(contents.profiles.count) 个账号"
+            } label: {
+                Label("从 iCloud 恢复", systemImage: "icloud.and.arrow.down")
+            }
+            Button {
                 isImportingBackup = true
             } label: {
                 Label("导入资料", systemImage: "square.and.arrow.down")
@@ -1801,6 +1842,22 @@ struct ContentView: View {
         store.clearMessagePreviews(for: ids)
         expandedPreviewIDs.subtract(ids)
         endSelection()
+    }
+
+    /// Brings back the account list and settings saved in iCloud on a fresh
+    /// install, when this device has no accounts of its own yet.
+    private func restoreFromICloudIfNeeded() {
+        guard store.profiles.isEmpty,
+              let contents = ICloudBackup.load(),
+              !contents.profiles.isEmpty else { return }
+        store.restoreFromCloud(contents.profiles)
+        if let settings = contents.settings {
+            applyImportedSettings(settings)
+        }
+    }
+
+    private func saveToICloud() {
+        _ = ICloudBackup.save(profiles: store.profiles, settings: currentAppSettingsBackup)
     }
 
     /// Deletes every selected profile along with its saved Muse session.

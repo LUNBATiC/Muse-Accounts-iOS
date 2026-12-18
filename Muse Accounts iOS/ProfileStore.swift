@@ -174,6 +174,14 @@ final class ProfileStore: ObservableObject {
         saveProfiles()
     }
 
+    /// Puts back a cloud copy on a fresh install, keeping each profile's ID so
+    /// its own saved website session still lines up.
+    func restoreFromCloud(_ restoredProfiles: [MuseProfile]) {
+        guard profiles.isEmpty, !restoredProfiles.isEmpty else { return }
+        profiles = restoredProfiles
+        saveProfiles()
+    }
+
     func markOpened(_ id: UUID) {
         guard let index = profiles.firstIndex(where: { $0.id == id }) else { return }
         profiles[index].hasBeenOpened = true
