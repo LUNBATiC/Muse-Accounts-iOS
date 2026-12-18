@@ -20,7 +20,7 @@ struct ContentView: View {
     @State private var isAuthenticatingForLock = false
     @State private var leftAppAt: Date?
     @State private var favoriteFilter = ProfileFavoriteFilter.all
-    @State private var pinnedFilter = ProfilePinnedFilter.all
+    @AppStorage("muse-accounts:ios:pinned-filter:v1") private var storedPinnedFilter = ProfilePinnedFilter.all.rawValue
     @AppStorage("muse-accounts:ios:selected-site:v1") private var storedSelectedSiteHost = ""
     @AppStorage("muse-accounts:ios:last-opened-filter:v1") private var storedLastOpenedFilter = ProfileLastOpenedFilter.all.rawValue
     @State private var searchText = ""
@@ -104,6 +104,10 @@ struct ContentView: View {
 
     private func siteCount(_ host: String) -> Int {
         store.profiles.filter { $0.siteHost == host }.count
+    }
+
+    private var pinnedFilter: ProfilePinnedFilter {
+        ProfilePinnedFilter(rawValue: storedPinnedFilter) ?? .all
     }
 
     private var lastOpenedFilter: ProfileLastOpenedFilter {
@@ -1180,7 +1184,7 @@ struct ContentView: View {
         Menu {
             ForEach(ProfilePinnedFilter.allCases) { filter in
                 Button {
-                    pinnedFilter = filter
+                    storedPinnedFilter = filter.rawValue
                 } label: {
                     if pinnedFilter == filter {
                         Label(filter.title, systemImage: "checkmark")
