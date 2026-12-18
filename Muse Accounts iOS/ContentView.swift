@@ -1140,6 +1140,11 @@ struct ContentView: View {
                 Label("导出资料", systemImage: "square.and.arrow.up")
             }
             Button {
+                prepareVisibleListExport()
+            } label: {
+                Label("导出当前列表", systemImage: "line.3.horizontal.decrease.circle")
+            }
+            Button {
                 isImportingBackup = true
             } label: {
                 Label("导入资料", systemImage: "square.and.arrow.down")
@@ -1485,6 +1490,20 @@ struct ContentView: View {
                 settings: currentAppSettingsBackup
             )
             backupExportFilename = profile.map { sanitizedFilename($0.name) } ?? "Muse-Accounts-Backup"
+            isExportingBackup = true
+        } catch {
+            presentBackupError(error)
+        }
+    }
+
+    /// Exports only the profiles currently visible after filters and search.
+    private func prepareVisibleListExport() {
+        do {
+            backupDocument = try ProfileBackupDocument(
+                profiles: visibleProfiles,
+                settings: currentAppSettingsBackup
+            )
+            backupExportFilename = "Muse-Accounts-Visible"
             isExportingBackup = true
         } catch {
             presentBackupError(error)
