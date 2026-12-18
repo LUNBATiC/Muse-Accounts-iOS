@@ -5,7 +5,7 @@ enum MessagePreviewLength: Int, CaseIterable, Identifiable {
     case standard = 240
     case long = 480
 
-    static let storageKey = "muse-accounts:ios:message-preview-length:v1"
+    static let storageKey = "ai-duo:ios:message-preview-length:v1"
 
     var id: Int { rawValue }
 

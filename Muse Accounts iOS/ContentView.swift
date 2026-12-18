@@ -8,11 +8,11 @@ struct ContentView: View {
     @StateObject private var store = ProfileStore()
     @StateObject private var backgroundStore = AccountListBackgroundStore()
     @State private var navigationPath: [UUID] = []
-    @AppStorage("muse-accounts:ios:selected-workspace:v1") private var storedSelectedGroup = ""
-    @AppStorage("muse-accounts:ios:sort-order:v1") private var storedSortOrder = ProfileSortOrder.name.rawValue
-    @AppStorage("muse-accounts:ios:group-by-workspace:v1") private var isGroupingByWorkspace = false
-    @AppStorage("muse-accounts:ios:message-preview-length:v1") private var storedMessagePreviewLength = MessagePreviewLength.standard.rawValue
-    @AppStorage("muse-accounts:ios:privacy-lock:v1") private var isPrivacyLockEnabled = false
+    @AppStorage("ai-duo:ios:selected-workspace:v1") private var storedSelectedGroup = ""
+    @AppStorage("ai-duo:ios:sort-order:v1") private var storedSortOrder = ProfileSortOrder.name.rawValue
+    @AppStorage("ai-duo:ios:group-by-workspace:v1") private var isGroupingByWorkspace = false
+    @AppStorage("ai-duo:ios:message-preview-length:v1") private var storedMessagePreviewLength = MessagePreviewLength.standard.rawValue
+    @AppStorage("ai-duo:ios:privacy-lock:v1") private var isPrivacyLockEnabled = false
     @State private var isListUnlocked = false
     @State private var isAuthenticatingForLock = false
     @State private var favoriteFilter = ProfileFavoriteFilter.all
@@ -20,7 +20,7 @@ struct ContentView: View {
     @State private var isSearching = false
     @FocusState private var isSearchFieldFocused: Bool
     @State private var collapsedWorkspaceGroups: Set<String> = []
-    @AppStorage("muse-accounts:ios:show-message-previews:v1") private var areMessagePreviewsRevealed = false
+    @AppStorage("ai-duo:ios:show-message-previews:v1") private var areMessagePreviewsRevealed = false
     @State private var isSelectingProfiles = false
     @State private var selectedProfileIDs: Set<UUID> = []
     @State private var draggedProfileID: UUID?
@@ -356,7 +356,7 @@ struct ContentView: View {
             isPresented: $isExportingBackup,
             document: backupDocument,
             contentType: .json,
-            defaultFilename: "Muse-Accounts-Backup"
+            defaultFilename: "Ai-Duo-Backup"
         ) { result in
             if case let .failure(error) = result, !isUserCancellation(error) {
                 presentBackupError(error)

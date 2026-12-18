@@ -8,7 +8,7 @@ final class AccountListBackgroundStore: ObservableObject {
 
     private let storageURL = FileManager.default
         .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("muse-accounts-list-background-v1.jpg")
+        .appendingPathComponent("ai-duo-list-background-v1.jpg")
 
     init() {
         imageData = try? Data(contentsOf: storageURL)
