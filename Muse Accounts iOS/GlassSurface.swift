@@ -15,17 +15,17 @@ struct GlassSurfaceModifier: ViewModifier {
                     RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                         .fill(.clear)
                         .glassEffect(
-                            .regular,
+                            .clear,
                             in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                         )
                 } else {
                     RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .fill(.ultraThinMaterial)
+                        .fill(Color.black.opacity(0.30))
                 }
             }
             .overlay {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(Color.black.opacity(0.16))
+                    .fill(Color.black.opacity(0.28))
                     .allowsHitTesting(false)
             }
             .overlay {
@@ -33,7 +33,7 @@ struct GlassSurfaceModifier: ViewModifier {
                     .fill(
                         LinearGradient(
                             colors: [
-                                .white.opacity(0.16),
+                                .white.opacity(0.18),
                                 .white.opacity(0.03),
                                 .clear
                             ],
@@ -48,7 +48,7 @@ struct GlassSurfaceModifier: ViewModifier {
                     .strokeBorder(
                         LinearGradient(
                             colors: [
-                                .white.opacity(0.70),
+                                .white.opacity(0.75),
                                 .white.opacity(0.16),
                                 .black.opacity(0.20)
                             ],
