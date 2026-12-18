@@ -34,6 +34,7 @@ struct ContentView: View {
     @State private var isExportingBackup = false
     @State private var isImportingBackup = false
     @State private var pendingImportProfiles: [MuseProfile] = []
+    @State private var pendingImportSettings: AppSettingsBackup?
     @State private var selectedImportWorkspaces: Set<String> = []
     @State private var isShowingImportPicker = false
     @State private var importSummary = ""
@@ -1364,19 +1365,75 @@ struct ContentView: View {
     private func confirmImport() {
         let selected = selectedImportProfiles
         let skipped = pendingImportProfiles.count - selected.count
+        let settings = pendingImportSettings
         isShowingImportPicker = false
         pendingImportProfiles = []
+        pendingImportSettings = nil
         store.appendImportedProfiles(selected)
+        if let settings {
+            applyImportedSettings(settings)
+        }
         importSummary = skipped > 0
             ? "已导入 \(selected.count) 个账号，跳过 \(skipped) 个账号。"
             : "已导入 \(selected.count) 个账号。"
         isShowingImportSummary = true
     }
 
+    /// The list settings saved alongside profiles, so a backup can restore them.
+    private var currentAppSettingsBackup: AppSettingsBackup {
+        AppSettingsBackup(
+            isGroupingByWorkspace: isGroupingByWorkspace,
+            listLayout: storedListLayout,
+            previewLength: storedMessagePreviewLength,
+            areMessagePreviewsRevealed: areMessagePreviewsRevealed,
+            isPrivacyLockEnabled: isPrivacyLockEnabled,
+            autoLockDelay: storedAutoLockDelay,
+            selectedWorkspace: storedSelectedGroup,
+            favoriteFilter: favoriteFilter.rawValue,
+            sortOrder: storedSortOrder
+        )
+    }
+
+    /// Restores the settings a backup carries; backups without settings leave
+    /// every current setting as it is.
+    private func applyImportedSettings(_ settings: AppSettingsBackup) {
+        if let value = settings.isGroupingByWorkspace {
+            isGroupingByWorkspace = value
+        }
+        if let value = settings.listLayout, ProfileListLayout(rawValue: value) != nil {
+            storedListLayout = value
+        }
+        if let value = settings.previewLength, MessagePreviewLength(rawValue: value) != nil {
+            storedMessagePreviewLength = value
+        }
+        if let value = settings.areMessagePreviewsRevealed {
+            areMessagePreviewsRevealed = value
+        }
+        if let value = settings.isPrivacyLockEnabled {
+            isPrivacyLockEnabled = value
+        }
+        if let value = settings.autoLockDelay, PrivacyAutoLockDelay(rawValue: value) != nil {
+            storedAutoLockDelay = value
+        }
+        if let value = settings.selectedWorkspace {
+            storedSelectedGroup = value
+        }
+        if let value = settings.favoriteFilter, ProfileFavoriteFilter(rawValue: value) != nil {
+            favoriteFilter = ProfileFavoriteFilter(rawValue: value) ?? .all
+        }
+        if let value = settings.sortOrder, ProfileSortOrder(rawValue: value) != nil {
+            storedSortOrder = value
+        }
+        normalizeSelectedGroup()
+    }
+
     private func prepareBackupExport(for profile: MuseProfile? = nil) {
         do {
             let profiles = profile.map { [$0] } ?? store.profiles
-            backupDocument = try ProfileBackupDocument(profiles: profiles)
+            backupDocument = try ProfileBackupDocument(
+                profiles: profiles,
+                settings: currentAppSettingsBackup
+            )
             backupExportFilename = profile.map { sanitizedFilename($0.name) } ?? "Muse-Accounts-Backup"
             isExportingBackup = true
         } catch {
@@ -1405,13 +1462,15 @@ struct ContentView: View {
 
             do {
                 let data = try Data(contentsOf: url)
-                let importedProfiles = try ProfileBackupDocument.decodeProfiles(from: data)
+                let backup = try ProfileBackupDocument.decode(from: data)
+                let importedProfiles = backup.profiles
                 guard !importedProfiles.isEmpty else {
                     backupErrorMessage = "这个备份文件里没有账号。"
                     isShowingBackupError = true
                     return
                 }
                 pendingImportProfiles = importedProfiles
+                pendingImportSettings = backup.settings
                 selectedImportWorkspaces = Set(importedProfiles.map(\.group))
                 DispatchQueue.main.async {
                     isShowingImportPicker = true

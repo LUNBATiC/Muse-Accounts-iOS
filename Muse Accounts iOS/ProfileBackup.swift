@@ -2,6 +2,25 @@ import Foundation
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// The app's list settings carried by a backup. Every field is optional so older
+/// backups without settings still decode and leave the current settings as they are.
+struct AppSettingsBackup: Codable {
+    let isGroupingByWorkspace: Bool?
+    let listLayout: String?
+    let previewLength: Int?
+    let areMessagePreviewsRevealed: Bool?
+    let isPrivacyLockEnabled: Bool?
+    let autoLockDelay: Int?
+    let selectedWorkspace: String?
+    let favoriteFilter: String?
+    let sortOrder: String?
+}
+
+struct ProfileBackupContents {
+    let profiles: [MuseProfile]
+    let settings: AppSettingsBackup?
+}
+
 struct ProfileBackupDocument: FileDocument {
     static var readableContentTypes: [UTType] { [.json] }
 
@@ -11,10 +30,11 @@ struct ProfileBackupDocument: FileDocument {
         self.data = data
     }
 
-    init(profiles: [MuseProfile]) throws {
+    init(profiles: [MuseProfile], settings: AppSettingsBackup? = nil) throws {
         let payload = ProfileBackupPayload(
             version: 1,
-            profiles: profiles.map(ProfileBackupEntry.init(profile:))
+            profiles: profiles.map(ProfileBackupEntry.init(profile:)),
+            settings: settings
         )
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -33,20 +53,24 @@ struct ProfileBackupDocument: FileDocument {
         FileWrapper(regularFileWithContents: data)
     }
 
-    static func decodeProfiles(from data: Data) throws -> [MuseProfile] {
+    static func decode(from data: Data) throws -> ProfileBackupContents {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         let payload = try decoder.decode(ProfileBackupPayload.self, from: data)
         guard payload.version == 1 else {
             throw ProfileBackupError.unsupportedVersion
         }
-        return payload.profiles.map { $0.makeProfile() }
+        return ProfileBackupContents(
+            profiles: payload.profiles.map { $0.makeProfile() },
+            settings: payload.settings
+        )
     }
 }
 
 private struct ProfileBackupPayload: Codable {
     let version: Int
     let profiles: [ProfileBackupEntry]
+    let settings: AppSettingsBackup?
 }
 
 private struct ProfileBackupEntry: Codable {
