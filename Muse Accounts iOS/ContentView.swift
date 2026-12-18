@@ -352,24 +352,6 @@ struct ContentView: View {
                 accountList
             }
         }
-        .overlay(alignment: .topLeading) {
-            if !isLocked, !isSelectingProfiles {
-                GeometryReader { proxy in
-                    Button {
-                        presentEditor(for: nil)
-                    } label: {
-                        Image(systemName: "plus")
-                            .font(.title3.weight(.semibold))
-                            .foregroundStyle(.primary)
-                            .frame(width: 40, height: 40)
-                            .background(.regularMaterial, in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("添加账号")
-                    .position(x: 36, y: proxy.safeAreaInsets.top + 22)
-                }
-            }
-        }
         .task {
             restoreFromICloudIfNeeded()
             MusePagePool.shared.onPreviewCaptured = { profileID, text in
@@ -628,9 +610,6 @@ struct ContentView: View {
                 onDownload: { await downloadFromSync() }
             )
         }
-        .sheet(isPresented: $isShowingProfileOptions) {
-            profileOptionsPanel
-        }
         .sheet(isPresented: $isShowingBackgroundSettings) {
             AccountListBackgroundSettingsView(store: backgroundStore)
         }
@@ -790,8 +769,8 @@ struct ContentView: View {
                 layoutToggleButton
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
-                profileOptionsMenu
                 sortMenu
+                profileOptionsMenu
             }
         }
     }
@@ -1447,10 +1426,132 @@ struct ContentView: View {
     }
 
     private var profileOptionsMenu: some View {
-        Button {
-            isShowingProfileOptions = true
+        Menu {
+            Button {
+                presentEditor(for: nil)
+            } label: {
+                Label("添加账号", systemImage: "plus")
+            }
+            Button {
+                withAnimation(.easeInOut(duration: 0.25)) {
+                    storedListLayout = (listLayout == .list ? ProfileListLayout.grid : .list).rawValue
+                }
+            } label: {
+                Label(listLayout.toggleTitle, systemImage: listLayout.toggleIcon)
+            }
+            Button {
+                withAnimation(.easeInOut(duration: 0.25)) {
+                    isGroupingByWorkspace.toggle()
+                }
+            } label: {
+                Label(
+                    isGroupingByWorkspace ? "取消按编组分类" : "按编组分类",
+                    systemImage: isGroupingByWorkspace ? "folder.badge.minus" : "folder.badge.plus"
+                )
+            }
+            Button {
+                isShowingWorkspaceManager = true
+            } label: {
+                Label("管理编组", systemImage: "folder.badge.gearshape")
+            }
+            Divider()
+            Button {
+                isShowingSettings = true
+            } label: {
+                Label("设置", systemImage: "gearshape")
+            }
+            Divider()
+            Button {
+                beginSelection()
+            } label: {
+                Label("多选账号", systemImage: "checkmark.circle")
+            }
+            Divider()
+            Button(role: .destructive) {
+                isShowingClearPreviewsConfirmation = true
+            } label: {
+                Label("清除全部消息预览", systemImage: "eraser")
+            }
+            Divider()
+            Button {
+                isShowingBackgroundSettings = true
+            } label: {
+                Label("列表背景", systemImage: "photo")
+            }
+            Divider()
+            Button {
+                prepareBackupExport()
+            } label: {
+                Label("导出资料", systemImage: "square.and.arrow.up")
+            }
+            Button {
+                prepareVisibleListExport()
+            } label: {
+                Label("导出当前列表", systemImage: "line.3.horizontal.decrease.circle")
+            }
+            Button {
+                shareVisibleList()
+            } label: {
+                Label("分享当前列表", systemImage: "square.and.arrow.up.on.square")
+            }
+            Button {
+                UIPasteboard.general.string = visibleListText
+            } label: {
+                Label("复制当前列表", systemImage: "list.bullet.clipboard")
+            }
+            Button {
+                isShowingSyncSheet = true
+            } label: {
+                Label(
+                    SyncClient.storedEmail().map { "云同步（\($0)）" } ?? "云同步",
+                    systemImage: "arrow.triangle.2.circlepath.icloud"
+                )
+            }
+            Button {
+                saveToICloud()
+                if ICloudBackup.isAvailable {
+                    batchFavoriteMessage = "已备份到 iCloud"
+                } else {
+                    batchFavoriteMessage = KeychainBackup.load() != nil
+                        ? "已备份到本机钥匙串"
+                        : "备份失败"
+                }
+            } label: {
+                Label("备份到 iCloud", systemImage: "icloud.and.arrow.up")
+            }
+            Button {
+                guard let contents = ICloudBackup.load() ?? KeychainBackup.load(), !contents.profiles.isEmpty else {
+                    batchFavoriteMessage = "还没有备份"
+                    return
+                }
+                store.appendImportedProfiles(contents.profiles.map { original in
+                    MuseProfile(
+                        name: original.name,
+                        note: original.note,
+                        group: original.group,
+                        isFavorite: original.isFavorite,
+                        hasBeenOpened: original.hasBeenOpened,
+                        lastOpenedAt: original.lastOpenedAt,
+                        avatarData: original.avatarData,
+                        latestMessagePreview: original.latestMessagePreview,
+                        latestMessagePreviewUpdatedAt: original.latestMessagePreviewUpdatedAt,
+                        isMessagePreviewHidden: original.isMessagePreviewHidden,
+                        siteAddress: original.siteAddress,
+                        pinnedAt: original.pinnedAt
+                    )
+                })
+                if let settings = contents.settings { applyImportedSettings(settings) }
+                batchFavoriteMessage = "已从备份恢复 \(contents.profiles.count) 个账号"
+            } label: {
+                Label("从 iCloud 恢复", systemImage: "icloud.and.arrow.down")
+            }
+            Button {
+                isImportingBackup = true
+            } label: {
+                Label("导入资料", systemImage: "square.and.arrow.down")
+            }
         } label: {
-            Image(systemName: "slider.horizontal.3")
+            Image(systemName: "ellipsis")
         }
         .accessibilityLabel("更多选项")
     }
