@@ -773,6 +773,25 @@ struct ContentView: View {
                         .lineLimit(1)
                         .accessibilityLabel("网站：\(profile.siteHost)")
                 }
+
+                ProfilePreviewLine(
+                    profile: profile,
+                    areMessagePreviewsRevealed: areMessagePreviewsRevealed,
+                    isExpanded: expandedPreviewIDs.contains(profile.id),
+                    onToggleExpansion: { togglePreviewExpansion(profile) }
+                )
+
+                if let updatedAt = profile.latestMessagePreviewUpdatedAt {
+                    Text("预览更新时间：\(updatedAt, style: .relative)")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                        .multilineTextAlignment(.center)
+                } else if profile.latestMessagePreview != nil {
+                    Text("预览更新时间未知")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                        .multilineTextAlignment(.center)
+                }
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 14)
@@ -1416,49 +1435,6 @@ private struct ProfileRowContent: View {
     let isPreviewExpanded: Bool
     let onTogglePreviewExpansion: () -> Void
 
-    private var canExpandPreview: Bool {
-        guard let preview = profile.latestMessagePreview else { return false }
-        guard !profile.isMessagePreviewHidden, areMessagePreviewsRevealed else { return false }
-        return preview.count > MessagePreviewLength.current.rawValue
-    }
-
-    private var displayedMessagePreview: String {
-        guard let preview = profile.latestMessagePreview else { return "打开账号后同步最近消息" }
-        if profile.isMessagePreviewHidden { return "最近消息已隐藏" }
-        guard areMessagePreviewsRevealed else { return "••••••••••••" }
-        return isPreviewExpanded ? preview : String(preview.prefix(MessagePreviewLength.current.rawValue))
-    }
-
-    private var messagePreviewAccessibilityLabel: String {
-        guard let preview = profile.latestMessagePreview else { return "打开账号后同步最近消息" }
-        if profile.isMessagePreviewHidden { return "最近消息已隐藏" }
-        return areMessagePreviewsRevealed ? "最近消息：\(preview)" : "最近消息已隐藏"
-    }
-
-    private var previewRow: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 5) {
-            Image(systemName: profile.isMessagePreviewHidden ? "eye.slash" : "text.bubble")
-                .font(.caption)
-            Text(displayedMessagePreview)
-                .font(.caption)
-                .lineLimit(isPreviewExpanded ? nil : 2)
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-            if canExpandPreview {
-                Image(systemName: isPreviewExpanded ? "chevron.up" : "chevron.down")
-                    .font(.caption2.weight(.semibold))
-            }
-        }
-        .foregroundStyle(
-            profile.latestMessagePreview == nil
-                ? Color.secondary.opacity(0.55)
-                : Color.secondary
-        )
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(messagePreviewAccessibilityLabel)
-    }
-
     var body: some View {
         HStack(spacing: 12) {
             ProfileAvatarView(name: profile.name, imageData: profile.avatarData, size: 44)
@@ -1497,15 +1473,12 @@ private struct ProfileRowContent: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
 
-                if canExpandPreview {
-                    previewRow
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            onTogglePreviewExpansion()
-                        }
-                } else {
-                    previewRow
-                }
+                ProfilePreviewLine(
+                    profile: profile,
+                    areMessagePreviewsRevealed: areMessagePreviewsRevealed,
+                    isExpanded: isPreviewExpanded,
+                    onToggleExpansion: onTogglePreviewExpansion
+                )
 
                 if let updatedAt = profile.latestMessagePreviewUpdatedAt {
                     Text("预览更新时间：\(updatedAt, style: .relative)")
