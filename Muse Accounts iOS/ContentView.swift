@@ -40,6 +40,8 @@ struct ContentView: View {
     @State private var importSummary = ""
     @State private var isShowingImportSummary = false
     @State private var isShowingClearPreviewsConfirmation = false
+    @State private var shareSummaryText = ""
+    @State private var isShowingShareSheet = false
     @State private var backupErrorMessage = ""
     @State private var isShowingBackupError = false
     @State private var editorProfile: MuseProfile?
@@ -255,6 +257,9 @@ struct ContentView: View {
             Button("取消", role: .cancel) {}
         } message: {
             Text("这只会清除已缓存的最新消息和更新时间；账号名称、备注、工作区和收藏都会保留，Muse 登录会话也不会被清除。")
+        }
+        .sheet(isPresented: $isShowingShareSheet) {
+            ActivityShareSheet(items: [shareSummaryText])
         }
     }
 
@@ -1199,6 +1204,12 @@ struct ContentView: View {
             UIPasteboard.general.string = profileSummary(profile)
         } label: {
             Label("复制资料摘要", systemImage: "list.bullet.rectangle")
+        }
+        Button {
+            shareSummaryText = profileSummary(profile)
+            isShowingShareSheet = true
+        } label: {
+            Label("分享资料摘要", systemImage: "square.and.arrow.up")
         }
         Button {
             prepareBackupExport(for: profile)
