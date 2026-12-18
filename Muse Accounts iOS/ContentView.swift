@@ -25,8 +25,14 @@ struct ContentView: View {
     @State private var selectedProfileIDs: Set<UUID> = []
     @State private var draggedProfileID: UUID?
     @State private var backupDocument = ProfileBackupDocument()
+    @State private var backupExportFilename = "Ai-Duo-Backup"
     @State private var isExportingBackup = false
     @State private var isImportingBackup = false
+    @State private var pendingImportProfiles: [MuseProfile] = []
+    @State private var selectedImportWorkspaces: Set<String> = []
+    @State private var isShowingImportPicker = false
+    @State private var importSummary = ""
+    @State private var isShowingImportSummary = false
     @State private var backupErrorMessage = ""
     @State private var isShowingBackupError = false
     @State private var editorProfile: MuseProfile?
@@ -52,6 +58,10 @@ struct ContentView: View {
     private var groups: [String] {
         Array(Set(store.profiles.map(\.group).filter { !$0.isEmpty }))
             .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
+    private func workspaceCount(_ group: String) -> Int {
+        store.profiles.filter { $0.group == group }.count
     }
 
     private var normalizedSearchText: String {
@@ -356,7 +366,7 @@ struct ContentView: View {
             isPresented: $isExportingBackup,
             document: backupDocument,
             contentType: .json,
-            defaultFilename: "Ai-Duo-Backup"
+            defaultFilename: backupExportFilename
         ) { result in
             if case let .failure(error) = result, !isUserCancellation(error) {
                 presentBackupError(error)
@@ -368,10 +378,76 @@ struct ContentView: View {
             allowsMultipleSelection: false,
             onCompletion: importBackup
         )
+        .sheet(isPresented: $isShowingImportPicker) {
+            importWorkspacePicker
+        }
+        .alert("导入完成", isPresented: $isShowingImportSummary) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(importSummary)
+        }
         .alert("资料备份失败", isPresented: $isShowingBackupError) {
             Button("好", role: .cancel) {}
         } message: {
             Text(backupErrorMessage)
+        }
+    }
+
+    /// Lets the user choose which workspaces a backup brings in before anything is added.
+    private var importWorkspacePicker: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(importWorkspaceOptions, id: \.self) { workspace in
+                        Button {
+                            toggleImportWorkspace(workspace)
+                        } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: selectedImportWorkspaces.contains(workspace)
+                                    ? "checkmark.circle.fill" : "circle")
+                                    .font(.title3)
+                                    .foregroundStyle(selectedImportWorkspaces.contains(workspace)
+                                        ? Color.accentColor : Color.secondary)
+                                    .accessibilityHidden(true)
+                                Text(workspace.isEmpty ? "未分组" : workspace)
+                                    .foregroundStyle(.primary)
+                                Spacer()
+                                Text("\(importWorkspaceCounts[workspace] ?? 0) 个账号")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(
+                            "\(workspace.isEmpty ? "未分组" : workspace)，\(importWorkspaceCounts[workspace] ?? 0) 个账号，\(selectedImportWorkspaces.contains(workspace) ? "已选择" : "未选择")"
+                        )
+                    }
+                } header: {
+                    Text("选择要导入的工作区（\(selectedImportProfiles.count) / \(pendingImportProfiles.count) 个账号）")
+                } footer: {
+                    Text("只会导入所选工作区中的账号，未选中的账号会被跳过；现有账号不会改动。")
+                }
+            }
+            .navigationTitle("导入资料")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") {
+                        isShowingImportPicker = false
+                    }
+                }
+                ToolbarItem(placement: .bottomBar) {
+                    Button(selectedImportWorkspaces.count == importWorkspaceOptions.count ? "取消全选" : "全选") {
+                        toggleAllImportWorkspaces()
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("导入 \(selectedImportProfiles.count) 个") {
+                        confirmImport()
+                    }
+                    .disabled(selectedImportProfiles.isEmpty)
+                }
+            }
         }
     }
 
@@ -519,9 +595,9 @@ struct ContentView: View {
                 storedSelectedGroup = ""
             } label: {
                 if selectedGroup == nil {
-                    Label("全部工作区", systemImage: "checkmark")
+                    Label("全部工作区（\(store.profiles.count)）", systemImage: "checkmark")
                 } else {
-                    Text("全部工作区")
+                    Text("全部工作区（\(store.profiles.count)）")
                 }
             }
 
@@ -531,10 +607,11 @@ struct ContentView: View {
                     Button {
                         storedSelectedGroup = group
                     } label: {
+                        let title = "\(group)（\(workspaceCount(group))）"
                         if selectedGroup == group {
-                            Label(group, systemImage: "checkmark")
+                            Label(title, systemImage: "checkmark")
                         } else {
-                            Text(group)
+                            Text(title)
                         }
                     }
                 }
@@ -743,6 +820,21 @@ struct ContentView: View {
         }
     }
 
+    /// A short plain-text summary of one account, never anything about its session.
+    private func profileSummary(_ profile: MuseProfile) -> String {
+        var lines = [
+            "账号：\(profile.name)",
+            "工作区：\(profile.group.isEmpty ? "未分组" : profile.group)",
+            "收藏：" + (profile.isFavorite ? "是" : "否")        ]
+        if let lastOpenedAt = profile.lastOpenedAt {
+            lines.append("最近打开：\(lastOpenedAt.formatted(date: .abbreviated, time: .shortened))")
+        } else {
+            lines.append("最近打开：从未打开")
+        }
+        lines.append("会话：\(profile.hasBeenOpened ? "已打开" : "未打开")")
+        return lines.joined(separator: "\n")
+    }
+
     @ViewBuilder
     private func profileActionMenuItems(_ profile: MuseProfile) -> some View {
         Button {
@@ -766,6 +858,16 @@ struct ContentView: View {
             Label("复制最近消息", systemImage: "doc.on.doc")
         }
         .disabled(profile.latestMessagePreview == nil)
+        Button {
+            UIPasteboard.general.string = profileSummary(profile)
+        } label: {
+            Label("复制资料摘要", systemImage: "list.bullet.rectangle")
+        }
+        Button {
+            prepareBackupExport(for: profile)
+        } label: {
+            Label("导出此账号", systemImage: "square.and.arrow.up")
+        }
         Button {
             store.toggleMessagePreviewHidden(profile.id)
         } label: {
@@ -907,13 +1009,68 @@ struct ContentView: View {
         storedSelectedGroup = ""
     }
 
-    private func prepareBackupExport() {
+    private var importWorkspaceOptions: [String] {
+        Array(Set(pendingImportProfiles.map(\.group)))
+            .sorted { first, second in
+                if first.isEmpty { return false }
+                if second.isEmpty { return true }
+                return first.localizedStandardCompare(second) == .orderedAscending
+            }
+    }
+
+    private var importWorkspaceCounts: [String: Int] {
+        Dictionary(grouping: pendingImportProfiles, by: \.group).mapValues(\.count)
+    }
+
+    private var selectedImportProfiles: [MuseProfile] {
+        pendingImportProfiles.filter { selectedImportWorkspaces.contains($0.group) }
+    }
+
+    private func toggleImportWorkspace(_ workspace: String) {
+        if selectedImportWorkspaces.contains(workspace) {
+            selectedImportWorkspaces.remove(workspace)
+        } else {
+            selectedImportWorkspaces.insert(workspace)
+        }
+    }
+
+    private func toggleAllImportWorkspaces() {
+        if selectedImportWorkspaces.count == importWorkspaceOptions.count {
+            selectedImportWorkspaces.removeAll()
+        } else {
+            selectedImportWorkspaces = Set(importWorkspaceOptions)
+        }
+    }
+
+    private func confirmImport() {
+        let selected = selectedImportProfiles
+        let skipped = pendingImportProfiles.count - selected.count
+        isShowingImportPicker = false
+        pendingImportProfiles = []
+        store.appendImportedProfiles(selected)
+        importSummary = skipped > 0
+            ? "已导入 \(selected.count) 个账号，跳过 \(skipped) 个账号。"
+            : "已导入 \(selected.count) 个账号。"
+        isShowingImportSummary = true
+    }
+
+    private func prepareBackupExport(for profile: MuseProfile? = nil) {
         do {
-            backupDocument = try ProfileBackupDocument(profiles: store.profiles)
+            let profiles = profile.map { [$0] } ?? store.profiles
+            backupDocument = try ProfileBackupDocument(profiles: profiles)
+            backupExportFilename = profile.map { sanitizedFilename($0.name) } ?? "Ai-Duo-Backup"
             isExportingBackup = true
         } catch {
             presentBackupError(error)
         }
+    }
+
+    private func sanitizedFilename(_ name: String) -> String {
+        let cleaned = name
+            .replacingOccurrences(of: "/", with: "-")
+            .replacingOccurrences(of: ":", with: "-")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return cleaned.isEmpty ? "Ai-Duo-Backup" : cleaned
     }
 
     private func importBackup(_ result: Result<[URL], Error>) {
@@ -930,7 +1087,16 @@ struct ContentView: View {
             do {
                 let data = try Data(contentsOf: url)
                 let importedProfiles = try ProfileBackupDocument.decodeProfiles(from: data)
-                store.appendImportedProfiles(importedProfiles)
+                guard !importedProfiles.isEmpty else {
+                    backupErrorMessage = "这个备份文件里没有账号。"
+                    isShowingBackupError = true
+                    return
+                }
+                pendingImportProfiles = importedProfiles
+                selectedImportWorkspaces = Set(importedProfiles.map(\.group))
+                DispatchQueue.main.async {
+                    isShowingImportPicker = true
+                }
             } catch {
                 presentBackupError(error)
             }
