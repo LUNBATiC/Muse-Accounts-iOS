@@ -469,15 +469,29 @@ private struct MusePageStatusOverlay: View {
         return !path.isEmpty
     }
 
+    private var currentSiteHost: String? {
+        guard let host = controls.currentURL?.host, !host.isEmpty else { return nil }
+        return host
+    }
+
     private var homeButton: some View {
         Button {
             controls.goHome()
         } label: {
-            Label(
-                profile.isMuseSite ? "回到 Muse 主页" : "回到主页",
-                systemImage: "house.fill"
-            )
-            .font(.footnote.weight(.semibold))
+            VStack(alignment: .leading, spacing: 2) {
+                Label(
+                    profile.isMuseSite ? "回到 Muse 主页" : "回到主页",
+                    systemImage: "house.fill"
+                )
+                .font(.footnote.weight(.semibold))
+                if let currentSiteHost {
+                    Label(currentSiteHost, systemImage: "globe")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .accessibilityLabel("当前网站：\(currentSiteHost)")
+                }
+            }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             .background(.regularMaterial, in: Capsule())
