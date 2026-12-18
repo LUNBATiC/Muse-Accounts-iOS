@@ -86,6 +86,18 @@ struct ContentView: View {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// Cached message text is only searched while previews are revealed, so a
+    /// masked preview is never revealed by matching a search.
+    private func matchesCachedMessagePreview(_ profile: MuseProfile, query: String) -> Bool {
+        guard areMessagePreviewsRevealed,
+              !profile.isMessagePreviewHidden,
+              let preview = profile.latestMessagePreview else {
+            return false
+        }
+        let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]
+        return preview.range(of: query, options: options) != nil
+    }
+
     private var visibleProfiles: [MuseProfile] {
         let manualPositions = Dictionary(
             uniqueKeysWithValues: store.profiles.enumerated().map { ($0.element.id, $0.offset) }
@@ -95,7 +107,9 @@ struct ContentView: View {
             .filter { profile in
                 (selectedGroup == nil || profile.group == selectedGroup)
                     && (favoriteFilter == .all || profile.isFavorite)
-                    && (query.isEmpty || profile.matchesSearch(query))
+                    && (query.isEmpty
+                        || profile.matchesSearch(query)
+                        || matchesCachedMessagePreview(profile, query: query))
             }
             .sorted { first, second in
                 if sortOrder == .recentlyOpened {
@@ -707,7 +721,7 @@ struct ContentView: View {
 
     private var emptyListDescription: String {
         if !normalizedSearchText.isEmpty {
-            return "换一个名称或备注里的词试试。"
+            return "换一个名称、备注或消息里的词试试。"
         }
         return favoriteFilter == .favorites
             ? "收藏的账号会显示在这里。"
@@ -817,7 +831,7 @@ struct ContentView: View {
                 Image(systemName: "magnifyingglass")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-                TextField("搜索名称或备注", text: $searchText)
+                TextField("搜索名称、备注或消息", text: $searchText)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .submitLabel(.search)
