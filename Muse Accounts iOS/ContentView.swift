@@ -58,6 +58,7 @@ struct ContentView: View {
     @State private var profileToClearSession: MuseProfile?
     @State private var pendingSessionClearIDs: Set<UUID> = []
     @State private var isShowingBatchClearConfirmation = false
+    @State private var isShowingBatchDeleteConfirmation = false
 
     private var selectedGroup: String? {
         guard !storedSelectedGroup.isEmpty, groups.contains(storedSelectedGroup) else { return nil }
@@ -545,6 +546,18 @@ struct ContentView: View {
             Button("取消", role: .cancel) {}
         } message: {
             Text("只会清除这些账号保存的 Muse 网站数据，名称、备注、工作区、收藏、头像、消息预览和最近打开时间都会保留。")
+        }
+        .confirmationDialog(
+            "删除所选的 \(selectedProfileIDs.count) 个账号？",
+            isPresented: $isShowingBatchDeleteConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("删除账号", role: .destructive) {
+                deleteSelectedProfiles()
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("这也会删除这些账号的 Muse 会话；其他账号和所有设置都会保留。")
         }
         .fileExporter(
             isPresented: $isExportingBackup,
@@ -1249,6 +1262,15 @@ struct ContentView: View {
             }
             .buttonStyle(.bordered)
             .disabled(selectedProfileIDs.isEmpty)
+
+            Button(role: .destructive) {
+                isShowingBatchDeleteConfirmation = true
+            } label: {
+                Label("删除账号", systemImage: "trash")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .disabled(selectedProfileIDs.isEmpty)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
@@ -1478,6 +1500,16 @@ struct ContentView: View {
     }
 
     /// Clears the saved Muse session of every selected profile.
+    /// Deletes every selected profile along with its saved Muse session.
+    private func deleteSelectedProfiles() {
+        let selected = store.profiles.filter { selectedProfileIDs.contains($0.id) }
+        guard !selected.isEmpty else { return }
+        endSelection()
+        for profile in selected {
+            store.delete(profile.id)
+        }
+    }
+
     private func clearSessionsForSelection() {
         let selected = store.profiles.filter { selectedProfileIDs.contains($0.id) }
         guard !selected.isEmpty else { return }
