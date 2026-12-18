@@ -5,8 +5,6 @@ import WebKit
 /// Owns one account page's navigation and loading state, so the surrounding
 /// controls, progress bar and error handling can all be native SwiftUI.
 final class MuseWebViewControls: ObservableObject {
-    @Published private(set) var canGoBack = false
-    @Published private(set) var canGoForward = false
     @Published private(set) var progress: Double = 0
     @Published private(set) var loadError: String?
     @Published private(set) var hasLoadedContent = false
@@ -19,17 +17,6 @@ final class MuseWebViewControls: ObservableObject {
 
     func attach(_ webView: WKWebView) {
         self.webView = webView
-        publishNavigationState(from: webView)
-    }
-
-    func goBack() {
-        webView?.goBack()
-        refreshNavigationState()
-    }
-
-    func goForward() {
-        webView?.goForward()
-        refreshNavigationState()
     }
 
     func reload() {
@@ -54,24 +41,12 @@ final class MuseWebViewControls: ObservableObject {
         hasLoadedContent = true
         loadError = nil
         progress = 1
-        refreshNavigationState()
     }
 
     func recordFailure(_ message: String) {
         guard !isSuppressingFailures else { return }
         progress = 0
         loadError = message
-        refreshNavigationState()
-    }
-
-    private func refreshNavigationState() {
-        guard let webView else { return }
-        publishNavigationState(from: webView)
-    }
-
-    private func publishNavigationState(from webView: WKWebView) {
-        canGoBack = webView.canGoBack
-        canGoForward = webView.canGoForward
     }
 }
 
@@ -298,6 +273,54 @@ struct MuseWebView: UIViewRepresentable {
             }
         }
 
+        /// Links that ask for a new window (sign-in hand-offs, attachment previews, help
+        /// pages) would otherwise do nothing at all. They open in this same page instead,
+        /// which keeps the account's session and needs no second browser.
+        func webView(
+            _ webView: WKWebView,
+            createWebViewWith configuration: WKWebViewConfiguration,
+            for navigationAction: WKNavigationAction,
+            windowFeatures: WKWindowFeatures
+        ) -> WKWebView? {
+            if navigationAction.targetFrame == nil, let url = navigationAction.request.url {
+                webView.load(URLRequest(url: url))
+            }
+            return nil
+        }
+
+        /// Muse's export and attachment links are downloads; without this they fail silently.
+        func webView(
+            _ webView: WKWebView,
+            decidePolicyFor navigationAction: WKNavigationAction,
+            decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
+        ) {
+            guard navigationAction.shouldPerformDownload else {
+                decisionHandler(.allow)
+                return
+            }
+            decisionHandler(.download)
+        }
+
+        func webView(
+            _ webView: WKWebView,
+            decidePolicyFor navigationResponse: WKNavigationResponse,
+            decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void
+        ) {
+            if !navigationResponse.canShowMIMEType {
+                decisionHandler(.download)
+                return
+            }
+            decisionHandler(.allow)
+        }
+
+        func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+            download.delegate = self
+        }
+
+        func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+            download.delegate = self
+        }
+
         func webView(
             _ webView: WKWebView,
             requestMediaCapturePermissionFor origin: WKSecurityOrigin,
@@ -342,6 +365,35 @@ struct MuseWebView: UIViewRepresentable {
             }
         }
     }
+}
+
+extension MuseWebView.Coordinator: WKDownloadDelegate {
+    func download(
+        _ download: WKDownload,
+        decideDestinationUsing response: URLResponse,
+        suggestedFilename: String,
+        completionHandler: @escaping (URL?) -> Void
+    ) {
+        // Documents is the only folder the app may write to without the user picking one,
+        // and it is where the Files app shows what was downloaded.
+        guard let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
+            completionHandler(nil)
+            return
+        }
+        var destination = directory.appendingPathComponent(suggestedFilename)
+        if FileManager.default.fileExists(atPath: destination.path) {
+            let base = destination.deletingPathExtension().lastPathComponent
+            let extensionName = destination.pathExtension
+            let stamp = Int(Date().timeIntervalSince1970)
+            let name = extensionName.isEmpty ? "\(base)-\(stamp)" : "\(base)-\(stamp).\(extensionName)"
+            destination = directory.appendingPathComponent(name)
+        }
+        completionHandler(destination)
+    }
+
+    func downloadDidFinish(_ download: WKDownload) {}
+
+    func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {}
 }
 
 struct MuseAccountView: View {

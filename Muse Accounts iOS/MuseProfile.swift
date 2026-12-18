@@ -68,3 +68,12 @@ struct MuseProfile: Identifiable, Codable, Equatable {
         isMessagePreviewHidden = try container.decodeIfPresent(Bool.self, forKey: .isMessagePreviewHidden) ?? false
     }
 }
+
+extension MuseProfile {
+    /// Matches the same fields the desktop launcher searches: the profile name and its note.
+    func matchesSearch(_ query: String) -> Bool {
+        let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]
+        return name.range(of: query, options: options) != nil
+            || note.range(of: query, options: options) != nil
+    }
+}

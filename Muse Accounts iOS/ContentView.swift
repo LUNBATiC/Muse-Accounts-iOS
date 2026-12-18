@@ -16,6 +16,9 @@ struct ContentView: View {
     @State private var isListUnlocked = false
     @State private var isAuthenticatingForLock = false
     @State private var favoriteFilter = ProfileFavoriteFilter.all
+    @State private var searchText = ""
+    @State private var isSearching = false
+    @FocusState private var isSearchFieldFocused: Bool
     @State private var collapsedWorkspaceGroups: Set<String> = []
     @AppStorage("muse-accounts:ios:show-message-previews:v1") private var areMessagePreviewsRevealed = false
     @State private var isSelectingProfiles = false
@@ -51,14 +54,20 @@ struct ContentView: View {
             .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 
+    private var normalizedSearchText: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     private var visibleProfiles: [MuseProfile] {
         let manualPositions = Dictionary(
             uniqueKeysWithValues: store.profiles.enumerated().map { ($0.element.id, $0.offset) }
         )
+        let query = normalizedSearchText
         return store.profiles
             .filter { profile in
                 (selectedGroup == nil || profile.group == selectedGroup)
                     && (favoriteFilter == .all || profile.isFavorite)
+                    && (query.isEmpty || profile.matchesSearch(query))
             }
             .sorted { first, second in
                 if sortOrder == .recentlyOpened {
@@ -210,6 +219,11 @@ struct ContentView: View {
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(.hidden, for: .navigationBar)
+            .safeAreaInset(edge: .top) {
+                if isSearching, !isSelectingProfiles {
+                    searchBar
+                }
+            }
             .safeAreaInset(edge: .bottom) {
                 if isSelectingProfiles {
                     selectionActionsBar
@@ -240,6 +254,9 @@ struct ContentView: View {
                 } else {
                     ToolbarItem(placement: .topBarLeading) {
                         workspaceFilter
+                    }
+                    ToolbarItem(placement: .topBarLeading) {
+                        searchToggleButton
                     }
                     ToolbarItem(placement: .topBarLeading) {
                         favoriteFilterMenu
@@ -357,15 +374,9 @@ struct ContentView: View {
         ScrollView {
             if visibleProfiles.isEmpty {
                 ContentUnavailableView(
-                    favoriteFilter == .favorites
-                        ? (selectedGroup == nil ? "暂无收藏账号" : "当前工作区暂无收藏账号")
-                        : "当前工作区暂无账号",
-                    systemImage: "person.crop.rectangle.stack",
-                    description: Text(
-                        favoriteFilter == .favorites
-                            ? "收藏的账号会显示在这里。"
-                            : "添加账号或切换工作区。"
-                    )
+                    emptyListTitle,
+                    systemImage: normalizedSearchText.isEmpty ? "person.crop.rectangle.stack" : "magnifyingglass",
+                    description: Text(emptyListDescription)
                 )
                 .padding(.top, 32)
             } else {
@@ -451,6 +462,24 @@ struct ContentView: View {
             .padding(.horizontal, 16)
     }
 
+    private var emptyListTitle: String {
+        if !normalizedSearchText.isEmpty {
+            return "没有匹配的账号"
+        }
+        return favoriteFilter == .favorites
+            ? (selectedGroup == nil ? "暂无收藏账号" : "当前工作区暂无收藏账号")
+            : "当前工作区暂无账号"
+    }
+
+    private var emptyListDescription: String {
+        if !normalizedSearchText.isEmpty {
+            return "换一个名称或备注里的词试试。"
+        }
+        return favoriteFilter == .favorites
+            ? "收藏的账号会显示在这里。"
+            : "添加账号或切换工作区。"
+    }
+
     private func workspaceExpansionBinding(for workspace: String) -> Binding<Bool> {
         Binding(
             get: { !collapsedWorkspaceGroups.contains(workspace) },
@@ -516,6 +545,71 @@ struct ContentView: View {
             Label(selectedGroup ?? "工作区", systemImage: "folder")
         }
         .accessibilityLabel("按工作区筛选")
+    }
+
+    /// The search field lives behind a toolbar button rather than taking over the home
+    /// screen, so the account list keeps its full height until search is actually used.
+    private var searchToggleButton: some View {
+        Button {
+            if isSearching {
+                closeSearch()
+            } else {
+                withAnimation(.easeOut(duration: 0.2)) {
+                    isSearching = true
+                }
+                isSearchFieldFocused = true
+            }
+        } label: {
+            Image(systemName: isSearching ? "xmark" : "magnifyingglass")
+        }
+        .accessibilityLabel(isSearching ? "关闭搜索" : "搜索账号")
+    }
+
+    private var searchBar: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                TextField("搜索名称或备注", text: $searchText)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(.search)
+                    .focused($isSearchFieldFocused)
+                    .onSubmit { isSearchFieldFocused = false }
+                if !searchText.isEmpty {
+                    Button {
+                        searchText = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    .accessibilityLabel("清除搜索内容")
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(.regularMaterial, in: Capsule())
+
+            if !normalizedSearchText.isEmpty {
+                Text("\(visibleProfiles.count)")
+                    .font(.footnote.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel("\(visibleProfiles.count) 个结果")
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(.bar)
+    }
+
+    private func closeSearch() {
+        isSearchFieldFocused = false
+        searchText = ""
+        withAnimation(.easeOut(duration: 0.2)) {
+            isSearching = false
+        }
     }
 
     private var favoriteFilterMenu: some View {
