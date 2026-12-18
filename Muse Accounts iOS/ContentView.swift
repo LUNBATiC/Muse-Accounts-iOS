@@ -278,6 +278,9 @@ struct ContentView: View {
                 normalizeSelectedGroup()
             }
             .onChange(of: navigationPath) { previousPath, newPath in
+                if !previousPath.isEmpty, newPath.isEmpty {
+                    Haptics.accountClosed()
+                }
                 // Returning to the list re-locks it, so the lock is not bypassed by navigating back.
                 guard isPrivacyLockEnabled else { return }
                 if !previousPath.isEmpty, newPath.isEmpty {
@@ -735,6 +738,7 @@ struct ContentView: View {
                 .accessibilityAddTraits(selectedProfileIDs.contains(profile.id) ? .isSelected : [])
             } else {
                 Button {
+                    Haptics.accountOpened()
                     navigationPath.append(profile.id)
                 } label: {
                     ProfileRowContent(

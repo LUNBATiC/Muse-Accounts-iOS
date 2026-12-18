@@ -351,6 +351,7 @@ struct MuseAccountView: View {
 
     @Environment(\.dismiss) private var dismiss
     @StateObject private var controls = MuseWebViewControls()
+    @State private var isSplashVisible = true
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -367,22 +368,49 @@ struct MuseAccountView: View {
                 onBack: { dismiss() }
             )
 
+            if isSplashVisible {
+                MuseLoadingSplashView(profile: profile)
+                    .transition(.opacity)
+                    .zIndex(1)
+            }
+
             if controls.loadError == nil, controls.progress > 0, controls.progress < 1 {
                 ProgressView(value: controls.progress)
                     .progressViewStyle(.linear)
                     .padding(.horizontal, 12)
                     .padding(.top, 2)
+                    .zIndex(2)
             }
 
             if let message = controls.loadError {
                 if controls.hasLoadedContent {
                     failureBanner(message)
+                        .zIndex(2)
                 } else {
                     failurePanel(message)
+                        .zIndex(3)
                 }
             }
         }
         .toolbar(.hidden, for: .navigationBar)
+        .onChange(of: controls.hasLoadedContent) { _, hasLoaded in
+            guard hasLoaded else { return }
+            withAnimation(.easeOut(duration: 0.28)) {
+                isSplashVisible = false
+            }
+        }
+        .task {
+            // A page that reports success before the splash was ever laid out would
+            // otherwise leave it on screen, so give it a short, fixed minimum life.
+            try? await Task.sleep(for: .milliseconds(320))
+            guard controls.hasLoadedContent else { return }
+            withAnimation(.easeOut(duration: 0.28)) {
+                isSplashVisible = false
+            }
+        }
+        .onAppear {
+            Haptics.accountOpened()
+        }
     }
 
     /// Shown only when there is nothing to look at yet.
