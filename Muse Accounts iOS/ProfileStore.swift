@@ -6,12 +6,12 @@ import WebKit
 final class ProfileStore: ObservableObject {
     @Published private(set) var profiles: [MuseProfile] = []
 
-    private let storageKey = "ai-duo:profiles:v1"
+    private let storageKey = "muse-accounts:profiles:v1"
     private let storageURL = FileManager.default
         .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("ai-duo-profiles-v1.json")
+        .appendingPathComponent("muse-accounts-profiles-v1.json")
     private let persistenceQueue = DispatchQueue(
-        label: "com.lunbatic.ai-duo.profile-persistence",
+        label: "com.lunbatic.muse-accounts.profile-persistence",
         qos: .utility
     )
     private var pendingPreviewSave: Task<Void, Never>?

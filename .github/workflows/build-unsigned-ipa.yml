@@ -55,14 +55,14 @@ jobs:
           test -d "$app_path"
           mkdir -p "$RUNNER_TEMP/Payload" dist
           cp -R "$app_path" "$RUNNER_TEMP/Payload/"
-          ipa_name="Ai-Duo-${{ steps.version.outputs.label }}-unsigned.ipa"
+          ipa_name="Muse-Accounts-iOS-${{ steps.version.outputs.label }}-unsigned.ipa"
           echo "ipa_name=$ipa_name" >> "$GITHUB_ENV"
           (cd "$RUNNER_TEMP" && /usr/bin/zip -qr "$GITHUB_WORKSPACE/dist/$ipa_name" Payload)
           ls -lh "dist/$ipa_name"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ai-duo-${{ steps.version.outputs.label }}-unsigned-ipa
+          name: muse-accounts-ios-${{ steps.version.outputs.label }}-unsigned-ipa
           path: dist/${{ env.ipa_name }}
           if-no-files-found: error
           retention-days: 14
@@ -75,20 +75,20 @@ jobs:
           version="${{ steps.version.outputs.version }}"
           build="${{ steps.version.outputs.build }}"
           label="${{ steps.version.outputs.label }}"
-          title="Ai Duo ${version} (build ${build})"
-          notes="Ai Duo unsigned IPA for ${label}. File: ${ipa_name}. Built: ${built_at}. Sign it with your own certificate before installation."
+          title="Muse Accounts iOS ${version} (build ${build})"
+          notes="Unsigned IPA for ${label}. File: ${ipa_name}. Built: ${built_at}. Sign it with your own certificate before installation."
           printf 'version=%s\nbuild=%s\nlabel=%s\nbuilt_at=%s\nipa=%s\n' \
             "$version" "$build" "$label" "$built_at" "$ipa_name" > dist/version.txt
-          if gh release view ai-duo-unsigned >/dev/null 2>&1; then
-            gh release upload ai-duo-unsigned "dist/${ipa_name}" "dist/version.txt" --clobber
-            gh release edit ai-duo-unsigned --title "$title" --notes "$notes"
+          if gh release view unsigned-ios >/dev/null 2>&1; then
+            gh release upload unsigned-ios "dist/${ipa_name}" "dist/version.txt" --clobber
+            gh release edit unsigned-ios --title "$title" --notes "$notes"
           else
-            gh release create ai-duo-unsigned "dist/${ipa_name}" "dist/version.txt" --title "$title" --notes "$notes"
+            gh release create unsigned-ios "dist/${ipa_name}" "dist/version.txt" --title "$title" --notes "$notes"
           fi
 
           # Keep only the newest IPA and its version file in the release.
-          gh release view ai-duo-unsigned --json assets --jq '.assets[].name' | while IFS= read -r asset; do
+          gh release view unsigned-ios --json assets --jq '.assets[].name' | while IFS= read -r asset; do
             if [ "$asset" != "$ipa_name" ] && [ "$asset" != "version.txt" ]; then
-              gh release delete-asset ai-duo-unsigned "$asset" -y >/dev/null 2>&1 || true
+              gh release delete-asset unsigned-ios "$asset" -y >/dev/null 2>&1 || true
             fi
           done

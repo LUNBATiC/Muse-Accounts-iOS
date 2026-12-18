@@ -8,11 +8,11 @@ struct ContentView: View {
     @StateObject private var store = ProfileStore()
     @StateObject private var backgroundStore = AccountListBackgroundStore()
     @State private var navigationPath: [UUID] = []
-    @AppStorage("ai-duo:ios:selected-workspace:v1") private var storedSelectedGroup = ""
-    @AppStorage("ai-duo:ios:sort-order:v1") private var storedSortOrder = ProfileSortOrder.name.rawValue
-    @AppStorage("ai-duo:ios:group-by-workspace:v1") private var isGroupingByWorkspace = false
-    @AppStorage("ai-duo:ios:message-preview-length:v1") private var storedMessagePreviewLength = MessagePreviewLength.standard.rawValue
-    @AppStorage("ai-duo:ios:privacy-lock:v1") private var isPrivacyLockEnabled = false
+    @AppStorage("muse-accounts:ios:selected-workspace:v1") private var storedSelectedGroup = ""
+    @AppStorage("muse-accounts:ios:sort-order:v1") private var storedSortOrder = ProfileSortOrder.name.rawValue
+    @AppStorage("muse-accounts:ios:group-by-workspace:v1") private var isGroupingByWorkspace = false
+    @AppStorage("muse-accounts:ios:message-preview-length:v1") private var storedMessagePreviewLength = MessagePreviewLength.standard.rawValue
+    @AppStorage("muse-accounts:ios:privacy-lock:v1") private var isPrivacyLockEnabled = false
     @State private var isListUnlocked = false
     @State private var isAuthenticatingForLock = false
     @State private var favoriteFilter = ProfileFavoriteFilter.all
@@ -20,12 +20,12 @@ struct ContentView: View {
     @State private var isSearching = false
     @FocusState private var isSearchFieldFocused: Bool
     @State private var collapsedWorkspaceGroups: Set<String> = []
-    @AppStorage("ai-duo:ios:show-message-previews:v1") private var areMessagePreviewsRevealed = false
+    @AppStorage("muse-accounts:ios:show-message-previews:v1") private var areMessagePreviewsRevealed = false
     @State private var isSelectingProfiles = false
     @State private var selectedProfileIDs: Set<UUID> = []
     @State private var draggedProfileID: UUID?
     @State private var backupDocument = ProfileBackupDocument()
-    @State private var backupExportFilename = "Ai-Duo-Backup"
+    @State private var backupExportFilename = "Muse-Accounts-Backup"
     @State private var isExportingBackup = false
     @State private var isImportingBackup = false
     @State private var pendingImportProfiles: [MuseProfile] = []
@@ -1058,7 +1058,7 @@ struct ContentView: View {
         do {
             let profiles = profile.map { [$0] } ?? store.profiles
             backupDocument = try ProfileBackupDocument(profiles: profiles)
-            backupExportFilename = profile.map { sanitizedFilename($0.name) } ?? "Ai-Duo-Backup"
+            backupExportFilename = profile.map { sanitizedFilename($0.name) } ?? "Muse-Accounts-Backup"
             isExportingBackup = true
         } catch {
             presentBackupError(error)
@@ -1070,7 +1070,7 @@ struct ContentView: View {
             .replacingOccurrences(of: "/", with: "-")
             .replacingOccurrences(of: ":", with: "-")
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        return cleaned.isEmpty ? "Ai-Duo-Backup" : cleaned
+        return cleaned.isEmpty ? "Muse-Accounts-Backup" : cleaned
     }
 
     private func importBackup(_ result: Result<[URL], Error>) {

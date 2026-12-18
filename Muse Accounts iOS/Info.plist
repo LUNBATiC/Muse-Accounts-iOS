@@ -3,25 +3,25 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleDisplayName</key>
-	<string>Ai Duo</string>
+	<string>Muse Turbo</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
 	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 	<key>CFBundleName</key>
-	<string>Ai Duo</string>
+	<string>$(PRODUCT_NAME)</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.0.3</string>
+	<string>1.0.51</string>
 	<key>CFBundleVersion</key>
-	<string>4</string>
+	<string>52</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Ai Duo 网页通话需要访问摄像头。</string>
+	<string>Muse 通话需要访问摄像头。</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>用于解锁账号列表，保护账号名称、头像和消息预览。</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Ai Duo 网页通话需要访问麦克风。</string>
+	<string>Muse 语音通话需要访问麦克风。</string>
 	<key>UIDeviceFamily</key>
 	<array>
 		<integer>1</integer>
