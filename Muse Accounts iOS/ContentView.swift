@@ -27,7 +27,7 @@ struct ContentView: View {
     @State private var searchText = ""
     @State private var isSearching = false
     @FocusState private var isSearchFieldFocused: Bool
-    @State private var collapsedWorkspaceGroups: Set<String> = []
+    @State private var expandedWorkspaceGroups: Set<String> = []
     @AppStorage("muse-accounts:ios:show-message-previews:v1") private var areMessagePreviewsRevealed = false
     @State private var isSelectingProfiles = false
     @State private var selectedProfileIDs: Set<UUID> = []
@@ -296,10 +296,10 @@ struct ContentView: View {
     }
 
     private func toggleWorkspaceExpansion(_ workspace: String) {
-        if collapsedWorkspaceGroups.contains(workspace) {
-            collapsedWorkspaceGroups.remove(workspace)
+        if expandedWorkspaceGroups.contains(workspace) {
+            expandedWorkspaceGroups.remove(workspace)
         } else {
-            collapsedWorkspaceGroups.insert(workspace)
+            expandedWorkspaceGroups.insert(workspace)
         }
     }
 
@@ -895,7 +895,7 @@ struct ContentView: View {
 
     @ViewBuilder
     private func workspaceSectionView(_ section: WorkspaceProfileSection) -> some View {
-        let isExpanded = !collapsedWorkspaceGroups.contains(section.workspace)
+        let isExpanded = expandedWorkspaceGroups.contains(section.workspace)
         VStack(spacing: 0) {
             HStack(spacing: 10) {
                 Button {
@@ -1139,12 +1139,12 @@ struct ContentView: View {
 
     private func workspaceExpansionBinding(for workspace: String) -> Binding<Bool> {
         Binding(
-            get: { !collapsedWorkspaceGroups.contains(workspace) },
+            get: { expandedWorkspaceGroups.contains(workspace) },
             set: { isExpanded in
                 if isExpanded {
-                    collapsedWorkspaceGroups.remove(workspace)
+                    expandedWorkspaceGroups.insert(workspace)
                 } else {
-                    collapsedWorkspaceGroups.insert(workspace)
+                    expandedWorkspaceGroups.remove(workspace)
                 }
             }
         )
