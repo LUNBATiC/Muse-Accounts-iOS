@@ -1267,6 +1267,21 @@ struct ContentView: View {
             } label: {
                 Label(listLayout.toggleTitle, systemImage: listLayout.toggleIcon)
             }
+            Button {
+                withAnimation(.easeInOut(duration: 0.25)) {
+                    isGroupingByWorkspace.toggle()
+                }
+            } label: {
+                Label(
+                    isGroupingByWorkspace ? "取消按编组分类" : "按编组分类",
+                    systemImage: isGroupingByWorkspace ? "folder.badge.minus" : "folder.badge.plus"
+                )
+            }
+            Button {
+                isShowingWorkspaceManager = true
+            } label: {
+                Label("管理编组", systemImage: "folder.badge.gearshape")
+            }
             Divider()
             Button {
                 isShowingSettings = true
