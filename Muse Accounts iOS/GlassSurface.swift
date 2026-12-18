@@ -15,21 +15,26 @@ struct GlassSurfaceModifier: ViewModifier {
                     RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                         .fill(.clear)
                         .glassEffect(
-                            .clear,
+                            .regular,
                             in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                         )
                 } else {
                     RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .fill(.white.opacity(0.10))
+                        .fill(.ultraThinMaterial)
                 }
+            }
+            .overlay {
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(Color.black.opacity(0.16))
+                    .allowsHitTesting(false)
             }
             .overlay {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .fill(
                         LinearGradient(
                             colors: [
-                                .white.opacity(0.20),
-                                .white.opacity(0.04),
+                                .white.opacity(0.16),
+                                .white.opacity(0.03),
                                 .clear
                             ],
                             startPoint: .top,
@@ -43,9 +48,9 @@ struct GlassSurfaceModifier: ViewModifier {
                     .strokeBorder(
                         LinearGradient(
                             colors: [
-                                .white.opacity(0.60),
-                                .white.opacity(0.10),
-                                .black.opacity(0.22)
+                                .white.opacity(0.70),
+                                .white.opacity(0.16),
+                                .black.opacity(0.20)
                             ],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
