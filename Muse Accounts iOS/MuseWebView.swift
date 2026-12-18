@@ -42,6 +42,15 @@ final class MuseWebViewControls: ObservableObject {
         webView.load(URLRequest(url: fallbackURL, cachePolicy: .useProtocolCachePolicy))
     }
 
+    /// Goes back one page in the account's own web history; false when there is
+    /// no page to go back to, so the caller can leave the account instead.
+    @discardableResult
+    func goBack() -> Bool {
+        guard let webView, webView.canGoBack else { return false }
+        webView.goBack()
+        return true
+    }
+
     func recordCurrentURL(_ url: URL?) {
         currentURL = url
     }
@@ -149,7 +158,7 @@ struct MuseWebView: UIViewRepresentable {
     })();
     """#
 
-    final class Coordinator: NSObject, WKUIDelegate, WKNavigationDelegate, WKScriptMessageHandler {
+    final class Coordinator: NSObject, WKUIDelegate, WKNavigationDelegate, WKScriptMessageHandler, UIGestureRecognizerDelegate {
         let controls: MuseWebViewControls
         weak var page: MusePage?
         private var progressObservation: NSKeyValueObservation?
@@ -163,13 +172,18 @@ struct MuseWebView: UIViewRepresentable {
             guard gesture.state == .ended else { return }
             let translation = gesture.translation(in: gesture.view)
             guard translation.x > 60 else { return }
-            // A page opened from another page goes back to it first; only the
-            // page the account started on leaves the account.
-            if let webView = gesture.view as? WKWebView, webView.canGoBack {
-                webView.goBack()
-            } else {
-                page?.onBack?()
-            }
+            // Swiping in from the left edge always leaves the account for the list,
+            // even when the visited website keeps adding pages to its own history.
+            page?.onBack?()
+        }
+
+        /// The edge gesture keeps working alongside the page's own scrolling and
+        /// gestures, so a site's scripts cannot swallow the way out.
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
+            true
         }
 
         func userContentController(
@@ -390,7 +404,11 @@ struct MuseAccountView: View {
             MuseWebView(profile: profile)
 
             if let statusControls {
-                MusePageStatusOverlay(controls: statusControls, profile: profile)
+                MusePageStatusOverlay(
+                    controls: statusControls,
+                    profile: profile,
+                    onExit: { dismiss() }
+                )
             }
         }
         .toolbar(.hidden, for: .navigationBar)
@@ -414,12 +432,14 @@ struct MuseAccountView: View {
 private struct MusePageStatusOverlay: View {
     @ObservedObject var controls: MuseWebViewControls
     let profile: MuseProfile
+    let onExit: () -> Void
 
     @State private var isSplashVisible: Bool
 
-    init(controls: MuseWebViewControls, profile: MuseProfile) {
+    init(controls: MuseWebViewControls, profile: MuseProfile, onExit: @escaping () -> Void) {
         self.controls = controls
         self.profile = profile
+        self.onExit = onExit
         // A page restored from the pool already has its content, so it needs no splash.
         _isSplashVisible = State(initialValue: !controls.hasLoadedContent)
     }
@@ -440,13 +460,16 @@ private struct MusePageStatusOverlay: View {
                     .zIndex(2)
             }
 
-            if isAwayFromHome {
-                homeButton
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.leading, 12)
-                    .padding(.top, 10)
-                    .zIndex(2)
+            HStack(alignment: .top, spacing: 8) {
+                backButton
+                if isAwayFromHome {
+                    homeButton
+                }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.leading, 12)
+            .padding(.top, 10)
+            .zIndex(2)
 
             if let message = controls.loadError {
                 if controls.hasLoadedContent {
@@ -485,6 +508,22 @@ private struct MusePageStatusOverlay: View {
         // A site's own chat pages change their path all the time, so only another
         // host counts as being away from the account's home page.
         return currentURL.host?.lowercased() != homeURL.host?.lowercased()
+    }
+
+    private var backButton: some View {
+        Button {
+            if !controls.goBack() {
+                onExit()
+            }
+        } label: {
+            Image(systemName: "chevron.left")
+                .font(.footnote.weight(.semibold))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background(.regularMaterial, in: Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("返回")
     }
 
     private var currentSiteHost: String? {

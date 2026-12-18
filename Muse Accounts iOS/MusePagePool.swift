@@ -97,8 +97,8 @@ final class MusePage {
             action: #selector(MuseWebView.Coordinator.handleBackEdgePan(_:))
         )
         edgePan.edges = .left
+        edgePan.delegate = coordinator
         webView.addGestureRecognizer(edgePan)
-        webView.scrollView.panGestureRecognizer.require(toFail: edgePan)
 
         coordinator.observeProgress(of: webView)
         controls.attach(webView)
