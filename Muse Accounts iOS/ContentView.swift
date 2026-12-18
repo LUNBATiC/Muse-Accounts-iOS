@@ -169,6 +169,12 @@ struct ContentView: View {
                         }
                     }
                     return first.name.localizedStandardCompare(second.name) == .orderedAscending
+                case .site:
+                    let comparison = first.siteHost.localizedStandardCompare(second.siteHost)
+                    if comparison != .orderedSame {
+                        return comparison == .orderedAscending
+                    }
+                    return first.name.localizedStandardCompare(second.name) == .orderedAscending
                 case .recentlyOpened:
                     return first.name.localizedStandardCompare(second.name) == .orderedAscending
                 case .manual:
@@ -1582,6 +1588,7 @@ private enum ProfileFavoriteFilter: String, CaseIterable, Identifiable {
 private enum ProfileSortOrder: String, CaseIterable, Identifiable {
     case name
     case workspace
+    case site
     case recentlyOpened
     case manual
 
@@ -1593,6 +1600,8 @@ private enum ProfileSortOrder: String, CaseIterable, Identifiable {
             return "名称 A–Z"
         case .workspace:
             return "工作区 A–Z"
+        case .site:
+            return "网站 A–Z"
         case .recentlyOpened:
             return "最近打开"
         case .manual:
