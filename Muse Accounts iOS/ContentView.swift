@@ -57,6 +57,7 @@ struct ContentView: View {
     @State private var isShowingDeleteConfirmation = false
     @State private var profileToClearSession: MuseProfile?
     @State private var pendingSessionClearIDs: Set<UUID> = []
+    @State private var isShowingBatchClearConfirmation = false
 
     private var selectedGroup: String? {
         guard !storedSelectedGroup.isEmpty, groups.contains(storedSelectedGroup) else { return nil }
@@ -532,6 +533,18 @@ struct ContentView: View {
             }
         } message: {
             Text("只会清除该账号保存的 Muse 网站数据，名称、备注、工作区和收藏状态都会保留。")
+        }
+        .confirmationDialog(
+            "清除所选 \(selectedProfileIDs.count) 个账号的 Muse 会话？",
+            isPresented: $isShowingBatchClearConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("清除会话", role: .destructive) {
+                clearSessionsForSelection()
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("只会清除这些账号保存的 Muse 网站数据，名称、备注、工作区、收藏、头像、消息预览和最近打开时间都会保留。")
         }
         .fileExporter(
             isPresented: $isExportingBackup,
@@ -1222,6 +1235,15 @@ struct ContentView: View {
             }
             .buttonStyle(.bordered)
             .disabled(selectedProfileIDs.isEmpty)
+
+            Button(role: .destructive) {
+                isShowingBatchClearConfirmation = true
+            } label: {
+                Label("清除会话", systemImage: "eraser")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .disabled(selectedProfileIDs.isEmpty)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
@@ -1442,6 +1464,22 @@ struct ContentView: View {
     private func finishPendingSessionClear(_ profileID: UUID) {
         guard pendingSessionClearIDs.remove(profileID) != nil else { return }
         store.clearSession(profileID)
+        let remaining = pendingSessionClearIDs
+        guard !remaining.isEmpty else { return }
+        pendingSessionClearIDs.removeAll()
+        for id in remaining {
+            store.clearSession(id)
+        }
+    }
+
+    /// Clears the saved Muse session of every selected profile.
+    private func clearSessionsForSelection() {
+        let selected = store.profiles.filter { selectedProfileIDs.contains($0.id) }
+        guard !selected.isEmpty else { return }
+        endSelection()
+        for profile in selected {
+            clearSession(for: profile)
+        }
     }
 
     private func normalizeSelectedGroup() {
