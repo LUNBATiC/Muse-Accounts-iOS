@@ -38,6 +38,7 @@ struct ContentView: View {
     @State private var isShowingImportPicker = false
     @State private var importSummary = ""
     @State private var isShowingImportSummary = false
+    @State private var isShowingClearPreviewsConfirmation = false
     @State private var backupErrorMessage = ""
     @State private var isShowingBackupError = false
     @State private var editorProfile: MuseProfile?
@@ -94,6 +95,11 @@ struct ContentView: View {
 
     private func siteCount(_ host: String) -> Int {
         store.profiles.filter { $0.siteHost == host }.count
+    }
+
+    /// Accounts that actually hold a cached message and would lose it on clearing.
+    private var cachedPreviewCount: Int {
+        store.profiles.filter { $0.latestMessagePreview != nil }.count
     }
 
     private func normalizeSelectedSite() {
@@ -235,6 +241,19 @@ struct ContentView: View {
             } else {
                 handleReturningToApp()
             }
+        }
+        .confirmationDialog(
+            "清除全部消息预览？",
+            isPresented: $isShowingClearPreviewsConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("清除 \(cachedPreviewCount) 个账号的消息预览", role: .destructive) {
+                store.clearAllMessagePreviews()
+                expandedPreviewIDs.removeAll()
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("这只会清除已缓存的最新消息和更新时间；账号名称、备注、工作区和收藏都会保留，Muse 登录会话也不会被清除。")
         }
     }
 
@@ -1056,6 +1075,12 @@ struct ContentView: View {
                 beginSelection()
             } label: {
                 Label("多选账号", systemImage: "checkmark.circle")
+            }
+            Divider()
+            Button(role: .destructive) {
+                isShowingClearPreviewsConfirmation = true
+            } label: {
+                Label("清除全部消息预览", systemImage: "eraser")
             }
             Divider()
             Button {

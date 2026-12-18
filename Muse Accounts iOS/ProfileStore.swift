@@ -166,6 +166,20 @@ final class ProfileStore: ObservableObject {
         saveProfiles()
     }
 
+    /// Clears every cached latest message and its update time. Names, notes,
+    /// workspaces, favorites, avatars and Muse sessions are left as they are.
+    func clearAllMessagePreviews() {
+        var didChange = false
+        for index in profiles.indices
+        where profiles[index].latestMessagePreview != nil || profiles[index].latestMessagePreviewUpdatedAt != nil {
+            profiles[index].latestMessagePreview = nil
+            profiles[index].latestMessagePreviewUpdatedAt = nil
+            didChange = true
+        }
+        guard didChange else { return }
+        saveProfiles()
+    }
+
     func clearSession(_ id: UUID) {
         MusePagePool.shared.evict(id)
         guard let index = profiles.firstIndex(where: { $0.id == id }) else { return }
