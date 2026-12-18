@@ -433,24 +433,6 @@ struct ContentView: View {
             .toolbar {
                 accountListToolbar
             }
-            .overlay(alignment: .bottomTrailing) {
-                if !isSelectingProfiles {
-                    Button {
-                        presentEditor(for: nil)
-                    } label: {
-                        Image(systemName: "plus")
-                            .font(.title2.weight(.semibold))
-                            .foregroundStyle(.white)
-                            .frame(width: 56, height: 56)
-                            .background(Color.accentColor, in: Circle())
-                            .shadow(color: .black.opacity(0.25), radius: 10, y: 4)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("添加账号")
-                    .padding(.trailing, 20)
-                    .padding(.bottom, 24)
-                }
-            }
             .navigationDestination(for: UUID.self) { profileID in
                 if let profile = store.profile(with: profileID) {
                     MuseAccountView(
@@ -651,6 +633,13 @@ struct ContentView: View {
             }
         } else {
             ToolbarItemGroup(placement: .topBarLeading) {
+                Button {
+                    presentEditor(for: nil)
+                } label: {
+                    Image(systemName: "plus")
+                        .fontWeight(.semibold)
+                }
+                .accessibilityLabel("添加账号")
                 workspaceFilter
                 searchToggleButton
                 favoriteFilterMenu
@@ -660,13 +649,6 @@ struct ContentView: View {
                 layoutToggleButton
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
-                Button {
-                    presentEditor(for: nil)
-                } label: {
-                    Image(systemName: "plus")
-                        .fontWeight(.semibold)
-                }
-                .accessibilityLabel("添加账号")
                 sortMenu
                 profileOptionsMenu
             }
