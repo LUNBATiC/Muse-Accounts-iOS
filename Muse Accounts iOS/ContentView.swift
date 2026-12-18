@@ -1261,6 +1261,11 @@ struct ContentView: View {
                 Label("分享当前列表", systemImage: "square.and.arrow.up.on.square")
             }
             Button {
+                UIPasteboard.general.string = visibleListText
+            } label: {
+                Label("复制当前列表", systemImage: "list.bullet.clipboard")
+            }
+            Button {
                 isImportingBackup = true
             } label: {
                 Label("导入资料", systemImage: "square.and.arrow.down")
@@ -1729,13 +1734,18 @@ struct ContentView: View {
         }
     }
 
-    /// Shares a plain-text line for each profile currently shown after filters and search.
-    private func shareVisibleList() {
-        let lines = visibleProfiles.map { profile in
+    /// A plain-text line for each profile currently shown after filters and search.
+    private var visibleListText: String {
+        visibleProfiles.map { profile in
             let workspace = profile.group.trimmingCharacters(in: .whitespacesAndNewlines)
             return "\(profile.name)｜工作区：\(workspace.isEmpty ? "未分组" : workspace)｜网站：\(profile.siteHost)"
         }
-        shareSummaryText = lines.joined(separator: "\n")
+        .joined(separator: "\n")
+    }
+
+    /// Shares a plain-text line for each profile currently shown after filters and search.
+    private func shareVisibleList() {
+        shareSummaryText = visibleListText
         isShowingShareSheet = true
     }
 
