@@ -20,6 +20,7 @@ struct ContentView: View {
     @State private var isAuthenticatingForLock = false
     @State private var leftAppAt: Date?
     @State private var favoriteFilter = ProfileFavoriteFilter.all
+    @State private var pinnedFilter = ProfilePinnedFilter.all
     @AppStorage("muse-accounts:ios:selected-site:v1") private var storedSelectedSiteHost = ""
     @AppStorage("muse-accounts:ios:last-opened-filter:v1") private var storedLastOpenedFilter = ProfileLastOpenedFilter.all.rawValue
     @State private var searchText = ""
@@ -163,6 +164,7 @@ struct ContentView: View {
             .filter { profile in
                 (selectedGroup == nil || profile.group == selectedGroup)
                     && (favoriteFilter == .all || profile.isFavorite)
+                    && (pinnedFilter == .all || profile.pinnedAt != nil)
                     && (activeSiteHost == nil || profile.siteHost == activeSiteHost)
                     && matchesLastOpenedFilter(profile)
                     && (query.isEmpty
@@ -613,6 +615,7 @@ struct ContentView: View {
                 workspaceFilter
                 searchToggleButton
                 favoriteFilterMenu
+                pinnedFilterMenu
                 siteFilterMenu
                 lastOpenedFilterMenu
                 layoutToggleButton
@@ -1153,6 +1156,26 @@ struct ContentView: View {
                 .foregroundStyle(favoriteFilter == .favorites ? .yellow : .primary)
         }
         .accessibilityLabel("收藏筛选：\(favoriteFilter.title)")
+    }
+
+    private var pinnedFilterMenu: some View {
+        Menu {
+            ForEach(ProfilePinnedFilter.allCases) { filter in
+                Button {
+                    pinnedFilter = filter
+                } label: {
+                    if pinnedFilter == filter {
+                        Label(filter.title, systemImage: "checkmark")
+                    } else {
+                        Text(filter.title)
+                    }
+                }
+            }
+        } label: {
+            Image(systemName: pinnedFilter == .pinned ? "pin.fill" : "pin")
+                .foregroundStyle(pinnedFilter == .pinned ? Color.accentColor : Color.primary)
+        }
+        .accessibilityLabel("置顶筛选：\(pinnedFilter.title)")
     }
 
     private var sortMenu: some View {
@@ -1889,6 +1912,22 @@ private enum ProfileFavoriteFilter: String, CaseIterable, Identifiable {
             return "全部账号"
         case .favorites:
             return "仅收藏账号"
+        }
+    }
+}
+
+private enum ProfilePinnedFilter: String, CaseIterable, Identifiable {
+    case all
+    case pinned
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .all:
+            return "全部账号"
+        case .pinned:
+            return "仅置顶账号"
         }
     }
 }
