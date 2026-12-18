@@ -1094,7 +1094,7 @@ struct ContentView: View {
                 Image(systemName: "magnifyingglass")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-                TextField("搜索名称、备注或消息", text: $searchText)
+                TextField("搜索名称、备注、工作区或消息", text: $searchText)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .submitLabel(.search)

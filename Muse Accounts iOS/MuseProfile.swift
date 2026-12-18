@@ -110,10 +110,11 @@ extension MuseProfile {
 
     var siteHost: String { MuseSite.host(of: siteAddress) }
 
-    /// Matches the same fields the desktop launcher searches: the profile name and its note.
+    /// Matches the same fields the desktop launcher searches, plus the profile's workspace.
     func matchesSearch(_ query: String) -> Bool {
         let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]
         return name.range(of: query, options: options) != nil
             || note.range(of: query, options: options) != nil
+            || group.range(of: query, options: options) != nil
     }
 }
