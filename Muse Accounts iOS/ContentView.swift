@@ -60,6 +60,7 @@ struct ContentView: View {
     @State private var pendingSessionClearIDs: Set<UUID> = []
     @State private var isShowingBatchClearConfirmation = false
     @State private var isShowingBatchDeleteConfirmation = false
+    @State private var isShowingBatchPreviewClearConfirmation = false
 
     private var selectedGroup: String? {
         guard !storedSelectedGroup.isEmpty, groups.contains(storedSelectedGroup) else { return nil }
@@ -590,6 +591,18 @@ struct ContentView: View {
             Button("取消", role: .cancel) {}
         } message: {
             Text("这也会删除这些账号的 Muse 会话；其他账号和所有设置都会保留。")
+        }
+        .confirmationDialog(
+            "清除所选 \(selectedProfileIDs.count) 个账号的消息预览？",
+            isPresented: $isShowingBatchPreviewClearConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("清除预览", role: .destructive) {
+                clearPreviewsForSelection()
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("只会清除这些账号已缓存的最新消息和更新时间；名称、备注、工作区、收藏、头像、置顶状态、最近打开时间和 Muse 会话都会保留。")
         }
         .fileExporter(
             isPresented: $isExportingBackup,
@@ -1334,6 +1347,15 @@ struct ContentView: View {
             .disabled(selectedProfileIDs.isEmpty)
 
             Button(role: .destructive) {
+                isShowingBatchPreviewClearConfirmation = true
+            } label: {
+                Label("清除消息预览", systemImage: "text.bubble")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .disabled(selectedProfileIDs.isEmpty)
+
+            Button(role: .destructive) {
                 isShowingBatchDeleteConfirmation = true
             } label: {
                 Label("删除账号", systemImage: "trash")
@@ -1588,6 +1610,15 @@ struct ContentView: View {
     }
 
     /// Clears the saved Muse session of every selected profile.
+    /// Clears the cached message preview of every selected profile.
+    private func clearPreviewsForSelection() {
+        let ids = selectedProfileIDs
+        guard !ids.isEmpty else { return }
+        store.clearMessagePreviews(for: ids)
+        expandedPreviewIDs.subtract(ids)
+        endSelection()
+    }
+
     /// Deletes every selected profile along with its saved Muse session.
     private func deleteSelectedProfiles() {
         let selected = store.profiles.filter { selectedProfileIDs.contains($0.id) }

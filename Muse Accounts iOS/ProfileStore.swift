@@ -226,6 +226,21 @@ final class ProfileStore: ObservableObject {
         saveProfiles()
     }
 
+    /// Clears the cached latest message and its update time for the given
+    /// profiles only, leaving everything else about them as it is.
+    func clearMessagePreviews(for profileIDs: Set<UUID>) {
+        guard !profileIDs.isEmpty else { return }
+        var didChange = false
+        for index in profiles.indices where profileIDs.contains(profiles[index].id) {
+            guard profiles[index].latestMessagePreview != nil || profiles[index].latestMessagePreviewUpdatedAt != nil else { continue }
+            profiles[index].latestMessagePreview = nil
+            profiles[index].latestMessagePreviewUpdatedAt = nil
+            didChange = true
+        }
+        guard didChange else { return }
+        saveProfiles()
+    }
+
     /// Drops cached previews whose update time is older than the chosen expiry.
     func expireStaleMessagePreviews() {
         let interval = PreviewExpiry.current.interval
