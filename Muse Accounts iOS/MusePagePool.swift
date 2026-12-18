@@ -34,6 +34,16 @@ final class MusePage {
 
         let userContentController = WKUserContentController()
         let coordinator = MuseWebView.Coordinator(controls: controls)
+        // Passkeys don't work inside an app's web view, where sites like Google's
+        // otherwise ask for one over Bluetooth and stall; reporting none available
+        // lets them fall back to a password sign-in.
+        userContentController.addUserScript(
+            WKUserScript(
+                source: MuseWebView.passkeyFallbackScript,
+                injectionTime: .atDocumentStart,
+                forMainFrameOnly: false
+            )
+        )
         // Scripts belong to Muse pages only; other sites get no injected code at all.
         if isMusePage {
             // Registered once per page: registering the same name twice throws.

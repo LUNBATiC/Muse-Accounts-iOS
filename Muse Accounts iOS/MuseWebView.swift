@@ -95,6 +95,26 @@ struct MuseWebView: UIViewRepresentable {
         container.detachHosted()
     }
 
+    /// In-app web views cannot use passkeys, so sites like Google ask for one over
+    /// Bluetooth and stall. Reporting none available lets them fall back to a password.
+    static let passkeyFallbackScript = #"""
+    (() => {
+      try {
+        if (window.PublicKeyCredential) {
+          window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable = () => Promise.resolve(false);
+          window.PublicKeyCredential.isConditionalMediationAvailable = () => Promise.resolve(false);
+        }
+      } catch (e) {}
+      try {
+        if (navigator.credentials) {
+          const unsupported = () => Promise.reject(new DOMException("Passkey unavailable here", "NotSupportedError"));
+          navigator.credentials.get = unsupported;
+          navigator.credentials.create = unsupported;
+        }
+      } catch (e) {}
+    })();
+    """#
+
     /// Trimmed to what a single-account in-app browser never needs: the site's
     /// own "get the app" banners would otherwise cover page content.
     static let chromeCleanupScript = #"""
