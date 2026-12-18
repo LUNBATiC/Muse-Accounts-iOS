@@ -20,6 +20,7 @@ struct ContentView: View {
     @State private var isAuthenticatingForLock = false
     @State private var leftAppAt: Date?
     @State private var favoriteFilter = ProfileFavoriteFilter.all
+    @State private var selectedSiteHost: String?
     @State private var searchText = ""
     @State private var isSearching = false
     @FocusState private var isSearchFieldFocused: Bool
@@ -80,6 +81,26 @@ struct ContentView: View {
             .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 
+    private var siteHosts: [String] {
+        Array(Set(store.profiles.map(\.siteHost)))
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
+    /// Only a site that accounts still use actually filters the list.
+    private var activeSiteHost: String? {
+        guard let selectedSiteHost, siteHosts.contains(selectedSiteHost) else { return nil }
+        return selectedSiteHost
+    }
+
+    private func siteCount(_ host: String) -> Int {
+        store.profiles.filter { $0.siteHost == host }.count
+    }
+
+    private func normalizeSelectedSite() {
+        guard let selectedSiteHost, !siteHosts.contains(selectedSiteHost) else { return }
+        self.selectedSiteHost = nil
+    }
+
     private func workspaceCount(_ group: String) -> Int {
         store.profiles.filter { $0.group == group }.count
     }
@@ -109,6 +130,7 @@ struct ContentView: View {
             .filter { profile in
                 (selectedGroup == nil || profile.group == selectedGroup)
                     && (favoriteFilter == .all || profile.isFavorite)
+                    && (activeSiteHost == nil || profile.siteHost == activeSiteHost)
                     && (query.isEmpty
                         || profile.matchesSearch(query)
                         || matchesCachedMessagePreview(profile, query: query))
@@ -316,47 +338,7 @@ struct ContentView: View {
                 }
             }
             .toolbar {
-                if isSelectingProfiles {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button("完成") {
-                            endSelection()
-                        }
-                    }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Text("已选 \(selectedProfileIDs.count)")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .accessibilityLabel("已选择 \(selectedProfileIDs.count) 个账号")
-                    }
-                } else {
-                    ToolbarItem(placement: .topBarLeading) {
-                        workspaceFilter
-                    }
-                    ToolbarItem(placement: .topBarLeading) {
-                        searchToggleButton
-                    }
-                    ToolbarItem(placement: .topBarLeading) {
-                        favoriteFilterMenu
-                    }
-                    ToolbarItem(placement: .topBarLeading) {
-                        layoutToggleButton
-                    }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        sortMenu
-                    }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        profileOptionsMenu
-                    }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button {
-                            presentEditor(for: nil)
-                        } label: {
-                            Image(systemName: "plus")
-                                .fontWeight(.semibold)
-                        }
-                        .accessibilityLabel("添加账号")
-                    }
-                }
+                accountListToolbar
             }
             .navigationDestination(for: UUID.self) { profileID in
                 if let profile = store.profile(with: profileID) {
@@ -369,9 +351,15 @@ struct ContentView: View {
                     ContentUnavailableView("账号不存在", systemImage: "person.crop.circle.badge.questionmark")
                 }
             }
-            .onAppear { normalizeSelectedGroup() }
+            .onAppear {
+                normalizeSelectedGroup()
+                normalizeSelectedSite()
+            }
             .onChange(of: groups) { _, _ in
                 normalizeSelectedGroup()
+            }
+            .onChange(of: siteHosts) { _, _ in
+                normalizeSelectedSite()
             }
             .onChange(of: navigationPath) { previousPath, newPath in
                 if !previousPath.isEmpty, newPath.isEmpty {
@@ -497,6 +485,42 @@ struct ContentView: View {
             Button("好", role: .cancel) {}
         } message: {
             Text(backupErrorMessage)
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var accountListToolbar: some ToolbarContent {
+        if isSelectingProfiles {
+            ToolbarItem(placement: .topBarLeading) {
+                Button("完成") {
+                    endSelection()
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Text("已选 \(selectedProfileIDs.count)")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel("已选择 \(selectedProfileIDs.count) 个账号")
+            }
+        } else {
+            ToolbarItemGroup(placement: .topBarLeading) {
+                workspaceFilter
+                searchToggleButton
+                favoriteFilterMenu
+                siteFilterMenu
+                layoutToggleButton
+            }
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                sortMenu
+                profileOptionsMenu
+                Button {
+                    presentEditor(for: nil)
+                } label: {
+                    Image(systemName: "plus")
+                        .fontWeight(.semibold)
+                }
+                .accessibilityLabel("添加账号")
+            }
         }
     }
 
@@ -844,6 +868,40 @@ struct ContentView: View {
             Label(selectedGroup ?? "工作区", systemImage: "folder")
         }
         .accessibilityLabel("按工作区筛选")
+    }
+
+    private var siteFilterMenu: some View {
+        Menu {
+            Button {
+                selectedSiteHost = nil
+            } label: {
+                if activeSiteHost == nil {
+                    Label("全部网站", systemImage: "checkmark")
+                } else {
+                    Text("全部网站")
+                }
+            }
+
+            if !siteHosts.isEmpty {
+                Divider()
+                ForEach(siteHosts, id: \.self) { host in
+                    Button {
+                        selectedSiteHost = host
+                    } label: {
+                        let title = "\(host)（\(siteCount(host))）"
+                        if activeSiteHost == host {
+                            Label(title, systemImage: "checkmark")
+                        } else {
+                            Text(title)
+                        }
+                    }
+                }
+            }
+        } label: {
+            Image(systemName: "globe")
+                .foregroundStyle(activeSiteHost == nil ? Color.primary : Color.accentColor)
+        }
+        .accessibilityLabel("按网站筛选：\(activeSiteHost ?? "全部网站")")
     }
 
     private var layoutToggleButton: some View {
