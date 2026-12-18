@@ -20,8 +20,8 @@ struct ContentView: View {
     @State private var isAuthenticatingForLock = false
     @State private var leftAppAt: Date?
     @State private var favoriteFilter = ProfileFavoriteFilter.all
-    @State private var lastOpenedFilter = ProfileLastOpenedFilter.all
     @AppStorage("muse-accounts:ios:selected-site:v1") private var storedSelectedSiteHost = ""
+    @AppStorage("muse-accounts:ios:last-opened-filter:v1") private var storedLastOpenedFilter = ProfileLastOpenedFilter.all.rawValue
     @State private var searchText = ""
     @State private var isSearching = false
     @FocusState private var isSearchFieldFocused: Bool
@@ -103,6 +103,10 @@ struct ContentView: View {
 
     private func siteCount(_ host: String) -> Int {
         store.profiles.filter { $0.siteHost == host }.count
+    }
+
+    private var lastOpenedFilter: ProfileLastOpenedFilter {
+        ProfileLastOpenedFilter(rawValue: storedLastOpenedFilter) ?? .all
     }
 
     private func matchesLastOpenedFilter(_ profile: MuseProfile) -> Bool {
@@ -1039,7 +1043,7 @@ struct ContentView: View {
         Menu {
             ForEach(ProfileLastOpenedFilter.allCases) { filter in
                 Button {
-                    lastOpenedFilter = filter
+                    storedLastOpenedFilter = filter.rawValue
                 } label: {
                     if lastOpenedFilter == filter {
                         Label(filter.title, systemImage: "checkmark")
