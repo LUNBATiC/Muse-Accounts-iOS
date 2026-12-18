@@ -163,6 +163,7 @@ struct MuseWebView: UIViewRepresentable {
         weak var page: MusePage?
         private var progressObservation: NSKeyValueObservation?
         private var urlObservation: NSKeyValueObservation?
+        private var lastEdgeSwipeAt: Date?
 
         init(controls: MuseWebViewControls) {
             self.controls = controls
@@ -172,9 +173,17 @@ struct MuseWebView: UIViewRepresentable {
             guard gesture.state == .ended else { return }
             let translation = gesture.translation(in: gesture.view)
             guard translation.x > 60 else { return }
-            // Swiping in from the left edge always leaves the account for the list,
-            // even when the visited website keeps adding pages to its own history.
-            page?.onBack?()
+            let now = Date()
+            let isDoubleSwipe = lastEdgeSwipeAt.map { now.timeIntervalSince($0) < 0.6 } ?? false
+            lastEdgeSwipeAt = isDoubleSwipe ? nil : now
+
+            // One swipe goes back to the previous page; two quick swipes leave the
+            // account for the list, so browsing never strands the user in the page.
+            if !isDoubleSwipe, let webView = gesture.view as? WKWebView, webView.canGoBack {
+                webView.goBack()
+            } else {
+                page?.onBack?()
+            }
         }
 
         /// The edge gesture keeps working alongside the page's own scrolling and
