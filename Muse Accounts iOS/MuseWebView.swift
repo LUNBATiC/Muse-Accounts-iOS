@@ -11,6 +11,9 @@ final class MuseWebViewControls: ObservableObject {
 
     private weak var webView: WKWebView?
 
+    /// Where a reload goes when the page has no loaded address yet.
+    var fallbackURL = MuseWebView.homeURL
+
     /// Failures that arrive while the page is being torn down or reloaded on purpose
     /// are the OS cancelling a load, not something the user should see.
     var isSuppressingFailures = false
@@ -25,7 +28,7 @@ final class MuseWebViewControls: ObservableObject {
         if let url = webView.url {
             webView.load(URLRequest(url: url))
         } else {
-            webView.load(URLRequest(url: MuseWebView.homeURL))
+            webView.load(URLRequest(url: fallbackURL))
         }
     }
 
@@ -56,12 +59,12 @@ struct MuseWebView: UIViewRepresentable {
     static let homeURL = URL(string: "https://muse.ai/")!
 
     func makeCoordinator() -> Coordinator {
-        MusePagePool.shared.page(for: profile.id).coordinator
+        MusePagePool.shared.page(for: profile).coordinator
     }
 
     func makeUIView(context: Context) -> MuseWebViewContainer {
         let container = MuseWebViewContainer()
-        let page = MusePagePool.shared.page(for: profile.id)
+        let page = MusePagePool.shared.page(for: profile)
         page.onBack = { [weak page] in
             page?.webView.goBack()
         }
@@ -70,7 +73,7 @@ struct MuseWebView: UIViewRepresentable {
     }
 
     func updateUIView(_ container: MuseWebViewContainer, context: Context) {
-        let page = MusePagePool.shared.page(for: profile.id)
+        let page = MusePagePool.shared.page(for: profile)
         container.host(page.webView)
     }
 
@@ -192,7 +195,8 @@ struct MuseWebView: UIViewRepresentable {
             let currentURL = webView.url
             webView.reload()
             if currentURL == nil {
-                webView.load(URLRequest(url: MuseWebView.homeURL))
+                let address = page?.siteAddress ?? MuseWebView.homeURL.absoluteString
+                webView.load(URLRequest(url: URL(string: address) ?? MuseWebView.homeURL))
             }
         }
 
@@ -329,7 +333,7 @@ struct MuseAccountView: View {
     /// The page is kept by the pool, so returning to an account restores the exact
     /// conversation and scroll position it was left at.
     private var page: MusePage {
-        MusePagePool.shared.page(for: profile.id)
+        MusePagePool.shared.page(for: profile)
     }
 
     var body: some View {

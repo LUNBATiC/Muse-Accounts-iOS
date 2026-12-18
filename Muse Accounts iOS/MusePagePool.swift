@@ -8,6 +8,7 @@ import WebKit
 @MainActor
 final class MusePage {
     let profileID: UUID
+    let siteAddress: String
     let webView: WKWebView
     let controls: MuseWebViewControls
 
@@ -15,8 +16,9 @@ final class MusePage {
     var onBack: (() -> Void)?
     var lastUsed = Date()
 
-    init(profileID: UUID, build: (WKWebViewConfiguration) -> WKWebView) {
+    init(profileID: UUID, siteAddress: String, build: (WKWebViewConfiguration) -> WKWebView) {
         self.profileID = profileID
+        self.siteAddress = siteAddress
 
         let controls = MuseWebViewControls()
         self.controls = controls
@@ -29,19 +31,22 @@ final class MusePage {
 
         let userContentController = WKUserContentController()
         let coordinator = MuseWebView.Coordinator(controls: controls)
-        // Registered once per page: registering the same name twice throws.
-        userContentController.add(coordinator, name: "latestMessage")
+        // Message preview capture belongs to Muse pages only; other sites simply have none.
+        if MuseSite.isMuse(siteAddress) {
+            // Registered once per page: registering the same name twice throws.
+            userContentController.add(coordinator, name: "latestMessage")
+            userContentController.addUserScript(
+                WKUserScript(
+                    source: MuseMessageObserver.script,
+                    injectionTime: .atDocumentEnd,
+                    forMainFrameOnly: true
+                )
+            )
+        }
         userContentController.addUserScript(
             WKUserScript(
                 source: MuseWebView.chromeCleanupScript,
                 injectionTime: .atDocumentStart,
-                forMainFrameOnly: true
-            )
-        )
-        userContentController.addUserScript(
-            WKUserScript(
-                source: MuseMessageObserver.script,
-                injectionTime: .atDocumentEnd,
                 forMainFrameOnly: true
             )
         )
@@ -82,11 +87,16 @@ final class MusePage {
 
         coordinator.observeProgress(of: webView)
         controls.attach(webView)
+        controls.fallbackURL = URL(string: siteAddress) ?? MuseWebView.homeURL
         self.webView = webView
         self.coordinator = coordinator
         coordinator.page = self
 
-        webView.load(URLRequest(url: MuseWebView.homeURL, cachePolicy: .useProtocolCachePolicy))
+        if let url = URL(string: siteAddress) {
+            webView.load(URLRequest(url: url, cachePolicy: .useProtocolCachePolicy))
+        } else {
+            webView.load(URLRequest(url: MuseWebView.homeURL, cachePolicy: .useProtocolCachePolicy))
+        }
     }
 
     private(set) var coordinator: MuseWebView.Coordinator!
@@ -120,13 +130,18 @@ final class MusePagePool {
 
     private init() {}
 
-    func page(for profileID: UUID) -> MusePage {
-        if let existing = pages[profileID] {
+    func page(for profile: MuseProfile) -> MusePage {
+        let profileID = profile.id
+        if let existing = pages[profileID], existing.siteAddress == profile.siteAddress {
             existing.lastUsed = Date()
             return existing
         }
+        if pages[profileID] != nil {
+            // The account now opens another site, so its old page no longer applies.
+            evict(profileID)
+        }
 
-        let page = MusePage(profileID: profileID) { configuration in
+        let page = MusePage(profileID: profileID, siteAddress: profile.siteAddress) { configuration in
             WKWebView(frame: .zero, configuration: configuration)
         }
         pages[profileID] = page

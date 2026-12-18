@@ -12,6 +12,7 @@ struct MuseProfile: Identifiable, Codable, Equatable {
     var latestMessagePreview: String?
     var latestMessagePreviewUpdatedAt: Date?
     var isMessagePreviewHidden: Bool
+    var siteAddress: String
 
     init(
         id: UUID = UUID(),
@@ -24,7 +25,8 @@ struct MuseProfile: Identifiable, Codable, Equatable {
         avatarData: Data? = nil,
         latestMessagePreview: String? = nil,
         latestMessagePreviewUpdatedAt: Date? = nil,
-        isMessagePreviewHidden: Bool = false
+        isMessagePreviewHidden: Bool = false,
+        siteAddress: String = MuseSite.defaultAddress
     ) {
         self.id = id
         self.name = name
@@ -37,6 +39,7 @@ struct MuseProfile: Identifiable, Codable, Equatable {
         self.latestMessagePreview = latestMessagePreview
         self.latestMessagePreviewUpdatedAt = latestMessagePreviewUpdatedAt
         self.isMessagePreviewHidden = isMessagePreviewHidden
+        self.siteAddress = MuseSite.validated(siteAddress) ?? MuseSite.defaultAddress
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -51,6 +54,7 @@ struct MuseProfile: Identifiable, Codable, Equatable {
         case latestMessagePreview
         case latestMessagePreviewUpdatedAt
         case isMessagePreviewHidden
+        case siteAddress
     }
 
     init(from decoder: Decoder) throws {
@@ -66,10 +70,41 @@ struct MuseProfile: Identifiable, Codable, Equatable {
         latestMessagePreview = try container.decodeIfPresent(String.self, forKey: .latestMessagePreview)
         latestMessagePreviewUpdatedAt = try container.decodeIfPresent(Date.self, forKey: .latestMessagePreviewUpdatedAt)
         isMessagePreviewHidden = try container.decodeIfPresent(Bool.self, forKey: .isMessagePreviewHidden) ?? false
+        let storedSite = try container.decodeIfPresent(String.self, forKey: .siteAddress) ?? ""
+        siteAddress = MuseSite.validated(storedSite) ?? MuseSite.defaultAddress
+    }
+}
+
+enum MuseSite {
+    static let defaultAddress = "https://muse.ai/"
+
+    /// Returns the address when it is a usable https URL, otherwise nil.
+    static func validated(_ raw: String) -> String? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              let components = URLComponents(string: trimmed),
+              components.scheme?.lowercased() == "https",
+              let host = components.host, !host.isEmpty else {
+            return nil
+        }
+        return trimmed
+    }
+
+    static func isMuse(_ address: String) -> Bool {
+        guard let host = URL(string: address)?.host?.lowercased() else { return false }
+        return host == "muse.ai" || host == "www.muse.ai"
+    }
+
+    static func host(of address: String) -> String {
+        URL(string: address)?.host?.lowercased() ?? address
     }
 }
 
 extension MuseProfile {
+    var isMuseSite: Bool { MuseSite.isMuse(siteAddress) }
+
+    var siteHost: String { MuseSite.host(of: siteAddress) }
+
     /// Matches the same fields the desktop launcher searches: the profile name and its note.
     func matchesSearch(_ query: String) -> Bool {
         let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]

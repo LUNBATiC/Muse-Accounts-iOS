@@ -24,23 +24,25 @@ final class ProfileStore: ObservableObject {
         profiles.first { $0.id == id }
     }
 
-    func add(name: String, note: String, group: String, avatarData: Data? = nil) {
+    func add(name: String, note: String, group: String, avatarData: Data? = nil, siteAddress: String = MuseSite.defaultAddress) {
         let profile = MuseProfile(
             name: name.trimmingCharacters(in: .whitespacesAndNewlines),
             note: note.trimmingCharacters(in: .whitespacesAndNewlines),
             group: group.trimmingCharacters(in: .whitespacesAndNewlines),
-            avatarData: avatarData
+            avatarData: avatarData,
+            siteAddress: siteAddress
         )
         profiles.append(profile)
         saveProfiles()
     }
 
-    func update(_ id: UUID, name: String, note: String, group: String, avatarData: Data?) {
+    func update(_ id: UUID, name: String, note: String, group: String, avatarData: Data?, siteAddress: String = MuseSite.defaultAddress) {
         guard let index = profiles.firstIndex(where: { $0.id == id }) else { return }
         profiles[index].name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         profiles[index].note = note.trimmingCharacters(in: .whitespacesAndNewlines)
         profiles[index].group = group.trimmingCharacters(in: .whitespacesAndNewlines)
         profiles[index].avatarData = avatarData
+        profiles[index].siteAddress = MuseSite.validated(siteAddress) ?? MuseSite.defaultAddress
         saveProfiles()
     }
 
@@ -113,7 +115,8 @@ final class ProfileStore: ObservableObject {
                 isFavorite: profile.isFavorite,
                 hasBeenOpened: false,
                 lastOpenedAt: nil,
-                avatarData: profile.avatarData
+                avatarData: profile.avatarData,
+                siteAddress: profile.siteAddress
             )
         )
         saveProfiles()

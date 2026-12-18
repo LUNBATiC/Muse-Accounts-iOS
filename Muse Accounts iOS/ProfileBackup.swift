@@ -57,6 +57,7 @@ private struct ProfileBackupEntry: Codable {
     let hasBeenOpened: Bool
     let lastOpenedAt: Date?
     let avatarData: Data?
+    let siteAddress: String?
 
     init(profile: MuseProfile) {
         name = profile.name
@@ -66,6 +67,7 @@ private struct ProfileBackupEntry: Codable {
         hasBeenOpened = profile.hasBeenOpened
         lastOpenedAt = profile.lastOpenedAt
         avatarData = profile.avatarData
+        siteAddress = profile.siteAddress
     }
 
     func makeProfile() -> MuseProfile {
@@ -77,7 +79,8 @@ private struct ProfileBackupEntry: Codable {
             isFavorite: isFavorite,
             hasBeenOpened: hasBeenOpened,
             lastOpenedAt: lastOpenedAt,
-            avatarData: avatarData
+            avatarData: avatarData,
+            siteAddress: siteAddress ?? MuseSite.defaultAddress
         )
     }
 }

@@ -364,11 +364,24 @@ struct ContentView: View {
             }
         }
         .sheet(isPresented: $isShowingEditor) {
-            ProfileEditorView(profile: editorProfile) { name, note, group, avatarData in
+            ProfileEditorView(profile: editorProfile) { name, note, group, avatarData, siteAddress in
                 if let editorProfile {
-                    store.update(editorProfile.id, name: name, note: note, group: group, avatarData: avatarData)
+                    store.update(
+                        editorProfile.id,
+                        name: name,
+                        note: note,
+                        group: group,
+                        avatarData: avatarData,
+                        siteAddress: siteAddress
+                    )
                 } else {
-                    store.add(name: name, note: note, group: group, avatarData: avatarData)
+                    store.add(
+                        name: name,
+                        note: note,
+                        group: group,
+                        avatarData: avatarData,
+                        siteAddress: siteAddress
+                    )
                 }
             }
         }
@@ -693,6 +706,14 @@ struct ContentView: View {
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                     .multilineTextAlignment(.center)
+
+                if !profile.isMuseSite {
+                    Label(profile.siteHost, systemImage: "globe")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .accessibilityLabel("网站：\(profile.siteHost)")
+                }
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 14)
@@ -1368,6 +1389,14 @@ private struct ProfileRowContent: View {
                         .font(.caption2)
                         .foregroundStyle(Color.accentColor)
                         .lineLimit(1)
+                }
+
+                if !profile.isMuseSite {
+                    Label(profile.siteHost, systemImage: "globe")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .accessibilityLabel("网站：\(profile.siteHost)")
                 }
 
                 Text(profile.note.isEmpty ? "暂无备注" : profile.note)
