@@ -1473,15 +1473,19 @@ struct ContentView: View {
             }
             Button {
                 saveToICloud()
-                batchFavoriteMessage = ICloudBackup.isAvailable
-                    ? "已备份到 iCloud"
-                    : "未开启 iCloud，无法备份"
+                if ICloudBackup.isAvailable {
+                    batchFavoriteMessage = "已备份到 iCloud"
+                } else {
+                    batchFavoriteMessage = KeychainBackup.load() != nil
+                        ? "已备份到本机钥匙串"
+                        : "备份失败"
+                }
             } label: {
                 Label("备份到 iCloud", systemImage: "icloud.and.arrow.up")
             }
             Button {
-                guard let contents = ICloudBackup.load(), !contents.profiles.isEmpty else {
-                    batchFavoriteMessage = "iCloud 里还没有备份"
+                guard let contents = ICloudBackup.load() ?? KeychainBackup.load(), !contents.profiles.isEmpty else {
+                    batchFavoriteMessage = "还没有备份"
                     return
                 }
                 store.appendImportedProfiles(contents.profiles.map { original in
@@ -1503,7 +1507,7 @@ struct ContentView: View {
                     return copy
                 })
                 if let settings = contents.settings { applyImportedSettings(settings) }
-                batchFavoriteMessage = "已从 iCloud 恢复 \(contents.profiles.count) 个账号"
+                batchFavoriteMessage = "已从备份恢复 \(contents.profiles.count) 个账号"
             } label: {
                 Label("从 iCloud 恢复", systemImage: "icloud.and.arrow.down")
             }
@@ -1847,9 +1851,9 @@ struct ContentView: View {
     /// Brings back the account list and settings saved in iCloud on a fresh
     /// install, when this device has no accounts of its own yet.
     private func restoreFromICloudIfNeeded() {
-        guard store.profiles.isEmpty,
-              let contents = ICloudBackup.load(),
-              !contents.profiles.isEmpty else { return }
+        guard store.profiles.isEmpty else { return }
+        let contents = ICloudBackup.load() ?? KeychainBackup.load()
+        guard let contents, !contents.profiles.isEmpty else { return }
         store.restoreFromCloud(contents.profiles)
         if let settings = contents.settings {
             applyImportedSettings(settings)
@@ -1857,7 +1861,10 @@ struct ContentView: View {
     }
 
     private func saveToICloud() {
-        _ = ICloudBackup.save(profiles: store.profiles, settings: currentAppSettingsBackup)
+        let savedToCloud = ICloudBackup.save(profiles: store.profiles, settings: currentAppSettingsBackup)
+        if !savedToCloud {
+            _ = KeychainBackup.save(profiles: store.profiles, settings: currentAppSettingsBackup)
+        }
     }
 
     /// Deletes every selected profile along with its saved Muse session.
