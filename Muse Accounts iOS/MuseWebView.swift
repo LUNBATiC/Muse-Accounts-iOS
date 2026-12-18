@@ -13,7 +13,7 @@ final class MuseWebViewControls: ObservableObject {
 
     /// Failures that arrive while the page is being torn down or reloaded on purpose
     /// are the OS cancelling a load, not something the user should see.
-    fileprivate var isSuppressingFailures = false
+    var isSuppressingFailures = false
 
     func attach(_ webView: WKWebView) {
         self.webView = webView
@@ -51,104 +51,36 @@ final class MuseWebViewControls: ObservableObject {
 }
 
 struct MuseWebView: UIViewRepresentable {
-    let profileID: UUID
-    let controls: MuseWebViewControls
-    let onDismantle: () -> Void
-    let onLatestMessageChanged: (String) -> Void
-    var onBack: (() -> Void)? = nil
+    let profile: MuseProfile
 
     static let homeURL = URL(string: "https://muse.ai/")!
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(
-            controls: controls,
-            onDismantle: onDismantle,
-            onLatestMessageChanged: onLatestMessageChanged,
-            onBack: onBack
-        )
+        MusePagePool.shared.page(for: profile.id).coordinator
     }
 
-    func makeUIView(context: Context) -> WKWebView {
-        let configuration = WKWebViewConfiguration()
-        configuration.allowsInlineMediaPlayback = true
-        configuration.mediaTypesRequiringUserActionForPlayback = []
-        configuration.defaultWebpagePreferences.preferredContentMode =
-            UIDevice.current.userInterfaceIdiom == .pad ? .desktop : .mobile
-
-        let userContentController = WKUserContentController()
-        userContentController.add(context.coordinator, name: "latestMessage")
-        userContentController.addUserScript(
-            WKUserScript(
-                source: Self.chromeCleanupScript,
-                injectionTime: .atDocumentStart,
-                forMainFrameOnly: true
-            )
-        )
-        userContentController.addUserScript(
-            WKUserScript(
-                source: MuseMessageObserver.script,
-                injectionTime: .atDocumentEnd,
-                forMainFrameOnly: true
-            )
-        )
-        configuration.userContentController = userContentController
-
-        if #available(iOS 17.0, *) {
-            configuration.websiteDataStore = WKWebsiteDataStore(forIdentifier: profileID)
-        } else {
-            configuration.websiteDataStore = .nonPersistent()
+    func makeUIView(context: Context) -> MuseWebViewContainer {
+        let container = MuseWebViewContainer()
+        let page = MusePagePool.shared.page(for: profile.id)
+        page.onBack = { [weak page] in
+            page?.webView.goBack()
         }
-
-        let webView = WKWebView(frame: .zero, configuration: configuration)
-        let pageBackground = UIColor(red: 0.055, green: 0.055, blue: 0.06, alpha: 1)
-        webView.isOpaque = false
-        webView.backgroundColor = pageBackground
-        webView.underPageBackgroundColor = pageBackground
-        webView.scrollView.isOpaque = false
-        webView.scrollView.backgroundColor = pageBackground
-        webView.uiDelegate = context.coordinator
-        webView.navigationDelegate = context.coordinator
-        webView.allowsBackForwardNavigationGestures = true
-
-        let refreshControl = UIRefreshControl()
-        refreshControl.addTarget(
-            context.coordinator,
-            action: #selector(Coordinator.handleRefresh(_:)),
-            for: .valueChanged
-        )
-        webView.scrollView.refreshControl = refreshControl
-
-        let edgePan = UIScreenEdgePanGestureRecognizer(
-            target: context.coordinator,
-            action: #selector(Coordinator.handleBackEdgePan(_:))
-        )
-        edgePan.edges = .left
-        webView.addGestureRecognizer(edgePan)
-        webView.scrollView.panGestureRecognizer.require(toFail: edgePan)
-
-        context.coordinator.observeProgress(of: webView)
-        controls.attach(webView)
-        webView.load(URLRequest(url: Self.homeURL, cachePolicy: .useProtocolCachePolicy))
-        return webView
+        container.host(page.webView)
+        return container
     }
 
-    func updateUIView(_ webView: WKWebView, context: Context) {}
+    func updateUIView(_ container: MuseWebViewContainer, context: Context) {
+        let page = MusePagePool.shared.page(for: profile.id)
+        container.host(page.webView)
+    }
 
-    static func dismantleUIView(_ webView: WKWebView, coordinator: Coordinator) {
-        coordinator.controls.isSuppressingFailures = true
-        webView.stopLoading()
-        coordinator.stopObservingProgress()
-        webView.configuration.userContentController.removeScriptMessageHandler(forName: "latestMessage")
-        webView.navigationDelegate = nil
-        webView.uiDelegate = nil
-        DispatchQueue.main.async {
-            coordinator.onDismantle()
-        }
+    static func dismantleUIView(_ container: MuseWebViewContainer, coordinator: Coordinator) {
+        container.detachHosted()
     }
 
     /// Trimmed to what a single-account in-app browser never needs: the site's
     /// own "get the app" banners would otherwise cover page content.
-    private static let chromeCleanupScript = #"""
+    static let chromeCleanupScript = #"""
     (() => {
       const css = `
         :root { -webkit-tap-highlight-color: transparent; }
@@ -182,28 +114,18 @@ struct MuseWebView: UIViewRepresentable {
 
     final class Coordinator: NSObject, WKUIDelegate, WKNavigationDelegate, WKScriptMessageHandler {
         let controls: MuseWebViewControls
-        let onDismantle: () -> Void
-        let onLatestMessageChanged: (String) -> Void
-        let onBack: (() -> Void)?
+        weak var page: MusePage?
         private var progressObservation: NSKeyValueObservation?
 
-        init(
-            controls: MuseWebViewControls,
-            onDismantle: @escaping () -> Void,
-            onLatestMessageChanged: @escaping (String) -> Void,
-            onBack: (() -> Void)?
-        ) {
+        init(controls: MuseWebViewControls) {
             self.controls = controls
-            self.onDismantle = onDismantle
-            self.onLatestMessageChanged = onLatestMessageChanged
-            self.onBack = onBack
         }
 
         @objc func handleBackEdgePan(_ gesture: UIScreenEdgePanGestureRecognizer) {
             guard gesture.state == .ended else { return }
             let translation = gesture.translation(in: gesture.view)
             if translation.x > 60 {
-                onBack?()
+                page?.onBack?()
             }
         }
 
@@ -212,10 +134,11 @@ struct MuseWebView: UIViewRepresentable {
             didReceive message: WKScriptMessage
         ) {
             guard message.name == "latestMessage",
-                  let text = message.body as? String else {
+                  let text = message.body as? String,
+                  let profileID = page?.profileID else {
                 return
             }
-            onLatestMessageChanged(text)
+            MusePagePool.shared.onPreviewCaptured?(profileID, text)
         }
 
         func observeProgress(of webView: WKWebView) {
@@ -398,12 +321,16 @@ extension MuseWebView.Coordinator: WKDownloadDelegate {
 
 struct MuseAccountView: View {
     let profile: MuseProfile
-    let onLatestMessageChanged: (String) -> Void
     var onSessionViewClosed: () -> Void = {}
 
     @Environment(\.dismiss) private var dismiss
-    @StateObject private var controls = MuseWebViewControls()
-    @State private var isSplashVisible = true
+    @State private var statusControls: MuseWebViewControls?
+
+    /// The page is kept by the pool, so returning to an account restores the exact
+    /// conversation and scroll position it was left at.
+    private var page: MusePage {
+        MusePagePool.shared.page(for: profile.id)
+    }
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -412,14 +339,45 @@ struct MuseAccountView: View {
             Color(red: 0.055, green: 0.055, blue: 0.06)
                 .ignoresSafeArea()
 
-            MuseWebView(
-                profileID: profile.id,
-                controls: controls,
-                onDismantle: onSessionViewClosed,
-                onLatestMessageChanged: onLatestMessageChanged,
-                onBack: { dismiss() }
-            )
+            MuseWebView(profile: profile)
 
+            if let statusControls {
+                MusePageStatusOverlay(controls: statusControls, profile: profile)
+            }
+        }
+        .toolbar(.hidden, for: .navigationBar)
+        .onAppear {
+            statusControls = page.controls
+            page.onBack = { dismiss() }
+            page.lastUsed = Date()
+            MusePagePool.shared.markActive(profile.id)
+            Haptics.accountOpened()
+        }
+        .onDisappear {
+            // The screen is gone but the page stays pooled; the dismantle hook still
+            // hears about it, matching how a pending session clear is completed.
+            MusePagePool.shared.markActive(nil)
+            onSessionViewClosed()
+        }
+    }
+}
+
+/// Watches one page's loading state and shows its splash, progress and failures.
+private struct MusePageStatusOverlay: View {
+    @ObservedObject var controls: MuseWebViewControls
+    let profile: MuseProfile
+
+    @State private var isSplashVisible: Bool
+
+    init(controls: MuseWebViewControls, profile: MuseProfile) {
+        self.controls = controls
+        self.profile = profile
+        // A page restored from the pool already has its content, so it needs no splash.
+        _isSplashVisible = State(initialValue: !controls.hasLoadedContent)
+    }
+
+    var body: some View {
+        ZStack(alignment: .top) {
             if isSplashVisible {
                 MuseLoadingSplashView(profile: profile)
                     .transition(.opacity)
@@ -444,7 +402,6 @@ struct MuseAccountView: View {
                 }
             }
         }
-        .toolbar(.hidden, for: .navigationBar)
         .onChange(of: controls.hasLoadedContent) { _, hasLoaded in
             guard hasLoaded else { return }
             withAnimation(.easeOut(duration: 0.28)) {
@@ -452,16 +409,15 @@ struct MuseAccountView: View {
             }
         }
         .task {
-            // A page that reports success before the splash was ever laid out would
-            // otherwise leave it on screen, so give it a short, fixed minimum life.
-            try? await Task.sleep(for: .milliseconds(320))
+            // A page that is restored from the pool already has its content, so the
+            // splash is only a flicker; a fresh page needs the short minimum.
+            if !controls.hasLoadedContent {
+                try? await Task.sleep(for: .milliseconds(320))
+            }
             guard controls.hasLoadedContent else { return }
             withAnimation(.easeOut(duration: 0.28)) {
                 isSplashVisible = false
             }
-        }
-        .onAppear {
-            Haptics.accountOpened()
         }
     }
 

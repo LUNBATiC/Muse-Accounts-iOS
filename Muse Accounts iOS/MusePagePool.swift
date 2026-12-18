@@ -1,0 +1,196 @@
+import SwiftUI
+import UIKit
+import WebKit
+
+/// One account's live page: its web view, its loading state, and the coordinator that
+/// receives messages from the page. A page outlives the screen that showed it, which is
+/// what makes returning to an account instant instead of a full reload.
+@MainActor
+final class MusePage {
+    let profileID: UUID
+    let webView: WKWebView
+    let controls: MuseWebViewControls
+
+    /// Set by the screen showing the page, so the page's own back gesture can pop it.
+    var onBack: (() -> Void)?
+    var lastUsed = Date()
+
+    init(profileID: UUID, build: (WKWebViewConfiguration) -> WKWebView) {
+        self.profileID = profileID
+
+        let controls = MuseWebViewControls()
+        self.controls = controls
+
+        let configuration = WKWebViewConfiguration()
+        configuration.allowsInlineMediaPlayback = true
+        configuration.mediaTypesRequiringUserActionForPlayback = []
+        configuration.defaultWebpagePreferences.preferredContentMode =
+            UIDevice.current.userInterfaceIdiom == .pad ? .desktop : .mobile
+
+        let userContentController = WKUserContentController()
+        let coordinator = MuseWebView.Coordinator(controls: controls)
+        // Registered once per page: registering the same name twice throws.
+        userContentController.add(coordinator, name: "latestMessage")
+        userContentController.addUserScript(
+            WKUserScript(
+                source: MuseWebView.chromeCleanupScript,
+                injectionTime: .atDocumentStart,
+                forMainFrameOnly: true
+            )
+        )
+        userContentController.addUserScript(
+            WKUserScript(
+                source: MuseMessageObserver.script,
+                injectionTime: .atDocumentEnd,
+                forMainFrameOnly: true
+            )
+        )
+        configuration.userContentController = userContentController
+
+        if #available(iOS 17.0, *) {
+            configuration.websiteDataStore = WKWebsiteDataStore(forIdentifier: profileID)
+        } else {
+            configuration.websiteDataStore = .nonPersistent()
+        }
+
+        let webView = build(configuration)
+        let pageBackground = UIColor(red: 0.055, green: 0.055, blue: 0.06, alpha: 1)
+        webView.isOpaque = false
+        webView.backgroundColor = pageBackground
+        webView.underPageBackgroundColor = pageBackground
+        webView.scrollView.isOpaque = false
+        webView.scrollView.backgroundColor = pageBackground
+        webView.uiDelegate = coordinator
+        webView.navigationDelegate = coordinator
+        webView.allowsBackForwardNavigationGestures = true
+
+        let refreshControl = UIRefreshControl()
+        refreshControl.addTarget(
+            coordinator,
+            action: #selector(MuseWebView.Coordinator.handleRefresh(_:)),
+            for: .valueChanged
+        )
+        webView.scrollView.refreshControl = refreshControl
+
+        let edgePan = UIScreenEdgePanGestureRecognizer(
+            target: coordinator,
+            action: #selector(MuseWebView.Coordinator.handleBackEdgePan(_:))
+        )
+        edgePan.edges = .left
+        webView.addGestureRecognizer(edgePan)
+        webView.scrollView.panGestureRecognizer.require(toFail: edgePan)
+
+        coordinator.observeProgress(of: webView)
+        controls.attach(webView)
+        self.webView = webView
+        self.coordinator = coordinator
+        coordinator.page = self
+
+        webView.load(URLRequest(url: MuseWebView.homeURL, cachePolicy: .useProtocolCachePolicy))
+    }
+
+    private(set) var coordinator: MuseWebView.Coordinator!
+
+    /// Releases everything the page holds, so a dropped page really frees its process.
+    func tearDown() {
+        controls.isSuppressingFailures = true
+        webView.stopLoading()
+        coordinator.stopObservingProgress()
+        webView.configuration.userContentController.removeScriptMessageHandler(forName: "latestMessage")
+        webView.navigationDelegate = nil
+        webView.uiDelegate = nil
+        webView.removeFromSuperview()
+    }
+}
+
+/// Keeps a small number of recently used account pages alive. Switching between them
+/// restores the exact conversation and scroll position instead of reloading.
+@MainActor
+final class MusePagePool {
+    static let shared = MusePagePool()
+
+    /// Called when a page captures a newer latest-message preview.
+    var onPreviewCaptured: ((UUID, String) -> Void)?
+
+    /// Three chat pages is roughly 200–450MB; more than that and iOS starts killing
+    /// processes under memory pressure.
+    private let capacity = 3
+    private var pages: [UUID: MusePage] = [:]
+    private var activeProfileID: UUID?
+
+    private init() {}
+
+    func page(for profileID: UUID) -> MusePage {
+        if let existing = pages[profileID] {
+            existing.lastUsed = Date()
+            return existing
+        }
+
+        let page = MusePage(profileID: profileID) { configuration in
+            WKWebView(frame: .zero, configuration: configuration)
+        }
+        pages[profileID] = page
+        evictBeyondCapacity()
+        return page
+    }
+
+    func pageIfPresent(for profileID: UUID) -> MusePage? {
+        pages[profileID]
+    }
+
+    /// Marks the page on screen, so it is never evicted underneath the user.
+    func markActive(_ profileID: UUID?) {
+        activeProfileID = profileID
+    }
+
+    /// Removes one account's page. Used when its session is cleared or the account
+    /// is deleted, so the freed data is not still held by a live page.
+    func evict(_ profileID: UUID) {
+        guard let page = pages.removeValue(forKey: profileID) else { return }
+        if activeProfileID == profileID {
+            activeProfileID = nil
+        }
+        page.tearDown()
+    }
+
+    /// A memory warning means the pool is no longer a luxury worth keeping.
+    func evictAllButActive() {
+        for profileID in pages.keys where profileID != activeProfileID {
+            evict(profileID)
+        }
+    }
+
+    private func evictBeyondCapacity() {
+        while pages.count > capacity {
+            let candidates = pages.filter { $0.key != activeProfileID }
+            guard let oldest = candidates.min(by: { $0.value.lastUsed < $1.value.lastUsed }) else {
+                return
+            }
+            evict(oldest.key)
+        }
+    }
+}
+
+/// A cheap UIView whose only job is to host whichever page's web view is current.
+/// Swapping hosts here avoids moving a web view out of a live SwiftUI hierarchy.
+final class MuseWebViewContainer: UIView {
+    private weak var hosted: WKWebView?
+
+    func host(_ webView: WKWebView) {
+        guard hosted !== webView else {
+            webView.frame = bounds
+            return
+        }
+        hosted?.removeFromSuperview()
+        hosted = webView
+        webView.removeFromSuperview()
+        addSubview(webView)
+        webView.frame = bounds
+        webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    }
+
+    func detachHosted() {
+        hosted?.removeFromSuperview()
+        hosted = nil
+    }
+}

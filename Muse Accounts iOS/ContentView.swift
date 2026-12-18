@@ -139,7 +139,13 @@ struct ContentView: View {
             }
         }
         .task {
+            MusePagePool.shared.onPreviewCaptured = { profileID, text in
+                store.updateLatestMessagePreview(profileID, text: text)
+            }
             authenticateForLockIfNeeded()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+            MusePagePool.shared.evictAllButActive()
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
             // Cover the list before iOS takes the app switcher snapshot.
@@ -282,7 +288,6 @@ struct ContentView: View {
                 if let profile = store.profile(with: profileID) {
                     MuseAccountView(
                         profile: profile,
-                        onLatestMessageChanged: { store.updateLatestMessagePreview(profileID, text: $0) },
                         onSessionViewClosed: { finishPendingSessionClear(profileID) }
                     )
                     .onAppear { store.markOpened(profileID) }
