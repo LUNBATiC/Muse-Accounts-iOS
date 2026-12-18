@@ -51,6 +51,8 @@ struct ContentView: View {
     @State private var isShowingSettings = false
     @State private var isShowingBackgroundSettings = false
     @State private var batchFavoriteMessage: String?
+    @State private var isShowingMoveWorkspacePrompt = false
+    @State private var moveWorkspaceName = ""
     @State private var profileToDelete: MuseProfile?
     @State private var isShowingDeleteConfirmation = false
     @State private var profileToClearSession: MuseProfile?
@@ -277,6 +279,18 @@ struct ContentView: View {
         }
         .sheet(isPresented: $isShowingShareSheet) {
             ActivityShareSheet(items: [shareSummaryText])
+        }
+        .alert("移动到工作区", isPresented: $isShowingMoveWorkspacePrompt) {
+            TextField("工作区名称（可新建）", text: $moveWorkspaceName)
+            Button("取消", role: .cancel) {
+                moveWorkspaceName = ""
+            }
+            Button("移动") {
+                applyBatchMove()
+            }
+            .disabled(moveWorkspaceName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        } message: {
+            Text("将所选的 \(selectedProfileIDs.count) 个账号移到该工作区，账号资料、消息预览和 Muse 会话都会保留。")
         }
     }
 
@@ -1156,20 +1170,32 @@ struct ContentView: View {
     }
 
     private var selectionActionsBar: some View {
-        HStack(spacing: 12) {
-            Button {
-                applyBatchFavorite(true)
-            } label: {
-                Label("收藏", systemImage: "star")
-                    .frame(maxWidth: .infinity)
+        VStack(spacing: 10) {
+            HStack(spacing: 12) {
+                Button {
+                    applyBatchFavorite(true)
+                } label: {
+                    Label("收藏", systemImage: "star")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(selectedProfileIDs.isEmpty)
+
+                Button {
+                    applyBatchFavorite(false)
+                } label: {
+                    Label("取消收藏", systemImage: "star.slash")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .disabled(selectedProfileIDs.isEmpty)
             }
-            .buttonStyle(.borderedProminent)
-            .disabled(selectedProfileIDs.isEmpty)
 
             Button {
-                applyBatchFavorite(false)
+                moveWorkspaceName = ""
+                isShowingMoveWorkspacePrompt = true
             } label: {
-                Label("取消收藏", systemImage: "star.slash")
+                Label("移动到工作区", systemImage: "folder")
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.bordered)
@@ -1196,6 +1222,15 @@ struct ContentView: View {
         store.setFavorite(selectedProfileIDs, isFavorite: isFavorite)
         endSelection()
         batchFavoriteMessage = isFavorite ? "已将 \(count) 个账号设为收藏" : "已取消 \(count) 个账号的收藏"
+    }
+
+    private func applyBatchMove() {
+        let count = selectedProfileIDs.count
+        let workspace = moveWorkspaceName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard count > 0, !workspace.isEmpty else { return }
+        store.setGroup(selectedProfileIDs, group: workspace)
+        endSelection()
+        batchFavoriteMessage = "已将 \(count) 个账号移到工作区“\(workspace)”"
     }
 
     private func toggleSelection(of profile: MuseProfile) {

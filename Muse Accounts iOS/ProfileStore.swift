@@ -106,6 +106,22 @@ final class ProfileStore: ObservableObject {
         saveProfiles()
     }
 
+    /// Assigns the same workspace to the given profiles; everything else about
+    /// each profile, including its Muse session, is left as it is.
+    func setGroup(_ profileIDs: Set<UUID>, group: String) {
+        guard !profileIDs.isEmpty else { return }
+        let name = group.trimmingCharacters(in: .whitespacesAndNewlines)
+        var didChange = false
+        for index in profiles.indices where profileIDs.contains(profiles[index].id) {
+            if profiles[index].group != name {
+                profiles[index].group = name
+                didChange = true
+            }
+        }
+        guard didChange else { return }
+        saveProfiles()
+    }
+
     func duplicate(_ id: UUID) {
         guard let profile = profile(with: id) else { return }
         profiles.append(
