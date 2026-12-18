@@ -82,7 +82,13 @@ jobs:
           if gh release view unsigned-ios >/dev/null 2>&1; then
             gh release upload unsigned-ios "dist/${ipa_name}" "dist/version.txt" --clobber
             gh release edit unsigned-ios --title "$title" --notes "$notes"
-            gh release delete-asset unsigned-ios "Muse-Accounts-iOS-unsigned.ipa" -y >/dev/null 2>&1 || true
           else
             gh release create unsigned-ios "dist/${ipa_name}" "dist/version.txt" --title "$title" --notes "$notes"
           fi
+
+          # Keep only the newest IPA and its version file in the release.
+          gh release view unsigned-ios --json assets --jq '.assets[].name' | while IFS= read -r asset; do
+            if [ "$asset" != "$ipa_name" ] && [ "$asset" != "version.txt" ]; then
+              gh release delete-asset unsigned-ios "$asset" -y >/dev/null 2>&1 || true
+            fi
+          done
