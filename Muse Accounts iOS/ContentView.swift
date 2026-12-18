@@ -20,6 +20,7 @@ struct ContentView: View {
     @State private var isAuthenticatingForLock = false
     @State private var leftAppAt: Date?
     @State private var favoriteFilter = ProfileFavoriteFilter.all
+    @State private var lastOpenedFilter = ProfileLastOpenedFilter.all
     @AppStorage("muse-accounts:ios:selected-site:v1") private var storedSelectedSiteHost = ""
     @State private var searchText = ""
     @State private var isSearching = false
@@ -100,6 +101,21 @@ struct ContentView: View {
         store.profiles.filter { $0.siteHost == host }.count
     }
 
+    private func matchesLastOpenedFilter(_ profile: MuseProfile) -> Bool {
+        switch lastOpenedFilter {
+        case .all:
+            return true
+        case .last7Days:
+            guard let lastOpenedAt = profile.lastOpenedAt else { return false }
+            return lastOpenedAt >= Date().addingTimeInterval(-7 * 24 * 60 * 60)
+        case .last30Days:
+            guard let lastOpenedAt = profile.lastOpenedAt else { return false }
+            return lastOpenedAt >= Date().addingTimeInterval(-30 * 24 * 60 * 60)
+        case .neverOpened:
+            return profile.lastOpenedAt == nil
+        }
+    }
+
     /// Accounts that actually hold a cached message and would lose it on clearing.
     private var cachedPreviewCount: Int {
         store.profiles.filter { $0.latestMessagePreview != nil }.count
@@ -140,6 +156,7 @@ struct ContentView: View {
                 (selectedGroup == nil || profile.group == selectedGroup)
                     && (favoriteFilter == .all || profile.isFavorite)
                     && (activeSiteHost == nil || profile.siteHost == activeSiteHost)
+                    && matchesLastOpenedFilter(profile)
                     && (query.isEmpty
                         || profile.matchesSearch(query)
                         || matchesCachedMessagePreview(profile, query: query))
@@ -540,6 +557,7 @@ struct ContentView: View {
                 searchToggleButton
                 favoriteFilterMenu
                 siteFilterMenu
+                lastOpenedFilterMenu
                 layoutToggleButton
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
@@ -953,6 +971,26 @@ struct ContentView: View {
                 .foregroundStyle(activeSiteHost == nil ? Color.primary : Color.accentColor)
         }
         .accessibilityLabel("按网站筛选：\(activeSiteHost ?? "全部网站")")
+    }
+
+    private var lastOpenedFilterMenu: some View {
+        Menu {
+            ForEach(ProfileLastOpenedFilter.allCases) { filter in
+                Button {
+                    lastOpenedFilter = filter
+                } label: {
+                    if lastOpenedFilter == filter {
+                        Label(filter.title, systemImage: "checkmark")
+                    } else {
+                        Text(filter.title)
+                    }
+                }
+            }
+        } label: {
+            Image(systemName: "clock")
+                .foregroundStyle(lastOpenedFilter == .all ? Color.primary : Color.accentColor)
+        }
+        .accessibilityLabel("按最近打开筛选：\(lastOpenedFilter.title)")
     }
 
     private var layoutToggleButton: some View {
@@ -1634,6 +1672,28 @@ private enum ProfileListLayout: String, Identifiable {
             return "切换为网格视图"
         case .grid:
             return "切换为列表视图"
+        }
+    }
+}
+
+private enum ProfileLastOpenedFilter: String, CaseIterable, Identifiable {
+    case all
+    case last7Days
+    case last30Days
+    case neverOpened
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .all:
+            return "不限打开时间"
+        case .last7Days:
+            return "7 天内打开"
+        case .last30Days:
+            return "30 天内打开"
+        case .neverOpened:
+            return "从未打开"
         }
     }
 }
