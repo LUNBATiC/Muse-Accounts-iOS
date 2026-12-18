@@ -20,7 +20,7 @@ struct ContentView: View {
     @State private var isAuthenticatingForLock = false
     @State private var leftAppAt: Date?
     @State private var favoriteFilter = ProfileFavoriteFilter.all
-    @State private var selectedSiteHost: String?
+    @AppStorage("muse-accounts:ios:selected-site:v1") private var storedSelectedSiteHost = ""
     @State private var searchText = ""
     @State private var isSearching = false
     @FocusState private var isSearchFieldFocused: Bool
@@ -90,8 +90,8 @@ struct ContentView: View {
 
     /// Only a site that accounts still use actually filters the list.
     private var activeSiteHost: String? {
-        guard let selectedSiteHost, siteHosts.contains(selectedSiteHost) else { return nil }
-        return selectedSiteHost
+        guard !storedSelectedSiteHost.isEmpty, siteHosts.contains(storedSelectedSiteHost) else { return nil }
+        return storedSelectedSiteHost
     }
 
     private func siteCount(_ host: String) -> Int {
@@ -104,8 +104,8 @@ struct ContentView: View {
     }
 
     private func normalizeSelectedSite() {
-        guard let selectedSiteHost, !siteHosts.contains(selectedSiteHost) else { return }
-        self.selectedSiteHost = nil
+        guard !storedSelectedSiteHost.isEmpty, !siteHosts.contains(storedSelectedSiteHost) else { return }
+        storedSelectedSiteHost = ""
     }
 
     private func workspaceCount(_ group: String) -> Int {
@@ -918,7 +918,7 @@ struct ContentView: View {
     private var siteFilterMenu: some View {
         Menu {
             Button {
-                selectedSiteHost = nil
+                storedSelectedSiteHost = ""
             } label: {
                 if activeSiteHost == nil {
                     Label("全部网站", systemImage: "checkmark")
@@ -931,7 +931,7 @@ struct ContentView: View {
                 Divider()
                 ForEach(siteHosts, id: \.self) { host in
                     Button {
-                        selectedSiteHost = host
+                        storedSelectedSiteHost = host
                     } label: {
                         let title = "\(host)（\(siteCount(host))）"
                         if activeSiteHost == host {
