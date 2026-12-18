@@ -25,14 +25,17 @@ final class MusePage {
 
         let configuration = WKWebViewConfiguration()
         configuration.allowsInlineMediaPlayback = true
-        configuration.mediaTypesRequiringUserActionForPlayback = []
+        let isMusePage = MuseSite.isMuse(siteAddress)
+        // Muse's own page keeps its media ready; other sites don't autoplay video,
+        // which keeps their pages lighter and smoother to scroll.
+        configuration.mediaTypesRequiringUserActionForPlayback = isMusePage ? [] : .all
         configuration.defaultWebpagePreferences.preferredContentMode =
             UIDevice.current.userInterfaceIdiom == .pad ? .desktop : .mobile
 
         let userContentController = WKUserContentController()
         let coordinator = MuseWebView.Coordinator(controls: controls)
-        // Message preview capture belongs to Muse pages only; other sites simply have none.
-        if MuseSite.isMuse(siteAddress) {
+        // Scripts belong to Muse pages only; other sites get no injected code at all.
+        if isMusePage {
             // Registered once per page: registering the same name twice throws.
             userContentController.add(coordinator, name: "latestMessage")
             userContentController.addUserScript(
@@ -42,14 +45,14 @@ final class MusePage {
                     forMainFrameOnly: true
                 )
             )
-        }
-        userContentController.addUserScript(
-            WKUserScript(
-                source: MuseWebView.chromeCleanupScript,
-                injectionTime: .atDocumentStart,
-                forMainFrameOnly: true
+            userContentController.addUserScript(
+                WKUserScript(
+                    source: MuseWebView.chromeCleanupScript,
+                    injectionTime: .atDocumentStart,
+                    forMainFrameOnly: true
+                )
             )
-        )
+        }
         configuration.userContentController = userContentController
 
         if #available(iOS 17.0, *) {
@@ -67,7 +70,9 @@ final class MusePage {
         webView.scrollView.backgroundColor = pageBackground
         webView.uiDelegate = coordinator
         webView.navigationDelegate = coordinator
-        webView.allowsBackForwardNavigationGestures = true
+        // The page's own back-forward gesture would compete with the edge gesture
+        // below, so the edge gesture handles both going back and leaving the account.
+        webView.allowsBackForwardNavigationGestures = false
 
         let refreshControl = UIRefreshControl()
         refreshControl.addTarget(

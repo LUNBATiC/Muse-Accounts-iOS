@@ -127,7 +127,12 @@ struct MuseWebView: UIViewRepresentable {
         @objc func handleBackEdgePan(_ gesture: UIScreenEdgePanGestureRecognizer) {
             guard gesture.state == .ended else { return }
             let translation = gesture.translation(in: gesture.view)
-            if translation.x > 60 {
+            guard translation.x > 60 else { return }
+            // A page opened from another page goes back to it first; only the
+            // page the account started on leaves the account.
+            if let webView = gesture.view as? WKWebView, webView.canGoBack {
+                webView.goBack()
+            } else {
                 page?.onBack?()
             }
         }
