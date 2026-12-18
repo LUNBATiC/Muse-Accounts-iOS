@@ -772,8 +772,8 @@ struct ContentView: View {
                 layoutToggleButton
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
-                sortMenu
                 profileOptionsMenu
+                sortMenu
             }
         }
     }
@@ -1432,7 +1432,7 @@ struct ContentView: View {
         Button {
             isShowingProfileOptions = true
         } label: {
-            Image(systemName: "ellipsis")
+            Image(systemName: "slider.horizontal.3")
         }
         .accessibilityLabel("更多选项")
     }
