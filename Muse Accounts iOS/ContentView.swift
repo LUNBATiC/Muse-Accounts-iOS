@@ -1260,6 +1260,13 @@ struct ContentView: View {
             } label: {
                 Label("添加账号", systemImage: "plus")
             }
+            Button {
+                withAnimation(.easeInOut(duration: 0.25)) {
+                    storedListLayout = (listLayout == .list ? ProfileListLayout.grid : .list).rawValue
+                }
+            } label: {
+                Label(listLayout.toggleTitle, systemImage: listLayout.toggleIcon)
+            }
             Divider()
             Button {
                 isShowingSettings = true
