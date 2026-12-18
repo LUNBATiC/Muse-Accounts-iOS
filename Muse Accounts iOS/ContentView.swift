@@ -13,10 +13,12 @@ struct ContentView: View {
     @AppStorage("muse-accounts:ios:group-by-workspace:v1") private var isGroupingByWorkspace = false
     @AppStorage("muse-accounts:ios:message-preview-length:v1") private var storedMessagePreviewLength = MessagePreviewLength.standard.rawValue
     @AppStorage("muse-accounts:ios:privacy-lock:v1") private var isPrivacyLockEnabled = false
+    @AppStorage("muse-accounts:ios:privacy-lock-delay:v1") private var storedAutoLockDelay = PrivacyAutoLockDelay.immediate.rawValue
     @AppStorage("muse-accounts:ios:list-layout:v1") private var storedListLayout = ProfileListLayout.list.rawValue
     @State private var expandedPreviewIDs: Set<UUID> = []
     @State private var isListUnlocked = false
     @State private var isAuthenticatingForLock = false
+    @State private var leftAppAt: Date?
     @State private var favoriteFilter = ProfileFavoriteFilter.all
     @State private var searchText = ""
     @State private var isSearching = false
@@ -190,10 +192,7 @@ struct ContentView: View {
             MusePagePool.shared.evictAllButActive()
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
-            // Cover the list before iOS takes the app switcher snapshot.
-            if isPrivacyLockEnabled {
-                isListUnlocked = false
-            }
+            handleLeavingApp()
         }
         .onChange(of: batchFavoriteMessage) { _, message in
             guard message != nil else { return }
@@ -204,16 +203,46 @@ struct ContentView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active {
-                isListUnlocked = false
+                handleLeavingApp()
             } else {
-                normalizeSelectedGroup()
-                authenticateForLockIfNeeded()
+                handleReturningToApp()
             }
         }
     }
 
+    private var autoLockDelay: PrivacyAutoLockDelay {
+        PrivacyAutoLockDelay(rawValue: storedAutoLockDelay) ?? .immediate
+    }
+
     private var isLocked: Bool {
-        isPrivacyLockEnabled && !isListUnlocked
+        guard isPrivacyLockEnabled else { return false }
+        guard isListUnlocked else { return true }
+        if let leftAppAt, Date().timeIntervalSince(leftAppAt) >= autoLockDelay.seconds {
+            return true
+        }
+        return false
+    }
+
+    /// Leaving the app either locks at once or starts the chosen delay; a delay keeps
+    /// the list unlocked until its time has passed.
+    private func handleLeavingApp() {
+        guard isPrivacyLockEnabled, isListUnlocked else { return }
+        if autoLockDelay == .immediate {
+            isListUnlocked = false
+        } else if leftAppAt == nil {
+            leftAppAt = Date()
+        }
+    }
+
+    private func handleReturningToApp() {
+        if let leftAppAt {
+            if Date().timeIntervalSince(leftAppAt) >= autoLockDelay.seconds {
+                isListUnlocked = false
+            }
+            self.leftAppAt = nil
+        }
+        normalizeSelectedGroup()
+        authenticateForLockIfNeeded()
     }
 
     private func authenticateForLockIfNeeded() {

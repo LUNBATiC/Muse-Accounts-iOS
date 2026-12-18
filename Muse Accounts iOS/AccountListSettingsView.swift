@@ -10,6 +10,9 @@ struct AccountListSettingsView: View {
 
     let isPrivacyLockAvailable: Bool
 
+    @AppStorage("muse-accounts:ios:privacy-lock-delay:v1")
+    private var storedAutoLockDelay = PrivacyAutoLockDelay.immediate.rawValue
+
     var body: some View {
         NavigationStack {
             Form {
@@ -43,11 +46,19 @@ struct AccountListSettingsView: View {
                         Label("隐私锁", systemImage: "lock.shield")
                     }
                     .disabled(!isPrivacyLockAvailable)
+                    Picker(selection: $storedAutoLockDelay) {
+                        ForEach(PrivacyAutoLockDelay.allCases) { delay in
+                            Text(delay.title).tag(delay.rawValue)
+                        }
+                    } label: {
+                        Label("自动上锁", systemImage: "timer")
+                    }
+                    .disabled(!isPrivacyLockEnabled || !isPrivacyLockAvailable)
                 } header: {
                     Text("隐私")
                 } footer: {
                     if isPrivacyLockAvailable {
-                        Text("打开后会要求使用 Face ID 或设备密码解锁账号列表，关闭时同样需要验证。它只遮挡界面，不会加密或删除任何已保存的账号资料。")
+                        Text("打开后会要求使用 Face ID 或设备密码解锁账号列表，关闭时同样需要验证。离开 App 后按「自动上锁」的时间重新上锁；它只遮挡界面，不会加密或删除任何已保存的账号资料。")
                     } else {
                         Text("此设备尚未设置 Face ID 或密码，无法使用隐私锁。")
                     }
