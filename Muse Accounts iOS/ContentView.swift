@@ -62,6 +62,9 @@ struct ContentView: View {
     @State private var isShowingBatchClearConfirmation = false
     @State private var isShowingBatchDeleteConfirmation = false
     @State private var isShowingBatchPreviewClearConfirmation = false
+    @AppStorage("muse-accounts:ios:group-order:v1") private var storedGroupOrder = "[]"
+    @State private var groupToRename: String?
+    @State private var renamedGroupName = ""
 
     private var selectedGroup: String? {
         guard !storedSelectedGroup.isEmpty, groups.contains(storedSelectedGroup) else { return nil }
@@ -262,14 +265,70 @@ struct ContentView: View {
             }
     }
 
+    /// The order the user arranged the groups in; groups it doesn't list follow
+    /// alphabetically after the ones it does.
+    private var savedGroupOrder: [String] {
+        guard let data = storedGroupOrder.data(using: .utf8),
+              let names = try? JSONDecoder().decode([String].self, from: data) else { return [] }
+        return names
+    }
+
+    private func saveGroupOrder(_ names: [String]) {
+        guard let data = try? JSONEncoder().encode(names),
+              let text = String(data: data, encoding: .utf8) else { return }
+        storedGroupOrder = text
+    }
+
+    private func orderIndex(of group: String) -> Int? {
+        savedGroupOrder.firstIndex(of: group)
+    }
+
+    private var renameGroupAlertIsPresented: Binding<Bool> {
+        Binding(
+            get: { groupToRename != nil },
+            set: { isPresented in
+                if !isPresented { groupToRename = nil }
+            }
+        )
+    }
+
+    private func toggleWorkspaceExpansion(_ workspace: String) {
+        if collapsedWorkspaceGroups.contains(workspace) {
+            collapsedWorkspaceGroups.remove(workspace)
+        } else {
+            collapsedWorkspaceGroups.insert(workspace)
+        }
+    }
+
+    private func beginRenamingGroup(_ workspace: String) {
+        guard !workspace.isEmpty else { return }
+        renamedGroupName = workspace
+        groupToRename = workspace
+    }
+
     private var workspaceSections: [WorkspaceProfileSection] {
         let profilesByWorkspace = Dictionary(grouping: visibleProfiles) {
             $0.group.trimmingCharacters(in: .whitespacesAndNewlines)
         }
+        let order = savedGroupOrder
         return profilesByWorkspace.keys
             .sorted { first, second in
                 if first.isEmpty != second.isEmpty {
                     return !first.isEmpty
+                }
+                let firstIndex = order.firstIndex(of: first)
+                let secondIndex = order.firstIndex(of: second)
+                if firstIndex != nil || secondIndex != nil {
+                    switch (firstIndex, secondIndex) {
+                    case let (.some(a), .some(b)):
+                        return a < b
+                    case (.some, .none):
+                        return true
+                    case (.none, .some):
+                        return false
+                    case (.none, .none):
+                        break
+                    }
                 }
                 return first.localizedStandardCompare(second) == .orderedAscending
             }
@@ -636,6 +695,29 @@ struct ContentView: View {
         } message: {
             Text(backupErrorMessage)
         }
+        .alert("重命名编组", isPresented: renameGroupAlertIsPresented) {
+            TextField("编组名称", text: $renamedGroupName)
+            Button("取消", role: .cancel) {
+                groupToRename = nil
+            }
+            Button("保存") {
+                if let groupToRename {
+                    let newName = renamedGroupName.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !newName.isEmpty, newName != groupToRename {
+                        var order = savedGroupOrder
+                        if let index = order.firstIndex(of: groupToRename) {
+                            order[index] = newName
+                            saveGroupOrder(order)
+                        }
+                    }
+                    store.renameGroup(groupToRename, to: renamedGroupName)
+                }
+                groupToRename = nil
+            }
+            .disabled(renamedGroupName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        } message: {
+            Text("新名称会应用到该编组内的所有账号。")
+        }
     }
 
     @ToolbarContentBuilder
@@ -754,25 +836,8 @@ struct ContentView: View {
                 if isGroupingByWorkspace {
                     VStack(spacing: 12) {
                         ForEach(workspaceSections) { section in
-                            DisclosureGroup(isExpanded: workspaceExpansionBinding(for: section.workspace)) {
-                                profileCollection(section.profiles)
-                                    .padding(.top, 12)
-                            } label: {
-                                HStack {
-                                    Label(
-                                        section.title,
-                                        systemImage: section.workspace.isEmpty ? "tray" : "folder"
-                                    )
-                                    Spacer()
-                                    Text("\(section.profiles.count)")
-                                        .font(.caption.monospacedDigit())
-                                        .foregroundStyle(.secondary)
-                                }
-                                .font(.headline)
-                                .padding(.vertical, 6)
-                                .contentShape(Rectangle())
-                            }
-                            .padding(.horizontal, 16)
+                            workspaceSectionView(section)
+                                .padding(.horizontal, 16)
                         }
                     }
                     .padding(.top, 12)
@@ -806,11 +871,82 @@ struct ContentView: View {
         }
     }
 
+    @ViewBuilder
+    private func workspaceSectionView(_ section: WorkspaceProfileSection) -> some View {
+        let isExpanded = !collapsedWorkspaceGroups.contains(section.workspace)
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        toggleWorkspaceExpansion(section.workspace)
+                    }
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                        Label(
+                            section.title,
+                            systemImage: section.workspace.isEmpty ? "tray" : "folder"
+                        )
+                        .foregroundStyle(.primary)
+                        Spacer(minLength: 8)
+                        Text("\(section.profiles.count)")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                if !section.workspace.isEmpty {
+                    Button {
+                        beginRenamingGroup(section.workspace)
+                    } label: {
+                        Image(systemName: "pencil")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .frame(width: 28, height: 28)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("重命名编组 \(section.workspace)")
+                }
+            }
+            .font(.headline)
+            .foregroundStyle(.primary)
+            .padding(.vertical, 6)
+
+            if isExpanded {
+                profileCollection(section.profiles)
+                    .padding(.top, 12)
+            }
+        }
+        .onDrop(of: [UTType.text], isTargeted: nil) { providers in
+            guard let provider = providers.first else { return false }
+            _ = provider.loadObject(ofClass: NSString.self) { object, _ in
+                guard let uuidString = object as? String, let id = UUID(uuidString: uuidString) else { return }
+                DispatchQueue.main.async {
+                    store.setGroup([id], group: section.workspace)
+                }
+            }
+            return true
+        }
+    }
+
     private func profileCard(_ profile: MuseProfile) -> some View {
-        profileRow(profile)
+        let card = profileRow(profile)
             .padding(.vertical, 10)
             .glassSurface()
             .padding(.horizontal, 16)
+        return Group {
+            if isGroupingByWorkspace, sortOrder != .manual, !isSelectingProfiles {
+                card.onDrag { NSItemProvider(object: profile.id.uuidString as NSString) }
+            } else {
+                card
+            }
+        }
     }
 
     @ViewBuilder
@@ -854,6 +990,9 @@ struct ContentView: View {
                         draggedProfileID: $draggedProfileID
                     )
                 )
+        } else if isGroupingByWorkspace, !isSelectingProfiles {
+            profileTileContent(profile)
+                .onDrag { NSItemProvider(object: profile.id.uuidString as NSString) }
         } else {
             profileTileContent(profile)
         }

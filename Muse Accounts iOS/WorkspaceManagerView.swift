@@ -4,13 +4,35 @@ struct WorkspaceManagerView: View {
     @ObservedObject var store: ProfileStore
     @Environment(\.dismiss) private var dismiss
 
+    @AppStorage("muse-accounts:ios:group-order:v1") private var storedGroupOrder = "[]"
     @State private var groupToRename: String?
     @State private var renamedGroupName = ""
     @State private var groupPendingDeletion: String?
+    @State private var arrangedGroups: [String] = []
 
     private var groups: [String] {
-        Array(Set(store.profiles.map(\.group).filter { !$0.isEmpty }))
-            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        let all = Array(Set(store.profiles.map(\.group).filter { !$0.isEmpty }))
+        let saved = (try? JSONDecoder().decode([String].self, from: Data(storedGroupOrder.utf8))) ?? []
+        return all.sorted { first, second in
+            let firstIndex = saved.firstIndex(of: first)
+            let secondIndex = saved.firstIndex(of: second)
+            switch (firstIndex, secondIndex) {
+            case let (.some(a), .some(b)):
+                return a < b
+            case (.some, .none):
+                return true
+            case (.none, .some):
+                return false
+            case (.none, .none):
+                return first.localizedStandardCompare(second) == .orderedAscending
+            }
+        }
+    }
+
+    private func saveOrder(_ names: [String]) {
+        guard let data = try? JSONEncoder().encode(names),
+              let text = String(data: data, encoding: .utf8) else { return }
+        storedGroupOrder = text
     }
 
     private var renameAlertIsPresented: Binding<Bool> {
@@ -76,6 +98,11 @@ struct WorkspaceManagerView: View {
                             }
                             .padding(.vertical, 2)
                         }
+                        .onMove { source, destination in
+                            var order = groups
+                            order.move(fromOffsets: source, toOffset: destination)
+                            saveOrder(order)
+                        }
                     }
 
                     Section {
@@ -89,6 +116,9 @@ struct WorkspaceManagerView: View {
             .navigationTitle("工作区管理")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    EditButton()
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("完成") { dismiss() }
                 }
@@ -100,6 +130,14 @@ struct WorkspaceManagerView: View {
                 }
                 Button("保存") {
                     if let groupToRename {
+                        let newName = renamedGroupName.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !newName.isEmpty, newName != groupToRename {
+                            var saved = (try? JSONDecoder().decode([String].self, from: Data(storedGroupOrder.utf8))) ?? []
+                            if let index = saved.firstIndex(of: groupToRename) {
+                                saved[index] = newName
+                                saveOrder(saved)
+                            }
+                        }
                         store.renameGroup(groupToRename, to: renamedGroupName)
                     }
                     groupToRename = nil
