@@ -469,6 +469,7 @@ struct ContentView: View {
                     .accessibilityLabel("添加账号")
                     .padding(.leading, 16)
                     .padding(.top, 4)
+                    .offset(y: -36)
                 }
             }
             .navigationDestination(for: UUID.self) { profileID in
