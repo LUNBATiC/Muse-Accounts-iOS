@@ -19,7 +19,7 @@ struct ContentView: View {
     @State private var isListUnlocked = false
     @State private var isAuthenticatingForLock = false
     @State private var leftAppAt: Date?
-    @State private var favoriteFilter = ProfileFavoriteFilter.all
+    @AppStorage("muse-accounts:ios:favorites-filter:v1") private var storedFavoriteFilter = ProfileFavoriteFilter.all.rawValue
     @AppStorage("muse-accounts:ios:pinned-filter:v1") private var storedPinnedFilter = ProfilePinnedFilter.all.rawValue
     @AppStorage("muse-accounts:ios:selected-site:v1") private var storedSelectedSiteHost = ""
     @AppStorage("muse-accounts:ios:last-opened-filter:v1") private var storedLastOpenedFilter = ProfileLastOpenedFilter.all.rawValue
@@ -104,6 +104,10 @@ struct ContentView: View {
 
     private func siteCount(_ host: String) -> Int {
         store.profiles.filter { $0.siteHost == host }.count
+    }
+
+    private var favoriteFilter: ProfileFavoriteFilter {
+        ProfileFavoriteFilter(rawValue: storedFavoriteFilter) ?? .all
     }
 
     private var pinnedFilter: ProfilePinnedFilter {
@@ -1164,7 +1168,7 @@ struct ContentView: View {
         Menu {
             ForEach(ProfileFavoriteFilter.allCases) { filter in
                 Button {
-                    favoriteFilter = filter
+                    storedFavoriteFilter = filter.rawValue
                 } label: {
                     if favoriteFilter == filter {
                         Label(filter.title, systemImage: "checkmark")
@@ -1698,7 +1702,7 @@ struct ContentView: View {
             storedSelectedGroup = value
         }
         if let value = settings.favoriteFilter, ProfileFavoriteFilter(rawValue: value) != nil {
-            favoriteFilter = ProfileFavoriteFilter(rawValue: value) ?? .all
+            storedFavoriteFilter = value
         }
         if let value = settings.sortOrder, ProfileSortOrder(rawValue: value) != nil {
             storedSortOrder = value
