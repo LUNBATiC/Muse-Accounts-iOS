@@ -64,14 +64,14 @@ struct SyncAccountView: View {
                         } label: {
                             Label("登录", systemImage: "arrow.right.circle")
                         }
-                        .disabled(isWorking || !canSubmit)
+                        .disabled(isWorking)
 
                         Button {
                             Task { await authenticate(path: .register) }
                         } label: {
                             Label("注册并登录", systemImage: "person.badge.plus")
                         }
-                        .disabled(isWorking || !canSubmit)
+                        .disabled(isWorking)
                     } else {
                         Button(role: .destructive) {
                             SyncClient.clearToken()
@@ -108,6 +108,15 @@ struct SyncAccountView: View {
     }
 
     private func authenticate(path: AuthPath) async {
+        let trimmedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmedEmail.contains("@") else {
+            statusMessage = "请填写正确的邮箱地址"
+            return
+        }
+        guard password.count >= 8 else {
+            statusMessage = "密码至少需要 8 位"
+            return
+        }
         isWorking = true
         statusMessage = ""
         defer { isWorking = false }
@@ -115,9 +124,9 @@ struct SyncAccountView: View {
             let response: SyncClient.AuthResponse
             switch path {
             case .login:
-                response = try await SyncClient.login(email: email, password: password)
+                response = try await SyncClient.login(email: trimmedEmail, password: password)
             case .register:
-                response = try await SyncClient.register(email: email, password: password)
+                response = try await SyncClient.register(email: trimmedEmail, password: password)
             }
             SyncClient.saveToken(response.token, email: response.email)
             loggedInEmail = response.email
