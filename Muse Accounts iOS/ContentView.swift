@@ -962,6 +962,7 @@ struct ContentView: View {
             .padding(.vertical, 10)
             .glassSurface()
             .padding(.horizontal, 16)
+            .animatedCardAppear()
         return Group {
             if isGroupingByWorkspace, sortOrder != .manual, !isSelectingProfiles {
                 card.onDrag { NSItemProvider(object: profile.id.uuidString as NSString) }
@@ -1014,9 +1015,11 @@ struct ContentView: View {
                 )
         } else if isGroupingByWorkspace, !isSelectingProfiles {
             profileTileContent(profile)
+                .animatedCardAppear()
                 .onDrag { NSItemProvider(object: profile.id.uuidString as NSString) }
         } else {
             profileTileContent(profile)
+                .animatedCardAppear()
         }
     }
 

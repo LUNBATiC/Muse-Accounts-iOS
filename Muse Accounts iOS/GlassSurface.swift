@@ -8,6 +8,9 @@ struct GlassSurfaceModifier: ViewModifier {
     var shadowRadius: CGFloat = 18
     var shadowOffsetY: CGFloat = 10
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isShimmering = false
+
     func body(content: Content) -> some View {
         content
             .background {
@@ -58,13 +61,62 @@ struct GlassSurfaceModifier: ViewModifier {
                         lineWidth: 1
                     )
             }
+            .overlay {
+                GeometryReader { geometry in
+                    LinearGradient(
+                        colors: [
+                            .clear,
+                            .white.opacity(0.14),
+                            .clear
+                        ],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    )
+                    .frame(width: geometry.size.width * 0.7)
+                    .offset(x: isShimmering ? geometry.size.width : -geometry.size.width * 0.7)
+                    .allowsHitTesting(false)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+                .allowsHitTesting(false)
+            }
+            .onAppear {
+                guard !reduceMotion, !isShimmering else { return }
+                withAnimation(.easeInOut(duration: 4.5).repeatForever(autoreverses: false)) {
+                    isShimmering = true
+                }
+            }
             .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
             .shadow(color: .black.opacity(shadowOpacity), radius: shadowRadius, x: 0, y: shadowOffsetY)
             .shadow(color: .white.opacity(0.10), radius: 1, x: 0, y: -1)
     }
 }
 
+private struct CardAppearModifier: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hasAppeared = false
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(hasAppeared ? 1 : 0)
+            .scaleEffect(hasAppeared ? 1 : 0.96, anchor: .center)
+            .onAppear {
+                guard !hasAppeared else { return }
+                if reduceMotion {
+                    hasAppeared = true
+                } else {
+                    withAnimation(.spring(response: 0.45, dampingFraction: 0.82)) {
+                        hasAppeared = true
+                    }
+                }
+            }
+    }
+}
+
 extension View {
+    func animatedCardAppear() -> some View {
+        modifier(CardAppearModifier())
+    }
+
     func glassSurface(
         cornerRadius: CGFloat = 24,
         shadowOpacity: Double = 0.34,
