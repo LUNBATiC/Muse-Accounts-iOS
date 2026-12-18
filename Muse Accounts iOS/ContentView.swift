@@ -14,6 +14,7 @@ struct ContentView: View {
     @AppStorage("muse-accounts:ios:message-preview-length:v1") private var storedMessagePreviewLength = MessagePreviewLength.standard.rawValue
     @AppStorage("muse-accounts:ios:privacy-lock:v1") private var isPrivacyLockEnabled = false
     @AppStorage("muse-accounts:ios:list-layout:v1") private var storedListLayout = ProfileListLayout.list.rawValue
+    @State private var expandedPreviewIDs: Set<UUID> = []
     @State private var isListUnlocked = false
     @State private var isAuthenticatingForLock = false
     @State private var favoriteFilter = ProfileFavoriteFilter.all
@@ -58,6 +59,18 @@ struct ContentView: View {
 
     private var listLayout: ProfileListLayout {
         ProfileListLayout(rawValue: storedListLayout) ?? .list
+    }
+
+    private var visibleProfileIDs: [UUID] {
+        visibleProfiles.map(\.id)
+    }
+
+    private func togglePreviewExpansion(_ profile: MuseProfile) {
+        if expandedPreviewIDs.contains(profile.id) {
+            expandedPreviewIDs.remove(profile.id)
+        } else {
+            expandedPreviewIDs.insert(profile.id)
+        }
     }
 
     private var groups: [String] {
@@ -320,6 +333,7 @@ struct ContentView: View {
             .onChange(of: navigationPath) { previousPath, newPath in
                 if !previousPath.isEmpty, newPath.isEmpty {
                     Haptics.accountClosed()
+                    expandedPreviewIDs.removeAll()
                 }
                 // Returning to the list re-locks it, so the lock is not bypassed by navigating back.
                 guard isPrivacyLockEnabled else { return }
@@ -327,6 +341,12 @@ struct ContentView: View {
                     isListUnlocked = false
                     authenticateForLockIfNeeded()
                 }
+            }
+            .onChange(of: visibleProfileIDs) { _, _ in
+                expandedPreviewIDs.removeAll()
+            }
+            .onChange(of: storedListLayout) { _, _ in
+                expandedPreviewIDs.removeAll()
             }
         }
         .sheet(isPresented: $isShowingEditor) {
@@ -1074,7 +1094,9 @@ struct ContentView: View {
                         ProfileRowContent(
                             profile: profile,
                             isOpen: navigationPath.last == profile.id,
-                            areMessagePreviewsRevealed: areMessagePreviewsRevealed
+                            areMessagePreviewsRevealed: areMessagePreviewsRevealed,
+                            isPreviewExpanded: expandedPreviewIDs.contains(profile.id),
+                            onTogglePreviewExpansion: { togglePreviewExpansion(profile) }
                         )
                     }
                 }
@@ -1089,7 +1111,9 @@ struct ContentView: View {
                     ProfileRowContent(
                         profile: profile,
                         isOpen: navigationPath.last == profile.id,
-                        areMessagePreviewsRevealed: areMessagePreviewsRevealed
+                        areMessagePreviewsRevealed: areMessagePreviewsRevealed,
+                        isPreviewExpanded: expandedPreviewIDs.contains(profile.id),
+                        onTogglePreviewExpansion: { togglePreviewExpansion(profile) }
                     )
                 }
                 .buttonStyle(.plain)
@@ -1261,17 +1285,50 @@ private struct ProfileRowContent: View {
     let profile: MuseProfile
     let isOpen: Bool
     let areMessagePreviewsRevealed: Bool
+    let isPreviewExpanded: Bool
+    let onTogglePreviewExpansion: () -> Void
+
+    private var canExpandPreview: Bool {
+        guard let preview = profile.latestMessagePreview else { return false }
+        guard !profile.isMessagePreviewHidden, areMessagePreviewsRevealed else { return false }
+        return preview.count > MessagePreviewLength.current.rawValue
+    }
 
     private var displayedMessagePreview: String {
-        guard profile.latestMessagePreview != nil else { return "打开账号后同步最近消息" }
+        guard let preview = profile.latestMessagePreview else { return "打开账号后同步最近消息" }
         if profile.isMessagePreviewHidden { return "最近消息已隐藏" }
-        return areMessagePreviewsRevealed ? profile.latestMessagePreview ?? "" : "••••••••••••"
+        guard areMessagePreviewsRevealed else { return "••••••••••••" }
+        return isPreviewExpanded ? preview : String(preview.prefix(MessagePreviewLength.current.rawValue))
     }
 
     private var messagePreviewAccessibilityLabel: String {
         guard let preview = profile.latestMessagePreview else { return "打开账号后同步最近消息" }
         if profile.isMessagePreviewHidden { return "最近消息已隐藏" }
         return areMessagePreviewsRevealed ? "最近消息：\(preview)" : "最近消息已隐藏"
+    }
+
+    private var previewRow: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 5) {
+            Image(systemName: profile.isMessagePreviewHidden ? "eye.slash" : "text.bubble")
+                .font(.caption)
+            Text(displayedMessagePreview)
+                .font(.caption)
+                .lineLimit(isPreviewExpanded ? nil : 2)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+            if canExpandPreview {
+                Image(systemName: isPreviewExpanded ? "chevron.up" : "chevron.down")
+                    .font(.caption2.weight(.semibold))
+            }
+        }
+        .foregroundStyle(
+            profile.latestMessagePreview == nil
+                ? Color.secondary.opacity(0.55)
+                : Color.secondary
+        )
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(messagePreviewAccessibilityLabel)
     }
 
     var body: some View {
@@ -1304,11 +1361,15 @@ private struct ProfileRowContent: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
 
-                Label(displayedMessagePreview, systemImage: profile.isMessagePreviewHidden ? "eye.slash" : "text.bubble")
-                    .font(.caption)
-                    .foregroundStyle(profile.latestMessagePreview == nil ? .tertiary : .secondary)
-                    .lineLimit(2)
-                    .accessibilityLabel(messagePreviewAccessibilityLabel)
+                if canExpandPreview {
+                    previewRow
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            onTogglePreviewExpansion()
+                        }
+                } else {
+                    previewRow
+                }
 
                 if let updatedAt = profile.latestMessagePreviewUpdatedAt {
                     Text("预览更新时间：\(updatedAt, style: .relative)")
