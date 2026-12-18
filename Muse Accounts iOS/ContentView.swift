@@ -454,24 +454,6 @@ struct ContentView: View {
             .toolbar {
                 accountListToolbar
             }
-            .overlay(alignment: .topLeading) {
-                if !isSelectingProfiles {
-                    Button {
-                        presentEditor(for: nil)
-                    } label: {
-                        Image(systemName: "plus")
-                            .font(.title3.weight(.semibold))
-                            .foregroundStyle(.primary)
-                            .frame(width: 40, height: 40)
-                            .background(.regularMaterial, in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("添加账号")
-                    .padding(.leading, 16)
-                    .padding(.top, 4)
-                    .offset(y: -36)
-                }
-            }
             .navigationDestination(for: UUID.self) { profileID in
                 if let profile = store.profile(with: profileID) {
                     MuseAccountView(
@@ -1273,6 +1255,12 @@ struct ContentView: View {
 
     private var profileOptionsMenu: some View {
         Menu {
+            Button {
+                presentEditor(for: nil)
+            } label: {
+                Label("添加账号", systemImage: "plus")
+            }
+            Divider()
             Button {
                 isShowingSettings = true
             } label: {
