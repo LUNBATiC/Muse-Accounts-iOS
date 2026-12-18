@@ -460,16 +460,13 @@ private struct MusePageStatusOverlay: View {
                     .zIndex(2)
             }
 
-            HStack(alignment: .top, spacing: 8) {
-                backButton
-                if isAwayFromHome {
-                    homeButton
-                }
+            if isAwayFromHome {
+                homeButton
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.leading, 12)
+                    .padding(.top, 10)
+                    .zIndex(2)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.leading, 12)
-            .padding(.top, 10)
-            .zIndex(2)
 
             if let message = controls.loadError {
                 if controls.hasLoadedContent {
@@ -508,22 +505,6 @@ private struct MusePageStatusOverlay: View {
         // A site's own chat pages change their path all the time, so only another
         // host counts as being away from the account's home page.
         return currentURL.host?.lowercased() != homeURL.host?.lowercased()
-    }
-
-    private var backButton: some View {
-        Button {
-            if !controls.goBack() {
-                onExit()
-            }
-        } label: {
-            Image(systemName: "chevron.left")
-                .font(.footnote.weight(.semibold))
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
-                .background(.regularMaterial, in: Circle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("返回")
     }
 
     private var currentSiteHost: String? {
