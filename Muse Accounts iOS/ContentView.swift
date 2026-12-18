@@ -294,6 +294,7 @@ struct ContentView: View {
             }
             self.leftAppAt = nil
         }
+        store.expireStaleMessagePreviews()
         normalizeSelectedGroup()
         authenticateForLockIfNeeded()
     }

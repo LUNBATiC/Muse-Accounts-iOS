@@ -18,6 +18,7 @@ final class ProfileStore: ObservableObject {
 
     init() {
         loadProfiles()
+        expireStaleMessagePreviews()
     }
 
     func profile(with id: UUID) -> MuseProfile? {
@@ -172,6 +173,23 @@ final class ProfileStore: ObservableObject {
         var didChange = false
         for index in profiles.indices
         where profiles[index].latestMessagePreview != nil || profiles[index].latestMessagePreviewUpdatedAt != nil {
+            profiles[index].latestMessagePreview = nil
+            profiles[index].latestMessagePreviewUpdatedAt = nil
+            didChange = true
+        }
+        guard didChange else { return }
+        saveProfiles()
+    }
+
+    /// Drops cached previews whose update time is older than the chosen expiry.
+    func expireStaleMessagePreviews() {
+        let interval = PreviewExpiry.current.interval
+        guard interval > 0 else { return }
+        let cutoff = Date().addingTimeInterval(-interval)
+        var didChange = false
+        for index in profiles.indices {
+            guard let updatedAt = profiles[index].latestMessagePreviewUpdatedAt,
+                  updatedAt < cutoff else { continue }
             profiles[index].latestMessagePreview = nil
             profiles[index].latestMessagePreviewUpdatedAt = nil
             didChange = true

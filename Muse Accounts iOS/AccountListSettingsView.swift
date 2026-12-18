@@ -13,6 +13,9 @@ struct AccountListSettingsView: View {
     @AppStorage("muse-accounts:ios:privacy-lock-delay:v1")
     private var storedAutoLockDelay = PrivacyAutoLockDelay.immediate.rawValue
 
+    @AppStorage("muse-accounts:ios:preview-expiry:v1")
+    private var storedPreviewExpiry = PreviewExpiry.never.rawValue
+
     var body: some View {
         NavigationStack {
             Form {
@@ -35,10 +38,17 @@ struct AccountListSettingsView: View {
                     } label: {
                         Label("消息预览长度", systemImage: "text.alignleft")
                     }
+                    Picker(selection: $storedPreviewExpiry) {
+                        ForEach(PreviewExpiry.allCases) { expiry in
+                            Text(expiry.title).tag(expiry.rawValue)
+                        }
+                    } label: {
+                        Label("预览过期", systemImage: "hourglass")
+                    }
                 } header: {
                     Text("消息预览")
                 } footer: {
-                    Text("长度设置只影响之后同步到的消息，已有预览保持不变。")
+                    Text("长度设置只影响之后同步到的消息，已有预览保持不变。预览超过所选时间后，会在下次打开 App 时自动清除。")
                 }
 
                 Section {
