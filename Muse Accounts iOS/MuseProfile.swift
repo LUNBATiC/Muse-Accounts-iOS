@@ -13,6 +13,7 @@ struct MuseProfile: Identifiable, Codable, Equatable {
     var latestMessagePreviewUpdatedAt: Date?
     var isMessagePreviewHidden: Bool
     var siteAddress: String
+    var pinnedAt: Date?
 
     init(
         id: UUID = UUID(),
@@ -26,7 +27,8 @@ struct MuseProfile: Identifiable, Codable, Equatable {
         latestMessagePreview: String? = nil,
         latestMessagePreviewUpdatedAt: Date? = nil,
         isMessagePreviewHidden: Bool = false,
-        siteAddress: String = MuseSite.defaultAddress
+        siteAddress: String = MuseSite.defaultAddress,
+        pinnedAt: Date? = nil
     ) {
         self.id = id
         self.name = name
@@ -40,6 +42,7 @@ struct MuseProfile: Identifiable, Codable, Equatable {
         self.latestMessagePreviewUpdatedAt = latestMessagePreviewUpdatedAt
         self.isMessagePreviewHidden = isMessagePreviewHidden
         self.siteAddress = MuseSite.validated(siteAddress) ?? MuseSite.defaultAddress
+        self.pinnedAt = pinnedAt
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -55,6 +58,7 @@ struct MuseProfile: Identifiable, Codable, Equatable {
         case latestMessagePreviewUpdatedAt
         case isMessagePreviewHidden
         case siteAddress
+        case pinnedAt
     }
 
     init(from decoder: Decoder) throws {
@@ -72,6 +76,7 @@ struct MuseProfile: Identifiable, Codable, Equatable {
         isMessagePreviewHidden = try container.decodeIfPresent(Bool.self, forKey: .isMessagePreviewHidden) ?? false
         let storedSite = try container.decodeIfPresent(String.self, forKey: .siteAddress) ?? ""
         siteAddress = MuseSite.validated(storedSite) ?? MuseSite.defaultAddress
+        pinnedAt = try container.decodeIfPresent(Date.self, forKey: .pinnedAt)
     }
 }
 

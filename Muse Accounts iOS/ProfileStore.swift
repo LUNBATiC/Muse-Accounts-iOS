@@ -93,6 +93,13 @@ final class ProfileStore: ObservableObject {
         saveProfiles()
     }
 
+    /// Pins a profile to the top of the list, or unpins it again.
+    func togglePin(_ id: UUID) {
+        guard let index = profiles.firstIndex(where: { $0.id == id }) else { return }
+        profiles[index].pinnedAt = profiles[index].pinnedAt == nil ? Date() : nil
+        saveProfiles()
+    }
+
     func setFavorite(_ profileIDs: Set<UUID>, isFavorite: Bool) {
         guard !profileIDs.isEmpty else { return }
         var didChange = false

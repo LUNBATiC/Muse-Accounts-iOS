@@ -164,6 +164,19 @@ struct ContentView: View {
                         || matchesCachedMessagePreview(profile, query: query))
             }
             .sorted { first, second in
+                let firstPinned = first.pinnedAt != nil
+                let secondPinned = second.pinnedAt != nil
+                if firstPinned != secondPinned {
+                    return firstPinned
+                }
+                if firstPinned, secondPinned {
+                    let firstPinnedAt = first.pinnedAt ?? .distantPast
+                    let secondPinnedAt = second.pinnedAt ?? .distantPast
+                    if firstPinnedAt != secondPinnedAt {
+                        return firstPinnedAt < secondPinnedAt
+                    }
+                }
+
                 if sortOrder == .recentlyOpened {
                     switch (first.lastOpenedAt, second.lastOpenedAt) {
                     case let (.some(firstDate), .some(secondDate)) where firstDate != secondDate:
@@ -575,8 +588,6 @@ struct ContentView: View {
                 layoutToggleButton
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
-                sortMenu
-                profileOptionsMenu
                 Button {
                     presentEditor(for: nil)
                 } label: {
@@ -584,6 +595,8 @@ struct ContentView: View {
                         .fontWeight(.semibold)
                 }
                 .accessibilityLabel("添加账号")
+                sortMenu
+                profileOptionsMenu
             }
         }
     }
@@ -809,12 +822,21 @@ struct ContentView: View {
                     }
                 }
                 .overlay(alignment: .topLeading) {
-                    if isSelectingProfiles {
-                        Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                            .font(.title3)
-                            .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
-                            .padding(4)
-                            .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 4) {
+                        if profile.pinnedAt != nil {
+                            Image(systemName: "pin.fill")
+                                .font(.caption)
+                                .foregroundStyle(.orange)
+                                .padding(4)
+                                .accessibilityLabel("已置顶")
+                        }
+                        if isSelectingProfiles {
+                            Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                                .font(.title3)
+                                .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
+                                .padding(4)
+                                .accessibilityHidden(true)
+                        }
                     }
                 }
 
@@ -1259,6 +1281,14 @@ struct ContentView: View {
     @ViewBuilder
     private func profileActionMenuItems(_ profile: MuseProfile) -> some View {
         Button {
+            store.togglePin(profile.id)
+        } label: {
+            Label(
+                profile.pinnedAt == nil ? "置顶账号" : "取消置顶",
+                systemImage: profile.pinnedAt == nil ? "pin" : "pin.slash"
+            )
+        }
+        Button {
             store.toggleFavorite(profile.id)
         } label: {
             Label(
@@ -1633,6 +1663,12 @@ private struct ProfileRowContent: View {
                         .font(.headline)
                         .foregroundStyle(.primary)
                         .lineLimit(1)
+                    if profile.pinnedAt != nil {
+                        Image(systemName: "pin.fill")
+                            .font(.caption2)
+                            .foregroundStyle(.orange)
+                            .accessibilityLabel("已置顶")
+                    }
                     if profile.isFavorite {
                         Image(systemName: "star.fill")
                             .font(.caption2)
