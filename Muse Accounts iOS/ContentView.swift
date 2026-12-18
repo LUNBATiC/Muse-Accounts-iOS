@@ -21,6 +21,7 @@ struct ContentView: View {
     @State private var leftAppAt: Date?
     @AppStorage("muse-accounts:ios:favorites-filter:v1") private var storedFavoriteFilter = ProfileFavoriteFilter.all.rawValue
     @AppStorage("muse-accounts:ios:pinned-filter:v1") private var storedPinnedFilter = ProfilePinnedFilter.all.rawValue
+    @State private var previewFilter = ProfilePreviewFilter.all
     @AppStorage("muse-accounts:ios:selected-site:v1") private var storedSelectedSiteHost = ""
     @AppStorage("muse-accounts:ios:last-opened-filter:v1") private var storedLastOpenedFilter = ProfileLastOpenedFilter.all.rawValue
     @State private var searchText = ""
@@ -164,6 +165,25 @@ struct ContentView: View {
         return preview.range(of: query, options: options) != nil
     }
 
+    private func matchesPreviewFilter(_ profile: MuseProfile) -> Bool {
+        switch previewFilter {
+        case .all:
+            return true
+        case .withPreview:
+            return hasVisiblePreview(profile)
+        case .withoutPreview:
+            return !hasVisiblePreview(profile)
+        }
+    }
+
+    /// A preview counts only when it is cached and currently shown: the privacy
+    /// toggle reveals previews and the profile's own preview switch is on.
+    private func hasVisiblePreview(_ profile: MuseProfile) -> Bool {
+        profile.latestMessagePreview != nil
+            && areMessagePreviewsRevealed
+            && !profile.isMessagePreviewHidden
+    }
+
     private var visibleProfiles: [MuseProfile] {
         let manualPositions = Dictionary(
             uniqueKeysWithValues: store.profiles.enumerated().map { ($0.element.id, $0.offset) }
@@ -175,6 +195,7 @@ struct ContentView: View {
                     && (favoriteFilter == .all || profile.isFavorite)
                     && (pinnedFilter == .all || profile.pinnedAt != nil)
                     && (activeSiteHost == nil || profile.siteHost == activeSiteHost)
+                    && matchesPreviewFilter(profile)
                     && matchesLastOpenedFilter(profile)
                     && (query.isEmpty
                         || profile.matchesSearch(query)
@@ -645,6 +666,7 @@ struct ContentView: View {
                 favoriteFilterMenu
                 pinnedFilterMenu
                 siteFilterMenu
+                previewFilterMenu
                 lastOpenedFilterMenu
                 layoutToggleButton
             }
@@ -1061,6 +1083,26 @@ struct ContentView: View {
                 .foregroundStyle(activeSiteHost == nil ? Color.primary : Color.accentColor)
         }
         .accessibilityLabel("按网站筛选：\(activeSiteHost ?? "全部网站")")
+    }
+
+    private var previewFilterMenu: some View {
+        Menu {
+            ForEach(ProfilePreviewFilter.allCases) { filter in
+                Button {
+                    previewFilter = filter
+                } label: {
+                    if previewFilter == filter {
+                        Label(filter.title, systemImage: "checkmark")
+                    } else {
+                        Text(filter.title)
+                    }
+                }
+            }
+        } label: {
+            Image(systemName: previewFilter == .all ? "text.bubble" : "text.bubble.fill")
+                .foregroundStyle(previewFilter == .all ? Color.primary : Color.accentColor)
+        }
+        .accessibilityLabel("按消息预览筛选：\(previewFilter.title)")
     }
 
     private var lastOpenedFilterMenu: some View {
@@ -1991,6 +2033,25 @@ private enum ProfileFavoriteFilter: String, CaseIterable, Identifiable {
             return "全部账号"
         case .favorites:
             return "仅收藏账号"
+        }
+    }
+}
+
+private enum ProfilePreviewFilter: String, CaseIterable, Identifiable {
+    case all
+    case withPreview
+    case withoutPreview
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .all:
+            return "全部账号"
+        case .withPreview:
+            return "有消息预览"
+        case .withoutPreview:
+            return "无消息预览"
         }
     }
 }
