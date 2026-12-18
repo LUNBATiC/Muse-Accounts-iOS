@@ -182,6 +182,13 @@ final class ProfileStore: ObservableObject {
         saveProfiles()
     }
 
+    /// Replaces the list with the copy pulled from the sync server, keeping
+    /// each profile's ID so its own saved website session still lines up.
+    func replaceFromSync(_ restoredProfiles: [MuseProfile]) {
+        profiles = restoredProfiles
+        saveProfiles()
+    }
+
     func markOpened(_ id: UUID) {
         guard let index = profiles.firstIndex(where: { $0.id == id }) else { return }
         profiles[index].hasBeenOpened = true

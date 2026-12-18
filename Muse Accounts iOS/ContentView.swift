@@ -65,6 +65,9 @@ struct ContentView: View {
     @AppStorage("muse-accounts:ios:group-order:v1") private var storedGroupOrder = "[]"
     @State private var groupToRename: String?
     @State private var renamedGroupName = ""
+    @State private var isShowingSyncSheet = false
+    @State private var syncStatusMessage = ""
+    @State private var syncUploadTask: Task<Void, Never>?
 
     private var selectedGroup: String? {
         guard !storedSelectedGroup.isEmpty, groups.contains(storedSelectedGroup) else { return nil }
@@ -354,9 +357,17 @@ struct ContentView: View {
                 store.updateLatestMessagePreview(profileID, text: text)
             }
             authenticateForLockIfNeeded()
+            if SyncClient.storedToken() != nil {
+                if store.profiles.isEmpty {
+                    _ = await downloadFromSync()
+                } else {
+                    _ = await uploadToSync()
+                }
+            }
         }
         .onChange(of: store.profiles) { _, _ in
             saveToICloud()
+            scheduleUploadToSync()
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
             MusePagePool.shared.evictAllButActive()
@@ -591,6 +602,12 @@ struct ContentView: View {
         }
         .sheet(isPresented: $isShowingWorkspaceManager) {
             WorkspaceManagerView(store: store)
+        }
+        .sheet(isPresented: $isShowingSyncSheet) {
+            SyncAccountView(
+                onUpload: { await uploadToSync() },
+                onDownload: { await downloadFromSync() }
+            )
         }
         .sheet(isPresented: $isShowingBackgroundSettings) {
             AccountListBackgroundSettingsView(store: backgroundStore)
@@ -1472,6 +1489,14 @@ struct ContentView: View {
                 Label("复制当前列表", systemImage: "list.bullet.clipboard")
             }
             Button {
+                isShowingSyncSheet = true
+            } label: {
+                Label(
+                    SyncClient.storedEmail().map { "云同步（\($0)）" } ?? "云同步",
+                    systemImage: "arrow.triangle.2.circlepath.icloud"
+                )
+            }
+            Button {
                 saveToICloud()
                 if ICloudBackup.isAvailable {
                     batchFavoriteMessage = "已备份到 iCloud"
@@ -1864,6 +1889,48 @@ struct ContentView: View {
         let savedToCloud = ICloudBackup.save(profiles: store.profiles, settings: currentAppSettingsBackup)
         if !savedToCloud {
             _ = KeychainBackup.save(profiles: store.profiles, settings: currentAppSettingsBackup)
+        }
+    }
+
+    private func scheduleUploadToSync() {
+        guard SyncClient.storedToken() != nil else { return }
+        syncUploadTask?.cancel()
+        syncUploadTask = Task {
+            try? await Task.sleep(for: .seconds(1.5))
+            guard !Task.isCancelled else { return }
+            _ = await uploadToSync()
+        }
+    }
+
+    private func uploadToSync() async -> String {
+        guard SyncClient.storedToken() != nil else { return "请先登录云同步" }
+        do {
+            try await SyncClient.upload(
+                SyncClient.Payload(accounts: store.profiles, settings: currentAppSettingsBackup)
+            )
+            return "已上传 \(store.profiles.count) 个账号到云端"
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    private func downloadFromSync() async -> String {
+        guard SyncClient.storedToken() != nil else { return "请先登录云同步" }
+        do {
+            if let payload = try await SyncClient.fetchPayload() {
+                store.replaceFromSync(payload.accounts)
+                if let settings = payload.settings {
+                    applyImportedSettings(settings)
+                }
+                return "已从云端恢复 \(payload.accounts.count) 个账号"
+            } else {
+                try await SyncClient.upload(
+                    SyncClient.Payload(accounts: store.profiles, settings: currentAppSettingsBackup)
+                )
+                return "云端还没有备份，已上传当前账号"
+            }
+        } catch {
+            return error.localizedDescription
         }
     }
 
