@@ -8,6 +8,7 @@ final class MuseWebViewControls: ObservableObject {
     @Published private(set) var progress: Double = 0
     @Published private(set) var loadError: String?
     @Published private(set) var hasLoadedContent = false
+    @Published private(set) var currentURL: URL?
 
     private weak var webView: WKWebView?
 
@@ -30,6 +31,19 @@ final class MuseWebViewControls: ObservableObject {
         } else {
             webView.load(URLRequest(url: fallbackURL))
         }
+    }
+
+    /// Loads the account's own start page again, no matter how far the page
+    /// has wandered into other pages or sites.
+    func goHome() {
+        guard let webView else { return }
+        loadError = nil
+        progress = 0
+        webView.load(URLRequest(url: fallbackURL, cachePolicy: .useProtocolCachePolicy))
+    }
+
+    func recordCurrentURL(_ url: URL?) {
+        currentURL = url
     }
 
     func dismissError() {
@@ -119,6 +133,7 @@ struct MuseWebView: UIViewRepresentable {
         let controls: MuseWebViewControls
         weak var page: MusePage?
         private var progressObservation: NSKeyValueObservation?
+        private var urlObservation: NSKeyValueObservation?
 
         init(controls: MuseWebViewControls) {
             self.controls = controls
@@ -153,10 +168,14 @@ struct MuseWebView: UIViewRepresentable {
             progressObservation = webView.observe(\.estimatedProgress, options: [.initial, .new]) { [weak self] webView, _ in
                 self?.controls.recordProgress(webView.estimatedProgress)
             }
+            urlObservation = webView.observe(\.url, options: [.initial, .new]) { [weak self] webView, _ in
+                self?.controls.recordCurrentURL(webView.url)
+            }
         }
 
         func stopObservingProgress() {
             progressObservation = nil
+            urlObservation = nil
         }
 
         @objc func handleRefresh(_ sender: UIRefreshControl) {
@@ -401,6 +420,14 @@ private struct MusePageStatusOverlay: View {
                     .zIndex(2)
             }
 
+            if isAwayFromHome {
+                homeButton
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.leading, 12)
+                    .padding(.top, 10)
+                    .zIndex(2)
+            }
+
             if let message = controls.loadError {
                 if controls.hasLoadedContent {
                     failureBanner(message)
@@ -428,6 +455,35 @@ private struct MusePageStatusOverlay: View {
                 isSplashVisible = false
             }
         }
+    }
+
+    /// The account page always has a way back to its own start page, even when
+    /// the page has opened other websites that leave no browser history behind.
+    private var isAwayFromHome: Bool {
+        guard let currentURL = controls.currentURL else { return false }
+        let homeURL = URL(string: profile.siteAddress) ?? MuseWebView.homeURL
+        if currentURL.host?.lowercased() != homeURL.host?.lowercased() {
+            return true
+        }
+        let path = currentURL.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        return !path.isEmpty
+    }
+
+    private var homeButton: some View {
+        Button {
+            controls.goHome()
+        } label: {
+            Label(
+                profile.isMuseSite ? "回到 Muse 主页" : "回到主页",
+                systemImage: "house.fill"
+            )
+            .font(.footnote.weight(.semibold))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(.regularMaterial, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(profile.isMuseSite ? "回到 Muse 主页" : "回到主页")
     }
 
     /// Shown only when there is nothing to look at yet.
