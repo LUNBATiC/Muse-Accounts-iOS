@@ -13,6 +13,7 @@ struct ContentView: View {
     @AppStorage("muse-accounts:ios:group-by-workspace:v1") private var isGroupingByWorkspace = false
     @AppStorage("muse-accounts:ios:message-preview-length:v1") private var storedMessagePreviewLength = MessagePreviewLength.standard.rawValue
     @AppStorage("muse-accounts:ios:privacy-lock:v1") private var isPrivacyLockEnabled = false
+    @AppStorage("muse-accounts:ios:list-layout:v1") private var storedListLayout = ProfileListLayout.list.rawValue
     @State private var isListUnlocked = false
     @State private var isAuthenticatingForLock = false
     @State private var favoriteFilter = ProfileFavoriteFilter.all
@@ -53,6 +54,10 @@ struct ContentView: View {
 
     private var sortOrder: ProfileSortOrder {
         ProfileSortOrder(rawValue: storedSortOrder) ?? .name
+    }
+
+    private var listLayout: ProfileListLayout {
+        ProfileListLayout(rawValue: storedListLayout) ?? .list
     }
 
     private var groups: [String] {
@@ -277,6 +282,9 @@ struct ContentView: View {
                     ToolbarItem(placement: .topBarLeading) {
                         favoriteFilterMenu
                     }
+                    ToolbarItem(placement: .topBarLeading) {
+                        layoutToggleButton
+                    }
                     ToolbarItem(placement: .topBarTrailing) {
                         sortMenu
                     }
@@ -361,6 +369,29 @@ struct ContentView: View {
             }
         } message: {
             Text("这也会清除该账号独立保存的 Muse 登录会话。")
+        }
+        .confirmationDialog(
+            "清除 \(profileToClearSession?.name ?? "") 的 Muse 会话？",
+            isPresented: Binding(
+                get: { profileToClearSession != nil },
+                set: { isPresented in
+                    if !isPresented {
+                        profileToClearSession = nil
+                    }
+                }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("清除会话", role: .destructive) {
+                if let profile = profileToClearSession {
+                    clearSession(for: profile)
+                }
+            }
+            Button("取消", role: .cancel) {
+                profileToClearSession = nil
+            }
+        } message: {
+            Text("只会清除该账号保存的 Muse 网站数据，名称、备注、工作区和收藏状态都会保留。")
         }
         .fileExporter(
             isPresented: $isExportingBackup,
@@ -478,12 +509,8 @@ struct ContentView: View {
                     VStack(spacing: 12) {
                         ForEach(workspaceSections) { section in
                             DisclosureGroup(isExpanded: workspaceExpansionBinding(for: section.workspace)) {
-                                VStack(spacing: 12) {
-                                    ForEach(section.profiles, id: \.id) { profile in
-                                        profileCard(profile)
-                                    }
-                                }
-                                .padding(.top, 12)
+                                profileCollection(section.profiles)
+                                    .padding(.top, 12)
                             } label: {
                                 HStack {
                                     Label(
@@ -504,12 +531,9 @@ struct ContentView: View {
                     }
                     .padding(.top, 12)
                 } else {
-                    VStack(spacing: 12) {
-                        ForEach(visibleProfiles, id: \.id) { profile in
-                            profileCard(profile)
-                        }
-                    }
-                    .padding(.top, 12)
+                    profileCollection(visibleProfiles)
+                        .padding(.horizontal, listLayout == .grid ? 16 : 0)
+                        .padding(.top, 12)
                 }
             }
         }
@@ -541,6 +565,115 @@ struct ContentView: View {
             .padding(.vertical, 10)
             .glassSurface()
             .padding(.horizontal, 16)
+    }
+
+    @ViewBuilder
+    private func profileCollection(_ profiles: [MuseProfile]) -> some View {
+        switch listLayout {
+        case .list:
+            VStack(spacing: 12) {
+                ForEach(profiles, id: \.id) { profile in
+                    profileCard(profile)
+                }
+            }
+        case .grid:
+            LazyVGrid(
+                columns: [
+                    GridItem(.flexible(), spacing: 12),
+                    GridItem(.flexible(), spacing: 12)
+                ],
+                spacing: 12
+            ) {
+                ForEach(profiles, id: \.id) { profile in
+                    profileTile(profile)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func profileTile(_ profile: MuseProfile) -> some View {
+        if sortOrder == .manual, !isSelectingProfiles {
+            profileTileContent(profile)
+                .onDrag {
+                    draggedProfileID = profile.id
+                    return NSItemProvider(object: profile.id.uuidString as NSString)
+                }
+                .onDrop(
+                    of: [UTType.text],
+                    delegate: ProfileReorderDropDelegate(
+                        targetID: profile.id,
+                        targetIsFavorite: profile.isFavorite,
+                        store: store,
+                        draggedProfileID: $draggedProfileID
+                    )
+                )
+        } else {
+            profileTileContent(profile)
+        }
+    }
+
+    private func profileTileContent(_ profile: MuseProfile) -> some View {
+        let isSelected = selectedProfileIDs.contains(profile.id)
+        return Button {
+            if isSelectingProfiles {
+                toggleSelection(of: profile)
+            } else {
+                Haptics.accountOpened()
+                navigationPath.append(profile.id)
+            }
+        } label: {
+            VStack(spacing: 10) {
+                ZStack(alignment: .topTrailing) {
+                    ProfileAvatarView(name: profile.name, imageData: profile.avatarData, size: 96)
+                    if profile.isFavorite {
+                        Image(systemName: "star.fill")
+                            .font(.caption)
+                            .foregroundStyle(.yellow)
+                            .padding(4)
+                            .accessibilityLabel("已收藏")
+                    }
+                }
+                .overlay(alignment: .bottomTrailing) {
+                    if navigationPath.last == profile.id {
+                        Circle()
+                            .fill(.green)
+                            .frame(width: 14, height: 14)
+                            .overlay(Circle().stroke(.white, lineWidth: 2))
+                            .padding(3)
+                            .accessibilityLabel("正在使用")
+                    }
+                }
+                .overlay(alignment: .topLeading) {
+                    if isSelectingProfiles {
+                        Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                            .font(.title3)
+                            .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
+                            .padding(4)
+                            .accessibilityHidden(true)
+                    }
+                }
+
+                Text(profile.name)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .multilineTextAlignment(.center)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 14)
+            .padding(.horizontal, 8)
+            .glassSurface()
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(profile.name)，\(isSelected ? "已选择" : "未选择")")
+        .accessibilityHint(isSelectingProfiles ? "" : "在此账号独立的 Muse 会话中打开")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .contextMenu {
+            if !isSelectingProfiles {
+                profileActionMenuItems(profile)
+            }
+        }
     }
 
     private var emptyListTitle: String {
@@ -627,6 +760,17 @@ struct ContentView: View {
             Label(selectedGroup ?? "工作区", systemImage: "folder")
         }
         .accessibilityLabel("按工作区筛选")
+    }
+
+    private var layoutToggleButton: some View {
+        Button {
+            withAnimation(.easeInOut(duration: 0.25)) {
+                storedListLayout = (listLayout == .list ? ProfileListLayout.grid : .list).rawValue
+            }
+        } label: {
+            Image(systemName: listLayout.toggleIcon)
+        }
+        .accessibilityLabel(listLayout.toggleTitle)
     }
 
     /// The search field lives behind a toolbar button rather than taking over the home
@@ -964,27 +1108,6 @@ struct ContentView: View {
                 profileActionMenuItems(profile)
             }
         }
-        .confirmationDialog(
-            "清除 \(profile.name) 的 Muse 会话？",
-            isPresented: Binding(
-                get: { profileToClearSession?.id == profile.id },
-                set: { isPresented in
-                    if !isPresented, profileToClearSession?.id == profile.id {
-                        profileToClearSession = nil
-                    }
-                }
-            ),
-            titleVisibility: .visible
-        ) {
-            Button("清除会话", role: .destructive) {
-                clearSession(for: profile)
-            }
-            Button("取消", role: .cancel) {
-                profileToClearSession = nil
-            }
-        } message: {
-            Text("只会清除该账号保存的 Muse 网站数据，名称、备注、工作区和收藏状态都会保留。")
-        }
         .padding(.vertical, 4)
     }
 
@@ -1222,6 +1345,31 @@ private struct ProfileRowContent: View {
 
 #Preview {
     ContentView()
+}
+
+private enum ProfileListLayout: String, Identifiable {
+    case list
+    case grid
+
+    var id: Self { self }
+
+    var toggleIcon: String {
+        switch self {
+        case .list:
+            return "square.grid.2x2"
+        case .grid:
+            return "list.bullet"
+        }
+    }
+
+    var toggleTitle: String {
+        switch self {
+        case .list:
+            return "切换为网格视图"
+        case .grid:
+            return "切换为列表视图"
+        }
+    }
 }
 
 private enum ProfileFavoriteFilter: String, CaseIterable, Identifiable {
