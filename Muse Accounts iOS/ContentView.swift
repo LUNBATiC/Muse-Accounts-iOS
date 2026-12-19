@@ -2045,6 +2045,13 @@ struct ContentView: View {
             }
             Button {
                 Haptics.buttonTap()
+                prepareVisibleNotesExport()
+            } label: {
+                Label("导出当前列表备注", systemImage: "square.and.arrow.up")
+            }
+            .disabled(visibleAccountsWithNoteCount == 0)
+            Button {
+                Haptics.buttonTap()
                 shareVisibleList()
             } label: {
                 Label("分享当前列表", systemImage: "square.and.arrow.up.on.square")
@@ -2195,6 +2202,11 @@ struct ContentView: View {
                 optionButton("导出当前列表", "line.3.horizontal.decrease.circle") {
                     runAfterOptionsDismiss { prepareVisibleListExport() }
                 }
+                Divider()
+                optionButton("导出当前列表备注", "square.and.arrow.up") {
+                    runAfterOptionsDismiss { prepareVisibleNotesExport() }
+                }
+                .disabled(visibleAccountsWithNoteCount == 0)
                 Divider()
                 optionButton("分享当前列表", "square.and.arrow.up.on.square") {
                     runAfterOptionsDismiss { shareVisibleList() }
@@ -3302,6 +3314,37 @@ struct ContentView: View {
         } catch {
             presentBackupError(error)
         }
+    }
+
+    /// Accounts currently shown that hold a saved private note.
+    private var visibleAccountsWithNoteCount: Int {
+        visibleProfiles.filter { profile in
+            !profile.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }.count
+    }
+
+    /// Every shown account's private note, one line per account, line breaks flattened.
+    private var visibleNotesText: String {
+        visibleProfiles.compactMap { profile -> String? in
+            let note = profile.note.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !note.isEmpty else { return nil }
+            let flattened = note
+                .replacingOccurrences(of: "\r\n", with: " ")
+                .replacingOccurrences(of: "\r", with: " ")
+                .replacingOccurrences(of: "\n", with: " ")
+            return "\(profile.name)｜\(flattened)"
+        }
+        .joined(separator: "\n")
+    }
+
+    /// Saves only the shown accounts' private notes as a plain-text file and
+    /// leaves everything else, including the saved Muse sessions, as it is.
+    private func prepareVisibleNotesExport() {
+        let text = visibleNotesText
+        guard !text.isEmpty else { return }
+        notesExportDocument = VisitedPagesTextDocument(text: text)
+        notesExportFilename = "Muse-Accounts-Visible-Notes"
+        isExportingNotes = true
     }
 
     /// A plain-text line for each profile currently shown after filters and search.
