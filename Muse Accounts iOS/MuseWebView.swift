@@ -679,7 +679,9 @@ private struct MusePageStatusOverlay: View {
                 }
             }
 
-            if controls.hasLoadedContent {
+            // These two only belong over a page the account has wandered off to;
+            // on its own start page they would sit on top of the site's own controls.
+            if isAwayFromHome {
                 HStack(spacing: 8) {
                     findButton
                     visitedPagesButton
