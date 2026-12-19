@@ -60,6 +60,7 @@ struct ContentView: View {
     @State private var profileToClearSession: MuseProfile?
     @State private var pendingSessionClearIDs: Set<UUID> = []
     @State private var isShowingBatchClearConfirmation = false
+    @State private var isShowingClearAllSessionsConfirmation = false
     @State private var isShowingBatchDeleteConfirmation = false
     @State private var isShowingBatchPreviewClearConfirmation = false
     @AppStorage("muse-accounts:ios:group-order:v1") private var storedGroupOrder = "[]"
@@ -668,6 +669,18 @@ struct ContentView: View {
             Button("取消", role: .cancel) {}
         } message: {
             Text("只会清除这些账号保存的 Muse 网站数据，名称、备注、工作区、收藏、头像、消息预览和最近打开时间都会保留。")
+        }
+        .confirmationDialog(
+            "清除所有 \(store.profiles.count) 个账号的 Muse 会话？",
+            isPresented: $isShowingClearAllSessionsConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("清除全部会话", role: .destructive) {
+                clearAllSessions()
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("只会清除每个账号保存的 Muse 网站数据；名称、备注、工作区、收藏、头像、置顶状态、消息预览和最近打开时间都会保留。")
         }
         .confirmationDialog(
             "删除所选的 \(selectedProfileIDs.count) 个账号？",
@@ -1758,6 +1771,15 @@ struct ContentView: View {
             .disabled(selectedProfileIDs.isEmpty)
 
             Button(role: .destructive) {
+                isShowingClearAllSessionsConfirmation = true
+            } label: {
+                Label("清除全部会话", systemImage: "eraser.line.dashed")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .disabled(store.profiles.isEmpty)
+
+            Button(role: .destructive) {
                 isShowingBatchPreviewClearConfirmation = true
             } label: {
                 Label("清除消息预览", systemImage: "text.bubble")
@@ -2108,6 +2130,18 @@ struct ContentView: View {
         for profile in selected {
             clearSession(for: profile)
         }
+    }
+
+    /// Clears every account's saved session in one go, leaving each account's
+    /// own details and dates as they are.
+    private func clearAllSessions() {
+        let profiles = store.profiles
+        guard !profiles.isEmpty else { return }
+        endSelection()
+        for profile in profiles {
+            clearSession(for: profile)
+        }
+        batchFavoriteMessage = "已清除 \(profiles.count) 个账号的会话"
     }
 
     private func normalizeSelectedGroup() {
