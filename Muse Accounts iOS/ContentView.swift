@@ -1068,12 +1068,19 @@ struct ContentView: View {
                 VStack(spacing: 10) {
                     ZStack(alignment: .topTrailing) {
                         ProfileAvatarView(name: profile.name, imageData: profile.avatarData, size: 96)
-                        if profile.isFavorite {
-                            Image(systemName: "star.fill")
-                                .font(.caption)
-                                .foregroundStyle(.yellow)
-                                .padding(4)
-                                .accessibilityLabel("已收藏")
+                        if !isSelectingProfiles {
+                            Button {
+                                store.toggleFavorite(profile.id)
+                                Haptics.accountOpened()
+                            } label: {
+                                Image(systemName: profile.isFavorite ? "star.fill" : "star")
+                                    .font(.caption)
+                                    .foregroundStyle(profile.isFavorite ? .yellow : .secondary)
+                                    .padding(4)
+                                    .background(.regularMaterial, in: Circle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(profile.isFavorite ? "取消收藏" : "收藏")
                         }
                     }
                     .overlay(alignment: .bottomTrailing) {
