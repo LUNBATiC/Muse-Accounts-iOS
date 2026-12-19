@@ -2551,6 +2551,14 @@ struct ContentView: View {
                     }
                     .disabled(selectedAccountsWithNoteCount == 0)
 
+                    Button {
+                        Haptics.buttonTap()
+                        shareSelectedNotes()
+                    } label: {
+                        Label("分享备注", systemImage: "square.and.arrow.up")
+                    }
+                    .disabled(selectedAccountsWithNoteCount == 0)
+
                     Button(role: .destructive) {
                         isShowingBatchNoteClearConfirmation = true
                     } label: {
@@ -2789,6 +2797,18 @@ struct ContentView: View {
         isExportingNotes = true
         endSelection()
         batchFavoriteMessage = "已导出 \(count) 个账号的备注"
+    }
+
+    /// Shares only the selected accounts' private notes as plain text and clears
+    /// the selection, leaving everything else, including the saved Muse sessions,
+    /// as it is.
+    private func shareSelectedNotes() {
+        let text = selectedNotesText
+        let count = selectedAccountsWithNoteCount
+        guard !text.isEmpty, count > 0 else { return }
+        shareSummaryText = text
+        isShowingShareSheet = true
+        endSelection()
     }
 
     /// Clears every selected account's private note and leaves everything else,
