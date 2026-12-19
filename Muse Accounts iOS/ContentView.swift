@@ -12,6 +12,7 @@ struct ContentView: View {
     @State private var pendingVisitedAddress: PendingVisitedAddress?
     @AppStorage("muse-accounts:ios:selected-workspace:v1") private var storedSelectedGroup = ""
     @AppStorage("muse-accounts:ios:sort-order:v1") private var storedSortOrder = ProfileSortOrder.name.rawValue
+    @AppStorage("muse-accounts:ios:reverse-sort:v1") private var storedReverseSort = false
     @AppStorage("muse-accounts:ios:group-by-workspace:v1") private var isGroupingByWorkspace = false
     @AppStorage("muse-accounts:ios:message-preview-length:v1") private var storedMessagePreviewLength = MessagePreviewLength.standard.rawValue
     @AppStorage("muse-accounts:ios:privacy-lock:v1") private var isPrivacyLockEnabled = false
@@ -92,6 +93,10 @@ struct ContentView: View {
 
     private var sortOrder: ProfileSortOrder {
         ProfileSortOrder(rawValue: storedSortOrder) ?? .name
+    }
+
+    private var reverseSortEnabled: Bool {
+        storedReverseSort
     }
 
     private var listLayout: ProfileListLayout {
@@ -399,7 +404,10 @@ struct ContentView: View {
 
                 switch sortOrder {
                 case .name:
-                    return first.name.localizedStandardCompare(second.name) == .orderedAscending
+                    let comparison = first.name.localizedStandardCompare(second.name)
+                    return reverseSortEnabled
+                        ? comparison == .orderedDescending
+                        : comparison == .orderedAscending
                 case .workspace:
                     let firstGroup = first.group.trimmingCharacters(in: .whitespacesAndNewlines)
                     let secondGroup = second.group.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -409,16 +417,26 @@ struct ContentView: View {
                     if !firstGroup.isEmpty {
                         let comparison = firstGroup.localizedStandardCompare(secondGroup)
                         if comparison != .orderedSame {
-                            return comparison == .orderedAscending
+                            return reverseSortEnabled
+                                ? comparison == .orderedDescending
+                                : comparison == .orderedAscending
                         }
                     }
-                    return first.name.localizedStandardCompare(second.name) == .orderedAscending
+                    let nameComparison = first.name.localizedStandardCompare(second.name)
+                    return reverseSortEnabled
+                        ? nameComparison == .orderedDescending
+                        : nameComparison == .orderedAscending
                 case .site:
                     let comparison = first.siteHost.localizedStandardCompare(second.siteHost)
                     if comparison != .orderedSame {
-                        return comparison == .orderedAscending
+                        return reverseSortEnabled
+                            ? comparison == .orderedDescending
+                            : comparison == .orderedAscending
                     }
-                    return first.name.localizedStandardCompare(second.name) == .orderedAscending
+                    let nameComparison = first.name.localizedStandardCompare(second.name)
+                    return reverseSortEnabled
+                        ? nameComparison == .orderedDescending
+                        : nameComparison == .orderedAscending
                 case .recentlyOpened:
                     return first.name.localizedStandardCompare(second.name) == .orderedAscending
                 case .visitedPages:
@@ -1020,6 +1038,7 @@ struct ContentView: View {
                 resetFiltersButton
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
+                reverseSortButton
                 sortMenu
                 profileOptionsMenu
                 if !isSelectingProfiles {
@@ -1808,6 +1827,20 @@ struct ContentView: View {
                 .foregroundStyle(archivedFilter == .archived ? Color.accentColor : Color.primary)
         }
         .accessibilityLabel("按归档筛选：\(archivedFilter.title)，共 \(scopedAccountCount) 个账号")
+    }
+
+    private var reverseSortButton: some View {
+        Button {
+            Haptics.selectionChanged()
+            storedReverseSort.toggle()
+        } label: {
+            Image(systemName: reverseSortEnabled
+                ? "arrow.up.arrow.down.circle.fill"
+                : "arrow.up.arrow.down.circle")
+                .foregroundStyle(reverseSortEnabled ? Color.accentColor : Color.primary)
+        }
+        .accessibilityLabel(reverseSortEnabled ? "反向排序：已开启" : "反向排序：已关闭")
+        .accessibilityHint("切换名称、工作区和网站排序的方向")
     }
 
     private var sortMenu: some View {
