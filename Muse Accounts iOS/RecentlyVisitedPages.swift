@@ -72,15 +72,27 @@ final class VisitedPageStore: ObservableObject {
         return result
     }
 
-    /// Puts saved pages back on an account that has none of its own yet,
-    /// keeping their order and leaving every other account as it is.
+    /// Puts a backup's saved pages back on an account, keeping any pages it
+    /// already has, then appending the backup's pages whose addresses are
+    /// missing, in the backup's order, up to the same small cap.
     func restorePages(_ incoming: [VisitedPage], for profileID: UUID) {
         guard !incoming.isEmpty else { return }
-        guard (pages[profileID.uuidString] ?? []).isEmpty else { return }
-        let entries = incoming.prefix(limit).map {
-            VisitedPage(id: UUID(), address: $0.address, title: $0.title, visitedAt: $0.visitedAt)
+        let key = profileID.uuidString
+        var entries = pages[key] ?? []
+        guard entries.count < limit else { return }
+        var known = Set(entries.map(\.address))
+        var didChange = false
+        for page in incoming {
+            guard entries.count < limit else { break }
+            guard !known.contains(page.address) else { continue }
+            known.insert(page.address)
+            entries.append(
+                VisitedPage(id: UUID(), address: page.address, title: page.title, visitedAt: page.visitedAt)
+            )
+            didChange = true
         }
-        pages[profileID.uuidString] = Array(entries)
+        guard didChange else { return }
+        pages[key] = entries
         save()
     }
 
