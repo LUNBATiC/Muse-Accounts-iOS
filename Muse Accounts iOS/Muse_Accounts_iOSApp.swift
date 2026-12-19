@@ -13,6 +13,8 @@ struct Muse_Accounts_iOSApp: App {
                 // The Muse page is always dark, so the native interface is pinned to dark
                 // too rather than flipping to light the moment the system does.
                 .preferredColorScheme(.dark)
+                // Gives every button, toolbar item and card the same tap feedback.
+                .background(WindowTapFeedback())
         }
     }
 }
