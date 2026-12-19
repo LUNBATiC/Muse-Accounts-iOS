@@ -3046,6 +3046,7 @@ struct ContentView: View {
             selectedWorkspace: storedSelectedGroup,
             favoriteFilter: favoriteFilter.rawValue,
             sortOrder: storedSortOrder,
+            isReverseSortEnabled: storedReverseSort,
             visitedPagesFilter: visitedPagesFilter.rawValue,
             lastVisitedFilter: lastVisitedFilter.rawValue
         )
@@ -3080,6 +3081,9 @@ struct ContentView: View {
         }
         if let value = settings.sortOrder, ProfileSortOrder(rawValue: value) != nil {
             storedSortOrder = value
+        }
+        if let value = settings.isReverseSortEnabled {
+            storedReverseSort = value
         }
         if let value = settings.visitedPagesFilter,
            ProfileVisitedPagesFilter(rawValue: value) != nil {
