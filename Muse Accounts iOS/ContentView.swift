@@ -513,6 +513,23 @@ struct ContentView: View {
         storedCollapsedWorkspaceGroups = text
     }
 
+    /// Every workspace section currently known from the saved accounts.
+    private var workspaceSectionNames: Set<String> {
+        Set(store.profiles.map { $0.group.trimmingCharacters(in: .whitespacesAndNewlines) })
+    }
+
+    /// True only when every known workspace section is already collapsed.
+    private var areAllWorkspaceSectionsCollapsed: Bool {
+        let names = workspaceSectionNames
+        return !names.isEmpty && names.isSubset(of: collapsedWorkspaceGroups)
+    }
+
+    private func setAllWorkspaceSectionsCollapsed(_ isCollapsed: Bool) {
+        let names = workspaceSectionNames
+        guard !names.isEmpty else { return }
+        saveCollapsedWorkspaceGroups(isCollapsed ? names : [])
+    }
+
     private func toggleWorkspaceExpansion(_ workspace: String) {
         var collapsed = collapsedWorkspaceGroups
         if collapsed.contains(workspace) {
@@ -1951,6 +1968,19 @@ struct ContentView: View {
                     systemImage: isGroupingByWorkspace ? "folder.badge.minus" : "folder.badge.plus"
                 )
             }
+            Button {
+                Haptics.buttonTap()
+                let shouldExpand = areAllWorkspaceSectionsCollapsed
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    setAllWorkspaceSectionsCollapsed(!shouldExpand)
+                }
+            } label: {
+                Label(
+                    areAllWorkspaceSectionsCollapsed ? "全部展开" : "全部折叠",
+                    systemImage: areAllWorkspaceSectionsCollapsed ? "chevron.down" : "chevron.up"
+                )
+            }
+            .disabled(workspaceSectionNames.isEmpty)
             Button {
                 Haptics.buttonTap()
                 isShowingWorkspaceManager = true
