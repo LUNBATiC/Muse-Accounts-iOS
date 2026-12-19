@@ -345,6 +345,11 @@ struct VisitedPagesSheet: View {
             .sorted { $0.host.localizedCaseInsensitiveCompare($1.host) == .orderedAscending }
     }
 
+    /// True while the search field or site filter narrows the saved pages.
+    private var isNarrowingVisitedPages: Bool {
+        selectedHost != nil || !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     /// The pages the site filter and the search field let through, in the
     /// chosen order: newest first, or grouped by site keeping newest first.
     private var filteredPages: [VisitedPage] {
@@ -491,11 +496,19 @@ struct VisitedPagesSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索页面标题或网址")
             .overlay(alignment: .top) {
-                if !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    Text("\(filteredPages.count) 个匹配")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .padding(.top, 4)
+                if isNarrowingVisitedPages {
+                    VStack(spacing: 2) {
+                        Text("\(filteredPages.count) / \(pages.count) 个页面")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .accessibilityLabel("显示 \(filteredPages.count) 个，共 \(pages.count) 个页面")
+                        if !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            Text("\(filteredPages.count) 个匹配")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.top, 4)
                 }
             }
             .alert("重命名页面", isPresented: $isShowingRenamePrompt) {
