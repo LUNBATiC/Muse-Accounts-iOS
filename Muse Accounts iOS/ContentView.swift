@@ -2829,6 +2829,16 @@ struct ContentView: View {
         .disabled(!hasSavedNote(profile))
         Button {
             Haptics.buttonTap()
+            let note = profile.note.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !note.isEmpty else { return }
+            shareSummaryText = note
+            isShowingShareSheet = true
+        } label: {
+            Label("分享备注", systemImage: "square.and.arrow.up")
+        }
+        .disabled(!hasSavedNote(profile))
+        Button {
+            Haptics.buttonTap()
             if let page = VisitedPageStore.shared.pages(for: profile.id).first {
                 pendingVisitedAddress = PendingVisitedAddress(
                     profileID: profile.id,
