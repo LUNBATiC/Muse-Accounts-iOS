@@ -574,6 +574,9 @@ extension MuseWebView.Coordinator: WKDownloadDelegate {
 
 struct MuseAccountView: View {
     let profile: MuseProfile
+    /// A saved page to load instead of the account's start page, when reopened
+    /// straight from the account's 最近访问 list.
+    var initialAddress: String? = nil
     var onSessionViewClosed: () -> Void = {}
 
     @Environment(\.dismiss) private var dismiss
@@ -608,6 +611,9 @@ struct MuseAccountView: View {
             page.onBack = { dismiss() }
             page.lastUsed = Date()
             MusePagePool.shared.markActive(profile.id)
+            if let initialAddress {
+                page.controls.openAddress(initialAddress)
+            }
             Haptics.accountOpened()
         }
         .onDisappear {

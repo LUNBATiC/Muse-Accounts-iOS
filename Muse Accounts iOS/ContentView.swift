@@ -8,6 +8,7 @@ struct ContentView: View {
     @StateObject private var store = ProfileStore()
     @StateObject private var backgroundStore = AccountListBackgroundStore()
     @State private var navigationPath: [UUID] = []
+    @State private var pendingVisitedAddress: PendingVisitedAddress?
     @AppStorage("muse-accounts:ios:selected-workspace:v1") private var storedSelectedGroup = ""
     @AppStorage("muse-accounts:ios:sort-order:v1") private var storedSortOrder = ProfileSortOrder.name.rawValue
     @AppStorage("muse-accounts:ios:group-by-workspace:v1") private var isGroupingByWorkspace = false
@@ -597,6 +598,9 @@ struct ContentView: View {
                 if let profile = store.profile(with: profileID) {
                     MuseAccountView(
                         profile: profile,
+                        initialAddress: pendingVisitedAddress?.profileID == profileID
+                            ? pendingVisitedAddress?.address
+                            : nil,
                         onSessionViewClosed: { finishPendingSessionClear(profileID) }
                     )
                     .onAppear { store.markOpened(profileID) }
@@ -615,6 +619,9 @@ struct ContentView: View {
                 normalizeSelectedSite()
             }
             .onChange(of: navigationPath) { previousPath, newPath in
+                if newPath.isEmpty {
+                    pendingVisitedAddress = nil
+                }
                 if !previousPath.isEmpty, newPath.isEmpty {
                     Haptics.accountClosed()
                     expandedPreviewIDs.removeAll()
@@ -1135,6 +1142,7 @@ struct ContentView: View {
                     toggleSelection(of: profile)
                 } else {
                     Haptics.accountOpened()
+                    pendingVisitedAddress = nil
                     navigationPath.append(profile.id)
                 }
             } label: {
@@ -2164,6 +2172,19 @@ struct ContentView: View {
         )
         Button {
             Haptics.buttonTap()
+            if let page = VisitedPageStore.shared.pages(for: profile.id).first {
+                pendingVisitedAddress = PendingVisitedAddress(
+                    profileID: profile.id,
+                    address: page.address
+                )
+                navigationPath.append(profile.id)
+            }
+        } label: {
+            Label("打开最近访问的页面", systemImage: "clock.arrow.circlepath")
+        }
+        .disabled(VisitedPageStore.shared.pages(for: profile.id).isEmpty)
+        Button {
+            Haptics.buttonTap()
             UIPasteboard.general.string = profile.siteAddress
         } label: {
             Label("复制网站地址", systemImage: "globe")
@@ -2265,6 +2286,7 @@ struct ContentView: View {
             } else {
                 Button {
                     Haptics.accountOpened()
+                    pendingVisitedAddress = nil
                     navigationPath.append(profile.id)
                 } label: {
                     ProfileRowContent(
@@ -2868,6 +2890,12 @@ private enum ProfilePreviewFilter: String, CaseIterable, Identifiable {
             return "无消息预览"
         }
     }
+}
+
+/// A saved visited page to open once its account page appears.
+private struct PendingVisitedAddress: Equatable {
+    let profileID: UUID
+    let address: String
 }
 
 private enum ProfileVisitedPagesFilter: String, CaseIterable, Identifiable {
