@@ -103,6 +103,15 @@ struct ContentView: View {
     @State private var syncRetryPending = false
     @State private var syncTokenReminderShown = false
     @State private var syncRetryMonitor: NWPathMonitor?
+    @State private var syncRetryAttempt = 0
+    @State private var syncRetryTask: Task<Void, Never>?
+    @State private var pendingCloudRestore: SyncClient.Payload?
+    @State private var pendingCloudRestoreUpdatedAt: Date?
+    @State private var cloudRestoreSummary = ""
+    @State private var isShowingCloudRestoreConfirm = false
+    @State private var isShowingCloudUploadConfirm = false
+    @AppStorage("muse-accounts:ios:last-sync-date:v1") private var lastSyncTimestamp = 0.0
+    @AppStorage("muse-accounts:ios:last-known-profile-count:v1") private var lastKnownProfileCount = 0
 
     private var selectedGroup: String? {
         guard !storedSelectedGroup.isEmpty, groups.contains(storedSelectedGroup) else { return nil }
@@ -644,13 +653,7 @@ struct ContentView: View {
             }
             authenticateForLockIfNeeded()
             startSyncRetryMonitor()
-            if SyncClient.storedToken() != nil {
-                if store.profiles.isEmpty {
-                    _ = await downloadFromSync()
-                } else {
-                    _ = await uploadToSync()
-                }
-            }
+            await automaticSyncOnLaunch()
         }
         .onChange(of: store.profiles) { _, _ in
             saveToICloud()
@@ -1008,6 +1011,27 @@ struct ContentView: View {
         }
         .sheet(isPresented: $isShowingTintSettings) {
             AppTintSettingsView()
+        }
+        .alert("从云端恢复？", isPresented: $isShowingCloudRestoreConfirm) {
+            Button("取消", role: .cancel) {
+                pendingCloudRestore = nil
+                syncStatusMessage = "已取消恢复，本地账号没有改动"
+            }
+            Button("恢复") {
+                confirmCloudRestore()
+            }
+        } message: {
+            Text(cloudRestoreSummary + "\n恢复前会在本地留一份当前账号的备份文件。")
+        }
+        .alert("本地账号变少了，要上传覆盖云端吗？", isPresented: $isShowingCloudUploadConfirm) {
+            Button("取消", role: .cancel) {
+                syncStatusMessage = "已取消上传，云端备份保持不变"
+            }
+            Button("上传") {
+                Task { _ = await uploadToSync() }
+            }
+        } message: {
+            Text("本地账号从 \(lastKnownProfileCount) 个变成 \(store.profileCount) 个，可能误删了账号。上传会用本地列表覆盖云端备份。")
         }
         .tint(AppTint(rawValue: appTintName)?.color ?? AppTint.purple.color)
     }
@@ -3466,6 +3490,10 @@ struct ContentView: View {
                 SyncClient.Payload(accounts: store.profiles, settings: currentAppSettingsBackup)
             )
             syncRetryPending = false
+            syncRetryAttempt = 0
+            syncRetryTask?.cancel()
+            lastSyncTimestamp = Date().timeIntervalSince1970
+            lastKnownProfileCount = store.profileCount
             let message = "已同步 \(syncTimeText())"
             syncStatusMessage = message
             return message
@@ -3473,38 +3501,103 @@ struct ContentView: View {
             let message = syncFailureDescription(error)
             syncRetryPending = true
             syncStatusMessage = message
+            scheduleRetryAfterFailure()
             return message
         }
     }
 
-    private func downloadFromSync() async -> String {
+    /// Tries a failed upload again after a minute, then five, then every fifteen
+    /// minutes, so the cloud does not stay behind silently.
+    private func scheduleRetryAfterFailure() {
+        syncRetryAttempt += 1
+        let delay: TimeInterval
+        switch syncRetryAttempt {
+        case 1: delay = 60
+        case 2: delay = 300
+        default: delay = 900
+        }
+        syncRetryTask?.cancel()
+        syncRetryTask = Task {
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled else { return }
+            if syncRetryPending {
+                _ = await uploadToSync()
+            }
+        }
+    }
+
+    /// Looks at what a cloud restore would do and asks the user to confirm
+    /// before any local account is replaced. An automatic restore is only asked
+    /// for when the local list is empty, and it never uploads over the cloud.
+    private func requestCloudRestore(isAutomatic: Bool) async -> String {
         guard SyncClient.storedToken() != nil else {
             syncStatusMessage = "未登录"
             return "请先登录云同步"
         }
         do {
-            if let payload = try await SyncClient.fetchPayload() {
-                store.replaceFromSync(payload.accounts)
-                if let settings = payload.settings {
-                    applyImportedSettings(settings)
+            let remote = try await SyncClient.fetchRemoteData()
+            guard let payload = remote.payload, !payload.accounts.isEmpty else {
+                if !isAutomatic {
+                    syncStatusMessage = "云端还没有备份"
                 }
-                let message = "已同步 \(syncTimeText())"
-                syncStatusMessage = message
-                return message
-            } else {
-                try await SyncClient.upload(
-                    SyncClient.Payload(accounts: store.profiles, settings: currentAppSettingsBackup)
-                )
-                syncRetryPending = false
-                let message = "已同步 \(syncTimeText())"
+                return "云端还没有备份"
+            }
+            if isAutomatic, lastSyncTimestamp > 0, let remoteDate = remote.updatedAt,
+               remoteDate.timeIntervalSince1970 <= lastSyncTimestamp {
+                let message = "云端没有比本地更新的备份"
                 syncStatusMessage = message
                 return message
             }
+            pendingCloudRestore = payload
+            pendingCloudRestoreUpdatedAt = remote.updatedAt
+            let localOnly = store.profiles.filter { local in
+                !payload.accounts.contains { $0.name == local.name && $0.group == local.group }
+            }.count
+            cloudRestoreSummary = "云端有 \(payload.accounts.count) 个账号，本地有 \(store.profileCount) 个账号；本地有而云端没有的 \(localOnly) 个账号会被替换掉。"
+            isShowingCloudRestoreConfirm = true
+            syncStatusMessage = "请确认是否从云端恢复 \(payload.accounts.count) 个账号"
+            return syncStatusMessage
         } catch {
             let message = syncFailureDescription(error)
             syncStatusMessage = message
             return message
         }
+    }
+
+    /// Replaces the local accounts with the cloud backup after confirmation,
+    /// keeping a copy of the current list first so it can be recovered by hand.
+    private func confirmCloudRestore() {
+        guard let payload = pendingCloudRestore else { return }
+        pendingCloudRestore = nil
+        store.backUpBeforeRestore()
+        store.replaceFromSync(payload.accounts)
+        if let settings = payload.settings {
+            applyImportedSettings(settings)
+        }
+        lastSyncTimestamp = pendingCloudRestoreUpdatedAt?.timeIntervalSince1970 ?? Date().timeIntervalSince1970
+        lastKnownProfileCount = store.profileCount
+        syncStatusMessage = "已同步 \(syncTimeText())"
+    }
+
+    private func downloadFromSync() async -> String {
+        await requestCloudRestore(isAutomatic: false)
+    }
+
+    /// What to do with the cloud when the app starts: restore when the local
+    /// list is empty, ask before uploading when the list suddenly shrank, and
+    /// upload normally otherwise.
+    private func automaticSyncOnLaunch() async {
+        guard SyncClient.storedToken() != nil else { return }
+        if store.profiles.isEmpty {
+            _ = await requestCloudRestore(isAutomatic: true)
+            return
+        }
+        if lastKnownProfileCount >= 3, store.profileCount * 2 < lastKnownProfileCount {
+            isShowingCloudUploadConfirm = true
+            syncStatusMessage = "本地账号从 \(lastKnownProfileCount) 个变成 \(store.profileCount) 个，确认后才会上传覆盖云端"
+            return
+        }
+        _ = await uploadToSync()
     }
 
     /// Watches for the network coming back so a failed automatic upload can be

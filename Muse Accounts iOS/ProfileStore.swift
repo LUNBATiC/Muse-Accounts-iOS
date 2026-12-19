@@ -387,6 +387,26 @@ final class ProfileStore: ObservableObject {
         saveProfiles()
     }
 
+    /// The number of saved accounts, used to notice a sudden drop before an
+    /// automatic upload could overwrite the cloud backup.
+    var profileCount: Int { profiles.count }
+
+    /// Keeps a copy of the current accounts file before a cloud download
+    /// replaces it, so the old list can be recovered by hand if needed.
+    @discardableResult
+    func backUpBeforeRestore() -> URL? {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd-HHmmss"
+        let name = "muse-accounts-profiles-v1-before-restore-\(formatter.string(from: Date())).json"
+        let destination = storageURL.deletingLastPathComponent().appendingPathComponent(name)
+        do {
+            try FileManager.default.copyItem(at: storageURL, to: destination)
+            return destination
+        } catch {
+            return nil
+        }
+    }
+
     func markOpened(_ id: UUID) {
         guard let index = profiles.firstIndex(where: { $0.id == id }) else { return }
         profiles[index].hasBeenOpened = true

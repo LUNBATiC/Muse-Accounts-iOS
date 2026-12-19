@@ -144,8 +144,16 @@ enum SyncClient {
         try await authRequest(path: "/api/auth/login", email: email, password: password)
     }
 
-    static func fetchPayload() async throws -> Payload? {
-        guard let token = storedToken() else { return nil }
+    /// What the server holds: the saved backup and when it was last changed.
+    struct RemoteData {
+        let payload: Payload?
+        let updatedAt: Date?
+    }
+
+    private static let isoFormatter = ISO8601DateFormatter()
+
+    static func fetchRemoteData() async throws -> RemoteData {
+        guard let token = storedToken() else { return RemoteData(payload: nil, updatedAt: nil) }
         var request = URLRequest(url: baseURL.appendingPathComponent("/api/data"))
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         let (data, response) = try await URLSession.shared.data(for: request)
@@ -157,14 +165,25 @@ enum SyncClient {
         guard status == 200 else {
             throw SyncFailure(message: errorMessage(from: data, status: status))
         }
-        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let rawData = object["data"], !(rawData is NSNull) else {
-            return nil
+        guard let body = try? JSONDecoder().decode(DataResponse.self, from: data) else {
+            return RemoteData(payload: nil, updatedAt: nil)
         }
-        let payloadData = try JSONSerialization.data(withJSONObject: rawData)
+        let updatedAt = body.updated_at.flatMap { isoFormatter.date(from: $0) }
+        guard let rawData = body.data else {
+            return RemoteData(payload: nil, updatedAt: updatedAt)
+        }
+        let rawValue = rawData.anyValue
+        guard !(rawValue is NSNull) else {
+            return RemoteData(payload: nil, updatedAt: updatedAt)
+        }
+        let payloadData = try JSONSerialization.data(withJSONObject: rawValue)
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        return try decoder.decode(Payload.self, from: payloadData)
+        return RemoteData(payload: try decoder.decode(Payload.self, from: payloadData), updatedAt: updatedAt)
+    }
+
+    static func fetchPayload() async throws -> Payload? {
+        try await fetchRemoteData().payload
     }
 
     static func upload(_ payload: Payload) async throws {
