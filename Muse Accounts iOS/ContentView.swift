@@ -2265,6 +2265,16 @@ struct ContentView: View {
                     .disabled(selectedProfileIDs.isEmpty)
 
                     Button {
+                        applyBatchArchive()
+                    } label: {
+                        Label(
+                            shouldUnarchiveSelection ? "取消归档" : "归档",
+                            systemImage: shouldUnarchiveSelection ? "archivebox.fill" : "archivebox"
+                        )
+                    }
+                    .disabled(selectedProfileIDs.isEmpty)
+
+                    Button {
                         moveWorkspaceName = ""
                         isShowingMoveWorkspacePrompt = true
                     } label: {
@@ -2386,6 +2396,13 @@ struct ContentView: View {
         selectedProfileIDs = []
     }
 
+    /// True only when every selected account is already archived, so the same
+    /// button then unarchives them all.
+    private var shouldUnarchiveSelection: Bool {
+        let selected = store.profiles.filter { selectedProfileIDs.contains($0.id) }
+        return !selected.isEmpty && selected.allSatisfy(\.isArchived)
+    }
+
     /// True only when every selected account is already pinned, so the same
     /// button then unpins them all.
     private var shouldUnpinSelection: Bool {
@@ -2432,6 +2449,17 @@ struct ContentView: View {
         batchFavoriteMessage = isPinned
             ? "已置顶 \(selected.count) 个账号"
             : "已取消 \(selected.count) 个账号的置顶"
+    }
+
+    private func applyBatchArchive() {
+        let selected = store.profiles.filter { selectedProfileIDs.contains($0.id) }
+        guard !selected.isEmpty else { return }
+        let isArchived = !selected.allSatisfy(\.isArchived)
+        store.setArchived(selectedProfileIDs, isArchived: isArchived)
+        endSelection()
+        batchFavoriteMessage = isArchived
+            ? "已归档 \(selected.count) 个账号"
+            : "已取消 \(selected.count) 个账号的归档"
     }
 
     private func applyBatchFavorite(_ isFavorite: Bool) {

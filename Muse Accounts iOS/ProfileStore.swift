@@ -102,6 +102,21 @@ final class ProfileStore: ObservableObject {
         saveProfiles()
     }
 
+    /// Archives or unarchives the given profiles at once, leaving every other
+    /// detail and saved Muse session untouched.
+    func setArchived(_ profileIDs: Set<UUID>, isArchived: Bool) {
+        guard !profileIDs.isEmpty else { return }
+        var didChange = false
+        for index in profiles.indices where profileIDs.contains(profiles[index].id) {
+            if profiles[index].isArchived != isArchived {
+                profiles[index].isArchived = isArchived
+                didChange = true
+            }
+        }
+        guard didChange else { return }
+        saveProfiles()
+    }
+
     /// Pins a profile to the top of the list, or unpins it again.
     func togglePin(_ id: UUID) {
         guard let index = profiles.firstIndex(where: { $0.id == id }) else { return }
