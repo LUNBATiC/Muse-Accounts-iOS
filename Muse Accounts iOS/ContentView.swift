@@ -1872,6 +1872,14 @@ struct ContentView: View {
                         Label("复制摘要", systemImage: "list.bullet.clipboard")
                     }
                     .disabled(selectedProfileIDs.isEmpty)
+
+                    Button {
+                        Haptics.buttonTap()
+                        shareSelectedSummaries()
+                    } label: {
+                        Label("分享所选", systemImage: "square.and.arrow.up")
+                    }
+                    .disabled(selectedProfileIDs.isEmpty)
                 }
 
                 Section("Muse 会话") {
@@ -2316,6 +2324,15 @@ struct ContentView: View {
         UIPasteboard.general.string = text
         endSelection()
         batchFavoriteMessage = "已复制 \(selected.count) 个账号摘要"
+    }
+
+    /// Shares the summary of every selected profile as plain text, in the
+    /// same order they appear in the current list.
+    private func shareSelectedSummaries() {
+        let selected = store.profiles.filter { selectedProfileIDs.contains($0.id) }
+        guard !selected.isEmpty else { return }
+        shareSummaryText = selected.map { profileSummary($0) }.joined(separator: "\n\n")
+        isShowingShareSheet = true
     }
 
     private func normalizeSelectedGroup() {
