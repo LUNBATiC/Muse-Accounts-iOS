@@ -1,0 +1,67 @@
+name: Diagnose launch
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  diagnose:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build for simulator
+        run: |
+          xcodebuild \
+            -project "Muse Accounts iOS.xcodeproj" \
+            -scheme "Muse Accounts iOS" \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/DD" \
+            IPHONEOS_DEPLOYMENT_TARGET=17.0 \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Launch in simulator and capture logs
+        run: |
+          set +e
+          RUNTIME=$(python3 - <<'PY'
+import json, subprocess
+data = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "runtimes", "-j"]))
+ios = [r for r in data["runtimes"] if r.get("platform") == "iOS" and r.get("isAvailable")]
+print(ios[-1]["identifier"] if ios else "")
+PY
+)
+          echo "Runtime: $RUNTIME"
+          DEVICE=$(xcrun simctl create "Diagnose" "com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro" "$RUNTIME")
+          echo "Device: $DEVICE"
+          xcrun simctl boot "$DEVICE"
+          xcrun simctl bootstatus "$DEVICE" -b
+          APP=$(find "$RUNNER_TEMP/DD/Build/Products/Debug-iphonesimulator" -maxdepth 1 -name "*.app" | head -1)
+          echo "App: $APP"
+          xcrun simctl install "$DEVICE" "$APP"
+          xcrun simctl spawn "$DEVICE" log stream --level debug --style compact --predicate 'process == "Muse Accounts iOS"' > "$RUNNER_TEMP/sim.log" 2>&1 &
+          LOG_PID=$!
+          sleep 3
+          echo "--- launch ---"
+          xcrun simctl launch "$DEVICE" com.organizationName.Muse-Accounts-iOS
+          sleep 10
+          kill $LOG_PID
+          echo "--- app process ---"
+          xcrun simctl spawn "$DEVICE" launchctl list | grep -i muse
+          echo "--- sim log ---"
+          tail -n 250 "$RUNNER_TEMP/sim.log"
+          echo "--- crash reports ---"
+          ls -lt ~/Library/Logs/DiagnosticReports/ 2>/dev/null | head -20
+          for f in $(ls -t ~/Library/Logs/DiagnosticReports/*.ips 2>/dev/null | head -3); do
+            echo "=== $f ==="
+            head -c 12000 "$f"
+          done
+          echo "--- simulator device logs ---"
+          find "$HOME/Library/Developer/CoreSimulator/Devices/$DEVICE" -name "*.ips" 2>/dev/null | head -5
+          cat "$HOME"/Library/Logs/CoreSimulator/"$DEVICE"/*.ips 2>/dev/null | head -c 12000
