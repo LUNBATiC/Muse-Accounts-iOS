@@ -257,6 +257,13 @@ struct VisitedPagesTextDocument: FileDocument {
     }
 }
 
+/// One site the saved pages use, with how many pages belong to it.
+private struct VisitedPageSite: Identifiable {
+    let host: String
+    let count: Int
+    var id: String { host }
+}
+
 /// The pages one account has visited, so one can be reopened in a tap.
 struct VisitedPagesSheet: View {
     let profile: MuseProfile
@@ -265,6 +272,8 @@ struct VisitedPagesSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var pages: [VisitedPage] = []
     @State private var searchText = ""
+    /// The site the list is narrowed to, or nil for all sites.
+    @State private var selectedHost: String?
     /// Set for a moment after an address is copied, so the tap has a visible result.
     @State private var copyNotice: String?
     @State private var shareText = ""
@@ -272,13 +281,26 @@ struct VisitedPagesSheet: View {
     @State private var exportDocument = VisitedPagesTextDocument()
     @State private var isExporting = false
 
-    /// The pages the search field lets through, in the same newest-first order.
+    /// Each site the saved pages use, with how many pages belong to it.
+    private var siteCounts: [VisitedPageSite] {
+        var counts: [String: Int] = [:]
+        for page in pages {
+            counts[page.host, default: 0] += 1
+        }
+        return counts
+            .map { VisitedPageSite(host: $0.key, count: $0.value) }
+            .sorted { $0.host.localizedCaseInsensitiveCompare($1.host) == .orderedAscending }
+    }
+
+    /// The pages the site filter and the search field let through,
+    /// in the same newest-first order.
     private var filteredPages: [VisitedPage] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return pages }
         let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]
         return pages.filter { page in
-            page.displayTitle.range(of: query, options: options) != nil
+            guard selectedHost == nil || page.host == selectedHost else { return false }
+            guard !query.isEmpty else { return true }
+            return page.displayTitle.range(of: query, options: options) != nil
                 || page.host.range(of: query, options: options) != nil
                 || page.address.range(of: query, options: options) != nil
         }
@@ -384,6 +406,32 @@ struct VisitedPagesSheet: View {
             }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
+                    Menu {
+                        Button {
+                            selectedHost = nil
+                        } label: {
+                            Label(
+                                "全部网站（\(pages.count)）",
+                                systemImage: selectedHost == nil ? "checkmark" : "globe"
+                            )
+                        }
+                        ForEach(siteCounts) { site in
+                            Button {
+                                selectedHost = site.host
+                            } label: {
+                                Label(
+                                    "\(site.host)（\(site.count)）",
+                                    systemImage: selectedHost == site.host ? "checkmark" : "globe"
+                                )
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "globe")
+                    }
+                    .disabled(pages.isEmpty)
+                    .accessibilityLabel(selectedHost.map { "筛选网站：\($0)" } ?? "筛选网站")
+                }
+                ToolbarItem(placement: .topBarLeading) {
                     Button("分享") {
                         shareText = pages
                             .map { "\($0.displayTitle)｜\($0.address)" }
@@ -396,6 +444,7 @@ struct VisitedPagesSheet: View {
                     Button("清除") {
                         VisitedPageStore.shared.clear(profileID: profile.id)
                         pages = []
+                        selectedHost = nil
                     }
                     .disabled(pages.isEmpty)
                 }
@@ -461,6 +510,9 @@ struct VisitedPagesSheet: View {
         VisitedPageStore.shared.remove(profileID: profile.id, pageID: page.id)
         withAnimation {
             pages.removeAll { $0.id == page.id }
+            if let selectedHost, !pages.contains(where: { $0.host == selectedHost }) {
+                self.selectedHost = nil
+            }
         }
     }
 
