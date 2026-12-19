@@ -1605,6 +1605,26 @@ struct ContentView: View {
                 .padding(8)
                 .accessibilityLabel(profile.pinnedAt != nil ? "取消置顶" : "置顶")
             }
+
+            if !isSelectingProfiles {
+                HStack {
+                    Spacer()
+                    Button {
+                        Haptics.buttonTap()
+                        editNoteText = profile.note
+                        profileToEditNote = profile
+                    } label: {
+                        Image(systemName: "pencil")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .padding(7)
+                            .background(.regularMaterial, in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("编辑备注")
+                }
+                .padding(8)
+            }
         }
         .contextMenu {
             if !isSelectingProfiles {
