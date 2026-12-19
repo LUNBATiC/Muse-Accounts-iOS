@@ -20,6 +20,10 @@ struct AccountListSettingsView: View {
     @AppStorage("muse-accounts:ios:preview-expiry:v1")
     private var storedPreviewExpiry = PreviewExpiry.never.rawValue
 
+    /// Accounts that currently have saved visited pages, read when the sheet opens.
+    @State private var visitedPagesAccountCount = 0
+    @State private var isShowingClearVisitedPagesConfirmation = false
+
     var body: some View {
         NavigationStack {
             Form {
@@ -62,6 +66,20 @@ struct AccountListSettingsView: View {
                 }
 
                 Section {
+                    Button(role: .destructive) {
+                        isShowingClearVisitedPagesConfirmation = true
+                    } label: {
+                        Label("清除全部最近访问", systemImage: "eraser")
+                    }
+                    .disabled(visitedPagesAccountCount == 0)
+                } header: {
+                    Text("最近访问")
+                } footer: {
+                    Text("清除每个账号保存的最近访问页面，账号名称、备注、工作区、收藏、头像、置顶状态、消息预览、最近打开时间和 Muse 会话都会保留。")
+                    Text("现在有 \(visitedPagesAccountCount) 个账号保存了最近访问页面。")
+                }
+
+                Section {
                     Toggle(isOn: privacyLockBinding) {
                         Label("隐私锁", systemImage: "lock.shield")
                     }
@@ -100,6 +118,22 @@ struct AccountListSettingsView: View {
                         dismiss()
                     }
                 }
+            }
+            .onAppear {
+                visitedPagesAccountCount = VisitedPageStore.shared.accountsWithPagesCount
+            }
+            .confirmationDialog(
+                "清除 \(visitedPagesAccountCount) 个账号的最近访问？",
+                isPresented: $isShowingClearVisitedPagesConfirmation,
+                titleVisibility: .visible
+            ) {
+                Button("清除最近访问", role: .destructive) {
+                    VisitedPageStore.shared.clearAll()
+                    visitedPagesAccountCount = 0
+                }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("这只会清除每个账号保存的最近访问页面；账号名称、备注、工作区、收藏、头像、置顶状态、消息预览、最近打开时间和 Muse 会话都会保留。")
             }
         }
     }
