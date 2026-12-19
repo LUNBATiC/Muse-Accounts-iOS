@@ -31,6 +31,7 @@ struct ContentView: View {
     @AppStorage("muse-accounts:ios:last-visited-filter:v1") private var storedLastVisitedFilter = ProfileLastVisitedFilter.all.rawValue
     @AppStorage("muse-accounts:ios:visited-pages-filter:v1") private var storedVisitedPagesFilter = ProfileVisitedPagesFilter.all.rawValue
     @State private var searchText = ""
+    @State private var noteFilter = ProfileNoteFilter.all
     @State private var isSearching = false
     @AppStorage("muse-accounts:ios:archived-filter:v1") private var storedArchivedFilter = ProfileArchivedFilter.active.rawValue
     @FocusState private var isSearchFieldFocused: Bool
@@ -208,6 +209,21 @@ struct ContentView: View {
         }
     }
 
+    private func hasSavedNote(_ profile: MuseProfile) -> Bool {
+        !profile.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private func matchesNoteFilter(_ profile: MuseProfile) -> Bool {
+        switch noteFilter {
+        case .all:
+            return true
+        case .withNote:
+            return hasSavedNote(profile)
+        case .withoutNote:
+            return !hasSavedNote(profile)
+        }
+    }
+
     /// True when the account holds at least one saved page in 最近访问.
     private func hasSavedVisitedPages(_ profile: MuseProfile) -> Bool {
         !VisitedPageStore.shared.pages(for: profile.id).isEmpty
@@ -279,6 +295,7 @@ struct ContentView: View {
             || activeSiteHost != nil
             || activeVisitedPageSiteHost != nil
             || previewFilter != .all
+            || noteFilter != .all
             || lastOpenedFilter != .all
             || visitedPagesFilter != .all
             || lastVisitedFilter != .all
@@ -296,6 +313,7 @@ struct ContentView: View {
         storedSelectedSiteHost = ""
         storedVisitedSiteHost = ""
         storedPreviewFilter = ProfilePreviewFilter.all.rawValue
+        noteFilter = ProfileNoteFilter.all
         storedLastOpenedFilter = ProfileLastOpenedFilter.all.rawValue
         storedVisitedPagesFilter = ProfileVisitedPagesFilter.all.rawValue
         storedLastVisitedFilter = ProfileLastVisitedFilter.all.rawValue
@@ -382,6 +400,7 @@ struct ContentView: View {
                     && (activeSiteHost == nil || profile.siteHost == activeSiteHost)
                     && matchesVisitedPageSiteFilter(profile)
                     && matchesPreviewFilter(profile)
+                    && matchesNoteFilter(profile)
                     && matchesVisitedPagesFilter(profile)
                     && matchesLastOpenedFilter(profile)
                     && matchesLastVisitedFilter(profile)
@@ -1116,6 +1135,7 @@ struct ContentView: View {
                 siteFilterMenu
                 visitedPageSiteFilterMenu
                 previewFilterMenu
+                noteFilterMenu
                 lastOpenedFilterMenu
                 visitedPagesFilterMenu
                 lastVisitedFilterMenu
@@ -1699,6 +1719,27 @@ struct ContentView: View {
                 .foregroundStyle(previewFilter == .all ? Color.primary : Color.accentColor)
         }
         .accessibilityLabel("按消息预览筛选：\(previewFilter.title)")
+    }
+
+    private var noteFilterMenu: some View {
+        Menu {
+            ForEach(ProfileNoteFilter.allCases) { filter in
+                Button {
+                    Haptics.selectionChanged()
+                    noteFilter = filter
+                } label: {
+                    if noteFilter == filter {
+                        Label(filter.title, systemImage: "checkmark")
+                    } else {
+                        Text(filter.title)
+                    }
+                }
+            }
+        } label: {
+            Image(systemName: noteFilter == .all ? "note.text" : "note.text.badge.plus")
+                .foregroundStyle(noteFilter == .all ? Color.primary : Color.accentColor)
+        }
+        .accessibilityLabel("按备注筛选：\(noteFilter.title)")
     }
 
     private var lastOpenedFilterMenu: some View {
@@ -3664,6 +3705,25 @@ private enum ProfilePreviewFilter: String, CaseIterable, Identifiable {
 private struct PendingVisitedAddress: Equatable {
     let profileID: UUID
     let address: String
+}
+
+private enum ProfileNoteFilter: String, CaseIterable, Identifiable {
+    case all
+    case withNote
+    case withoutNote
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .all:
+            return "全部账号"
+        case .withNote:
+            return "有备注"
+        case .withoutNote:
+            return "无备注"
+        }
+    }
 }
 
 private enum ProfileVisitedPagesFilter: String, CaseIterable, Identifiable {
