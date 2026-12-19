@@ -201,11 +201,6 @@ struct ContentView: View {
         visibleProfiles.filter { $0.latestMessagePreview != nil }.count
     }
 
-    /// The accounts holding a cached preview, regardless of the filters.
-    private var totalPreviewCount: Int {
-        store.profiles.filter { $0.latestMessagePreview != nil }.count
-    }
-
     private var visibleProfiles: [MuseProfile] {
         let manualPositions = Dictionary(
             uniqueKeysWithValues: store.profiles.enumerated().map { ($0.element.id, $0.offset) }
@@ -614,7 +609,7 @@ struct ContentView: View {
                 storedMessagePreviewLength: $storedMessagePreviewLength,
                 isPrivacyLockEnabled: $isPrivacyLockEnabled,
                 isPrivacyLockAvailable: ProfilePrivacyLock.isAvailable,
-                accountsWithPreviewCount: totalPreviewCount
+                accountsWithPreviewCount: visiblePreviewCount
             )
         }
         .sheet(isPresented: $isShowingWorkspaceManager) {
