@@ -1850,6 +1850,16 @@ struct ContentView: View {
 
             Button {
                 Haptics.buttonTap()
+                prepareSelectedExport()
+            } label: {
+                Label("导出所选", systemImage: "square.and.arrow.up")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .disabled(selectedProfileIDs.isEmpty)
+
+            Button {
+                Haptics.buttonTap()
                 copySelectedSummaries()
             } label: {
                 Label("复制摘要", systemImage: "list.bullet.clipboard")
@@ -2368,6 +2378,24 @@ struct ContentView: View {
             )
             backupExportFilename = "Muse-Accounts-Visible"
             isExportingBackup = true
+        } catch {
+            presentBackupError(error)
+        }
+    }
+
+    /// Exports only the selected profiles in multi-select mode.
+    private func prepareSelectedExport() {
+        let selected = store.profiles.filter { selectedProfileIDs.contains($0.id) }
+        guard !selected.isEmpty else { return }
+        do {
+            backupDocument = try ProfileBackupDocument(
+                profiles: selected,
+                settings: currentAppSettingsBackup
+            )
+            backupExportFilename = "Muse-Accounts-Selected"
+            isExportingBackup = true
+            endSelection()
+            batchFavoriteMessage = "已导出 \(selected.count) 个账号"
         } catch {
             presentBackupError(error)
         }
