@@ -227,6 +227,20 @@ final class ProfileStore: ObservableObject {
         saveProfiles()
     }
 
+    /// Hides or shows the cached latest message for the given profiles only,
+    /// using the same per-account state as each card's own preview switch.
+    func setMessagePreviewsHidden(_ hidden: Bool, for profileIDs: Set<UUID>) {
+        guard !profileIDs.isEmpty else { return }
+        var didChange = false
+        for index in profiles.indices where profileIDs.contains(profiles[index].id) {
+            guard profiles[index].isMessagePreviewHidden != hidden else { continue }
+            profiles[index].isMessagePreviewHidden = hidden
+            didChange = true
+        }
+        guard didChange else { return }
+        saveProfiles()
+    }
+
     /// Clears every cached latest message and its update time. Names, notes,
     /// workspaces, favorites, avatars and Muse sessions are left as they are.
     func clearAllMessagePreviews() {

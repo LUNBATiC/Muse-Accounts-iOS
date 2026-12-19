@@ -1827,6 +1827,18 @@ struct ContentView: View {
             .buttonStyle(.bordered)
             .disabled(selectedProfileIDs.isEmpty)
 
+            Button {
+                applyBatchPreviewVisibility()
+            } label: {
+                Label(
+                    shouldShowPreviewsSelection ? "显示预览" : "隐藏预览",
+                    systemImage: shouldShowPreviewsSelection ? "eye" : "eye.slash"
+                )
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .disabled(selectedProfileIDs.isEmpty)
+
             Button(role: .destructive) {
                 isShowingBatchClearConfirmation = true
             } label: {
@@ -1903,6 +1915,23 @@ struct ContentView: View {
     private var shouldUnpinSelection: Bool {
         let selected = store.profiles.filter { selectedProfileIDs.contains($0.id) }
         return !selected.isEmpty && selected.allSatisfy { $0.pinnedAt != nil }
+    }
+
+    /// Every selected account already has its preview hidden, so the action shows them.
+    private var shouldShowPreviewsSelection: Bool {
+        let selected = store.profiles.filter { selectedProfileIDs.contains($0.id) }
+        return !selected.isEmpty && selected.allSatisfy { $0.isMessagePreviewHidden }
+    }
+
+    private func applyBatchPreviewVisibility() {
+        let selected = store.profiles.filter { selectedProfileIDs.contains($0.id) }
+        guard !selected.isEmpty else { return }
+        let hidden = !selected.allSatisfy { $0.isMessagePreviewHidden }
+        store.setMessagePreviewsHidden(hidden, for: selectedProfileIDs)
+        endSelection()
+        batchFavoriteMessage = hidden
+            ? "已隐藏 \(selected.count) 个账号的消息预览"
+            : "已显示 \(selected.count) 个账号的消息预览"
     }
 
     private func applyBatchPin() {
