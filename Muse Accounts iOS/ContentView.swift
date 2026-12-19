@@ -2160,6 +2160,11 @@ struct ContentView: View {
                 Label("当前列表有预览：\(visiblePreviewCount) 个账号", systemImage: "text.bubble")
             }
             .disabled(true)
+            Button {
+            } label: {
+                Label("当前列表有备注：\(visibleAccountsWithNoteCount) 个账号", systemImage: "note.text")
+            }
+            .disabled(true)
             Divider()
             Button {
                 Haptics.buttonTap()
