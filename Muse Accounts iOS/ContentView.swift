@@ -59,6 +59,9 @@ struct ContentView: View {
     @State private var isShowingSettings = false
     @State private var isShowingBackgroundSettings = false
     @State private var batchFavoriteMessage: String?
+    @State private var undoDeletedProfiles: [MuseProfile]?
+    @State private var undoNoticeMessage: String?
+    @State private var undoNoticeToken: UUID?
     @State private var isShowingMoveWorkspacePrompt = false
     @State private var moveWorkspaceName = ""
     @State private var profileToDelete: MuseProfile?
@@ -664,18 +667,7 @@ struct ContentView: View {
                 }
             }
             .safeAreaInset(edge: .bottom) {
-                if isSelectingProfiles {
-                    selectionActionsBar
-                } else if let batchFavoriteMessage {
-                    Text(batchFavoriteMessage)
-                        .font(.footnote.weight(.medium))
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
-                        .background(.regularMaterial, in: Capsule())
-                        .padding(.bottom, 8)
-                        .transition(.opacity.combined(with: .move(edge: .bottom)))
-                        .accessibilityAddTraits(.isStaticText)
-                }
+                listBottomNotice
             }
             .toolbar {
                 accountListToolbar
@@ -790,6 +782,7 @@ struct ContentView: View {
             Button("删除账号", role: .destructive) {
                 if let profileToDelete {
                     store.delete(profileToDelete.id)
+                    presentUndoNotice(for: [profileToDelete])
                 }
                 profileToDelete = nil
             }
@@ -2074,6 +2067,40 @@ struct ContentView: View {
         .presentationDragIndicator(.hidden)
     }
 
+    @ViewBuilder
+    private var listBottomNotice: some View {
+        if isSelectingProfiles {
+            selectionActionsBar
+        } else if let undoNoticeMessage {
+            HStack(spacing: 12) {
+                Text(undoNoticeMessage)
+                    .font(.footnote.weight(.medium))
+                if undoDeletedProfiles != nil {
+                    Button("撤销") {
+                        undoLastDeletion()
+                    }
+                    .font(.footnote.weight(.semibold))
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("撤销删除账号")
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .background(.regularMaterial, in: Capsule())
+            .padding(.bottom, 8)
+            .transition(.opacity.combined(with: .move(edge: .bottom)))
+        } else if let batchFavoriteMessage {
+            Text(batchFavoriteMessage)
+                .font(.footnote.weight(.medium))
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .background(.regularMaterial, in: Capsule())
+                .padding(.bottom, 8)
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
+                .accessibilityAddTraits(.isStaticText)
+        }
+    }
+
     private var selectionActionsBar: some View {
         VStack(spacing: 10) {
             // The switches used most in a batch stay one tap away.
@@ -2660,6 +2687,44 @@ struct ContentView: View {
         endSelection()
         for profile in selected {
             store.delete(profile.id)
+        }
+        presentUndoNotice(for: selected)
+    }
+
+    /// Shows the undoable deletion notice for a few seconds, replacing any
+    /// earlier one that was still waiting to be undone.
+    private func presentUndoNotice(for deletedProfiles: [MuseProfile]) {
+        guard !deletedProfiles.isEmpty else { return }
+        let token = UUID()
+        let message = deletedProfiles.count == 1
+            ? "已删除「\(deletedProfiles[0].name)」"
+            : "已删除 \(deletedProfiles.count) 个账号"
+        undoDeletedProfiles = deletedProfiles
+        undoNoticeToken = token
+        withAnimation {
+            undoNoticeMessage = message
+        }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(3))
+            guard undoNoticeToken == token else { return }
+            undoNoticeToken = nil
+            undoDeletedProfiles = nil
+            withAnimation {
+                undoNoticeMessage = nil
+            }
+        }
+    }
+
+    /// Puts the profiles from the latest deletion back, each with a fresh ID and
+    /// an empty independent Muse session, leaving every other account alone.
+    private func undoLastDeletion() {
+        guard let deletedProfiles = undoDeletedProfiles, !deletedProfiles.isEmpty else { return }
+        Haptics.buttonTap()
+        store.restoreDeletedProfiles(deletedProfiles)
+        undoNoticeToken = nil
+        undoDeletedProfiles = nil
+        withAnimation {
+            undoNoticeMessage = nil
         }
     }
 

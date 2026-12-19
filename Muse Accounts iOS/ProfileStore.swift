@@ -317,6 +317,28 @@ final class ProfileStore: ObservableObject {
             )
     }
 
+    /// Puts deleted profiles back with fresh IDs and empty independent Muse
+    /// sessions, keeping the profile details they were deleted with.
+    func restoreDeletedProfiles(_ deletedProfiles: [MuseProfile]) {
+        guard !deletedProfiles.isEmpty else { return }
+        let restored = deletedProfiles.map { original in
+            MuseProfile(
+                name: original.name,
+                note: original.note,
+                group: original.group,
+                isFavorite: original.isFavorite,
+                avatarData: original.avatarData,
+                latestMessagePreview: original.latestMessagePreview,
+                latestMessagePreviewUpdatedAt: original.latestMessagePreviewUpdatedAt,
+                isMessagePreviewHidden: original.isMessagePreviewHidden,
+                siteAddress: original.siteAddress,
+                pinnedAt: original.pinnedAt
+            )
+        }
+        profiles.append(contentsOf: restored)
+        saveProfiles()
+    }
+
     func delete(_ id: UUID) {
         MusePagePool.shared.evict(id)
         VisitedPageStore.shared.clear(profileID: id)
