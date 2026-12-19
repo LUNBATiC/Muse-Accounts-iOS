@@ -80,6 +80,8 @@ struct ContentView: View {
     @State private var profileToClearSession: MuseProfile?
     @State private var profileToClearVisitedPages: MuseProfile?
     @State private var profileToClearNote: MuseProfile?
+    @State private var profileToEditNote: MuseProfile?
+    @State private var editNoteText = ""
     @State private var pendingSessionClearIDs: Set<UUID> = []
     @State private var isShowingBatchClearConfirmation = false
     @State private var isShowingClearAllSessionsConfirmation = false
@@ -992,6 +994,34 @@ struct ContentView: View {
             }
         } message: {
             Text("只会清除该账号保存的最近访问页面；名称、备注、工作区、收藏、置顶状态、消息预览、最近打开时间和 Muse 会话都会保留。")
+        }
+        .alert(
+            "编辑 \(profileToEditNote?.name ?? "") 的备注",
+            isPresented: Binding(
+                get: { profileToEditNote != nil },
+                set: { isPresented in
+                    if !isPresented {
+                        profileToEditNote = nil
+                        editNoteText = ""
+                    }
+                }
+            )
+        ) {
+            TextField("私有备注", text: $editNoteText)
+            Button("取消", role: .cancel) {
+                profileToEditNote = nil
+                editNoteText = ""
+            }
+            Button("保存") {
+                if let profile = profileToEditNote {
+                    store.setNote([profile.id], note: editNoteText)
+                }
+                profileToEditNote = nil
+                editNoteText = ""
+            }
+            .disabled(editNoteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        } message: {
+            Text("只会修改该账号保存的私有备注；名称、工作区、收藏、头像、置顶状态、归档状态、消息预览、最近访问页面、最近打开时间和 Muse 会话都会保留，留空不会改动备注。")
         }
         .confirmationDialog(
             "清除 \(profileToClearNote?.name ?? "") 的备注？",
@@ -2883,6 +2913,13 @@ struct ContentView: View {
             Label("分享备注", systemImage: "square.and.arrow.up")
         }
         .disabled(!hasSavedNote(profile))
+        Button {
+            Haptics.buttonTap()
+            editNoteText = profile.note
+            profileToEditNote = profile
+        } label: {
+            Label("编辑备注", systemImage: "pencil")
+        }
         Button(role: .destructive) {
             Haptics.buttonTap()
             profileToClearNote = profile
