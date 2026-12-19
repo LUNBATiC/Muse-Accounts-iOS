@@ -236,6 +236,12 @@ struct VisitedPagesSheet: View {
                     .disabled(pages.isEmpty)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
+                    Button("复制全部地址") {
+                        UIPasteboard.general.string = pages.map(\.address).joined(separator: "\n")
+                    }
+                    .disabled(pages.isEmpty)
+                }
+                ToolbarItem(placement: .topBarTrailing) {
                     Button("完成") { dismiss() }
                 }
             }
