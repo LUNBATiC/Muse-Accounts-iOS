@@ -9,6 +9,8 @@ struct VisitedPage: Identifiable, Codable, Equatable {
     let address: String
     let title: String?
     let visitedAt: Date
+    /// Set while the page is pinned above the rest of the list.
+    var pinnedAt: Date? = nil
 
     var host: String {
         URL(string: address)?.host ?? address
@@ -161,6 +163,17 @@ final class VisitedPageStore: ObservableObject {
         } else {
             pages[key] = entries
         }
+        save()
+    }
+
+    /// Pins or unpins one saved page, persisting the choice locally.
+    func setPinned(_ pinned: Bool, profileID: UUID, pageID: UUID) {
+        let key = profileID.uuidString
+        guard var entries = pages[key],
+              let index = entries.firstIndex(where: { $0.id == pageID }) else { return }
+        guard (entries[index].pinnedAt != nil) != pinned else { return }
+        entries[index].pinnedAt = pinned ? Date() : nil
+        pages[key] = entries
         save()
     }
 
@@ -329,17 +342,22 @@ struct VisitedPagesSheet: View {
                 || page.host.range(of: query, options: options) != nil
                 || page.address.range(of: query, options: options) != nil
         }
-        guard isSortingBySite else { return matching }
-        return matching.enumerated().sorted { first, second in
-            let order = first.element.host.localizedStandardCompare(second.element.host)
-            if order != .orderedSame {
-                return order == .orderedAscending
-            }
-            if first.element.visitedAt != second.element.visitedAt {
-                return first.element.visitedAt > second.element.visitedAt
-            }
-            return first.offset < second.offset
-        }.map(\.element)
+        let ordered: [VisitedPage]
+        if isSortingBySite {
+            ordered = matching.enumerated().sorted { first, second in
+                let order = first.element.host.localizedStandardCompare(second.element.host)
+                if order != .orderedSame {
+                    return order == .orderedAscending
+                }
+                if first.element.visitedAt != second.element.visitedAt {
+                    return first.element.visitedAt > second.element.visitedAt
+                }
+                return first.offset < second.offset
+            }.map(\.element)
+        } else {
+            ordered = matching
+        }
+        return ordered.filter { $0.pinnedAt != nil } + ordered.filter { $0.pinnedAt == nil }
     }
 
     var body: some View {
@@ -369,10 +387,18 @@ struct VisitedPagesSheet: View {
                                         Image(systemName: "globe")
                                             .foregroundStyle(.secondary)
                                         VStack(alignment: .leading, spacing: 2) {
-                                            Text(page.displayTitle)
-                                                .font(.subheadline)
-                                                .lineLimit(2)
-                                                .foregroundStyle(.primary)
+                                            HStack(spacing: 4) {
+                                                Text(page.displayTitle)
+                                                    .font(.subheadline)
+                                                    .lineLimit(2)
+                                                    .foregroundStyle(.primary)
+                                                if page.pinnedAt != nil {
+                                                    Image(systemName: "pin.fill")
+                                                        .font(.caption2)
+                                                        .foregroundStyle(.secondary)
+                                                        .accessibilityLabel("已置顶")
+                                                }
+                                            }
                                             Text(page.host)
                                                 .font(.caption)
                                                 .foregroundStyle(.secondary)
@@ -407,6 +433,18 @@ struct VisitedPagesSheet: View {
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityLabel("复制网址：\(page.host)")
+
+                                Button {
+                                    togglePin(page)
+                                } label: {
+                                    Image(systemName: page.pinnedAt == nil ? "pin" : "pin.fill")
+                                        .font(.footnote.weight(.semibold))
+                                        .foregroundStyle(page.pinnedAt == nil ? Color.secondary : Color.accentColor)
+                                        .frame(width: 32, height: 32)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(page.pinnedAt == nil ? "置顶此页面" : "取消置顶此页面")
                             }
                             .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                                 Button(role: .destructive) {
@@ -662,6 +700,17 @@ struct VisitedPagesSheet: View {
             .replacingOccurrences(of: ":", with: "-")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         return "\(cleaned.isEmpty ? "Muse-Accounts" : cleaned)-最近访问"
+    }
+
+    /// Pins or unpins one saved page and keeps the shown rows in step.
+    private func togglePin(_ page: VisitedPage) {
+        let pinned = page.pinnedAt == nil
+        VisitedPageStore.shared.setPinned(pinned, profileID: profile.id, pageID: page.id)
+        withAnimation {
+            if let index = pages.firstIndex(where: { $0.id == page.id }) {
+                pages[index].pinnedAt = pinned ? Date() : nil
+            }
+        }
     }
 
     /// Removes one saved page, leaving the account and its other pages as they are.
