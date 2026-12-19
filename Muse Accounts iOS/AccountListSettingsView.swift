@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct AccountListSettingsView: View {
     @Environment(\.dismiss) private var dismiss
@@ -13,6 +14,8 @@ struct AccountListSettingsView: View {
     let accountsWithPreviewCount: Int
     /// When the newest cached latest message arrived, across every account.
     let newestPreviewAt: Date?
+    /// Every saved account, so all of their visited pages can be exported at once.
+    let accountProfiles: [MuseProfile]
 
     @AppStorage("muse-accounts:ios:privacy-lock-delay:v1")
     private var storedAutoLockDelay = PrivacyAutoLockDelay.immediate.rawValue
@@ -22,6 +25,18 @@ struct AccountListSettingsView: View {
 
     @ObservedObject private var visitedPageStore = VisitedPageStore.shared
     @State private var isShowingClearVisitedPagesConfirmation = false
+    @State private var exportDocument = VisitedPagesTextDocument()
+    @State private var isExporting = false
+
+    /// Every saved page of every account that has any, one line per page.
+    private var allVisitedPagesText: String {
+        accountProfiles.flatMap { profile in
+            visitedPageStore.pages(for: profile.id).map { page in
+                "\(profile.name)｜\(page.displayTitle)｜\(page.address)"
+            }
+        }
+        .joined(separator: "\n")
+    }
 
     /// Accounts that currently have saved visited pages.
     private var visitedPagesAccountCount: Int {
@@ -75,6 +90,13 @@ struct AccountListSettingsView: View {
                 }
 
                 Section {
+                    Button {
+                        exportDocument = VisitedPagesTextDocument(text: allVisitedPagesText)
+                        isExporting = true
+                    } label: {
+                        Label("导出全部最近访问", systemImage: "square.and.arrow.up")
+                    }
+                    .disabled(visitedPagesAccountCount == 0)
                     Button(role: .destructive) {
                         isShowingClearVisitedPagesConfirmation = true
                     } label: {
@@ -140,6 +162,12 @@ struct AccountListSettingsView: View {
             } message: {
                 Text("这只会清除每个账号保存的最近访问页面；账号名称、备注、工作区、收藏、头像、置顶状态、消息预览、最近打开时间和 Muse 会话都会保留。")
             }
+            .fileExporter(
+                isPresented: $isExporting,
+                document: exportDocument,
+                contentType: .plainText,
+                defaultFilename: "Muse-Accounts-全部最近访问"
+            ) { _ in }
         }
     }
 

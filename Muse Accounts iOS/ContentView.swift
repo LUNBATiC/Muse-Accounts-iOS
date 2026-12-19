@@ -696,7 +696,8 @@ struct ContentView: View {
                 isPrivacyLockEnabled: $isPrivacyLockEnabled,
                 isPrivacyLockAvailable: ProfilePrivacyLock.isAvailable,
                 accountsWithPreviewCount: visiblePreviewCount,
-                newestPreviewAt: newestPreviewAt
+                newestPreviewAt: newestPreviewAt,
+                accountProfiles: store.profiles
             )
         }
         .sheet(isPresented: $isShowingWorkspaceManager) {
