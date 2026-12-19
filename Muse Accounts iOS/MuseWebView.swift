@@ -138,10 +138,22 @@ struct MuseWebView: UIViewRepresentable {
         container.detachHosted()
     }
 
-    /// In-app web views cannot use passkeys, so sites like Google ask for one over
-    /// Bluetooth and stall. Reporting none available lets them fall back to a password.
+    /// In-app web views cannot use passkeys. Most sites notice and offer a password
+    /// instead, but a few (Google's sign-in, Claude's) ask for one over Bluetooth and
+    /// stall there instead. Only those hosts get passkeys hidden; every other site
+    /// keeps whatever passkey support its own browser context gives it.
     static let passkeyFallbackScript = #"""
     (() => {
+      const host = (location.hostname || "").toLowerCase();
+      const blocked = [
+        "google.com",
+        "googleapis.com",
+        "gstatic.com",
+        "claude.ai",
+        "anthropic.com"
+      ];
+      const isBlocked = blocked.some((domain) => host === domain || host.endsWith("." + domain));
+      if (!isBlocked) { return; }
       try {
         if (window.PublicKeyCredential) {
           window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable = () => Promise.resolve(false);
