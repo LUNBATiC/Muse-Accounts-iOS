@@ -42,6 +42,9 @@ struct ContentView: View {
     @State private var backupDocument = ProfileBackupDocument()
     @State private var backupExportFilename = "Muse-Accounts-Backup"
     @State private var isExportingBackup = false
+    @State private var notesExportDocument = VisitedPagesTextDocument()
+    @State private var notesExportFilename = "Muse-Accounts-Selected-Notes"
+    @State private var isExportingNotes = false
     @State private var isImportingBackup = false
     @State private var pendingImportProfiles: [MuseProfile] = []
     @State private var pendingImportSettings: AppSettingsBackup?
@@ -1038,6 +1041,12 @@ struct ContentView: View {
                 presentBackupError(error)
             }
         }
+        .fileExporter(
+            isPresented: $isExportingNotes,
+            document: notesExportDocument,
+            contentType: .plainText,
+            defaultFilename: notesExportFilename
+        ) { _ in }
         .fileImporter(
             isPresented: $isImportingBackup,
             allowedContentTypes: [.json],
@@ -2392,6 +2401,14 @@ struct ContentView: View {
                     }
                     .disabled(selectedProfileIDs.isEmpty)
 
+                    Button {
+                        Haptics.buttonTap()
+                        prepareSelectedNotesExport()
+                    } label: {
+                        Label("导出备注", systemImage: "square.and.arrow.up")
+                    }
+                    .disabled(selectedAccountsWithNoteCount == 0)
+
                     Button(role: .destructive) {
                         isShowingBatchNoteClearConfirmation = true
                     } label: {
@@ -2602,6 +2619,34 @@ struct ContentView: View {
         batchNoteText = ""
         endSelection()
         batchFavoriteMessage = "已将 \(count) 个账号的备注设为同一条"
+    }
+
+    /// Every selected account's private note, one line per account, line breaks flattened.
+    private var selectedNotesText: String {
+        store.profiles.compactMap { profile -> String? in
+            guard selectedProfileIDs.contains(profile.id) else { return nil }
+            let note = profile.note.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !note.isEmpty else { return nil }
+            let flattened = note
+                .replacingOccurrences(of: "\r\n", with: " ")
+                .replacingOccurrences(of: "\r", with: " ")
+                .replacingOccurrences(of: "\n", with: " ")
+            return "\(profile.name)｜\(flattened)"
+        }
+        .joined(separator: "\n")
+    }
+
+    /// Saves only the selected accounts' private notes as a plain-text file and
+    /// leaves everything else, including the saved Muse sessions, as it is.
+    private func prepareSelectedNotesExport() {
+        let text = selectedNotesText
+        let count = selectedAccountsWithNoteCount
+        guard !text.isEmpty, count > 0 else { return }
+        notesExportDocument = VisitedPagesTextDocument(text: text)
+        notesExportFilename = "Muse-Accounts-Selected-Notes"
+        isExportingNotes = true
+        endSelection()
+        batchFavoriteMessage = "已导出 \(count) 个账号的备注"
     }
 
     /// Clears every selected account's private note and leaves everything else,
