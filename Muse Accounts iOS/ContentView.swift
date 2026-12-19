@@ -3150,6 +3150,7 @@ struct ContentView: View {
             favoriteFilter: favoriteFilter.rawValue,
             sortOrder: storedSortOrder,
             isReverseSortEnabled: storedReverseSort,
+            archivedFilter: archivedFilter.rawValue,
             visitedPagesFilter: visitedPagesFilter.rawValue,
             lastVisitedFilter: lastVisitedFilter.rawValue
         )
@@ -3188,6 +3189,10 @@ struct ContentView: View {
         if let value = settings.isReverseSortEnabled {
             storedReverseSort = value
         }
+        if let value = settings.archivedFilter,
+           ProfileArchivedFilter(rawValue: value) != nil {
+            storedArchivedFilter = value
+        }
         if let value = settings.visitedPagesFilter,
            ProfileVisitedPagesFilter(rawValue: value) != nil {
             storedVisitedPagesFilter = value
@@ -3197,6 +3202,7 @@ struct ContentView: View {
             storedLastVisitedFilter = value
         }
         normalizeSelectedGroup()
+        normalizeArchivedFilter()
     }
 
     private func prepareBackupExport(for profile: MuseProfile? = nil) {
