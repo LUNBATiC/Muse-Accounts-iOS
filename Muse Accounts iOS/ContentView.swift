@@ -31,6 +31,7 @@ struct ContentView: View {
     @AppStorage("muse-accounts:ios:visited-pages-filter:v1") private var storedVisitedPagesFilter = ProfileVisitedPagesFilter.all.rawValue
     @State private var searchText = ""
     @State private var isSearching = false
+    @State private var archivedFilter: ProfileArchivedFilter = .active
     @FocusState private var isSearchFieldFocused: Bool
     @State private var expandedWorkspaceGroups: Set<String> = []
     @AppStorage("muse-accounts:ios:show-message-previews:v1") private var areMessagePreviewsRevealed = false
@@ -230,9 +231,23 @@ struct ContentView: View {
         store.profiles.filter { $0.latestMessagePreview != nil }.count
     }
 
+    private var archivedProfiles: [MuseProfile] {
+        store.profiles.filter(\.isArchived)
+    }
+
+    private var unarchivedProfiles: [MuseProfile] {
+        store.profiles.filter { !$0.isArchived }
+    }
+
+    /// How many accounts belong to the archive filter currently in use.
+    private var scopedAccountCount: Int {
+        archivedFilter == .archived ? archivedProfiles.count : unarchivedProfiles.count
+    }
+
     /// True while any filter or the search narrows the account list.
     private var hasActiveFilters: Bool {
-        selectedGroup != nil
+        archivedFilter != .active
+            || selectedGroup != nil
             || favoriteFilter != .all
             || pinnedFilter != .all
             || activeSiteHost != nil
@@ -248,6 +263,7 @@ struct ContentView: View {
     /// pinned accounts, previews and the accounts themselves untouched.
     private func resetAllFilters() {
         Haptics.selectionChanged()
+        archivedFilter = .active
         storedSelectedGroup = ""
         storedFavoriteFilter = ProfileFavoriteFilter.all.rawValue
         storedPinnedFilter = ProfilePinnedFilter.all.rawValue
@@ -333,7 +349,8 @@ struct ContentView: View {
         let query = normalizedSearchText
         return store.profiles
             .filter { profile in
-                (selectedGroup == nil || profile.group == selectedGroup)
+                (archivedFilter == .archived ? profile.isArchived : !profile.isArchived)
+                    && (selectedGroup == nil || profile.group == selectedGroup)
                     && (favoriteFilter == .all || profile.isFavorite)
                     && (pinnedFilter == .all || profile.pinnedAt != nil)
                     && (activeSiteHost == nil || profile.siteHost == activeSiteHost)
@@ -973,6 +990,7 @@ struct ContentView: View {
                 searchToggleButton
                 favoriteFilterMenu
                 pinnedFilterMenu
+                archivedFilterMenu
                 siteFilterMenu
                 visitedPageSiteFilterMenu
                 previewFilterMenu
@@ -986,10 +1004,10 @@ struct ContentView: View {
                 sortMenu
                 profileOptionsMenu
                 if !isSelectingProfiles {
-                    Text("\(visibleProfiles.count)/\(store.profiles.count)")
+                    Text("\(visibleProfiles.count)/\(scopedAccountCount)")
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
-                        .accessibilityLabel("已显示 \(visibleProfiles.count) 个，共 \(store.profiles.count) 个账号")
+                        .accessibilityLabel("已显示 \(visibleProfiles.count) 个，共 \(scopedAccountCount) 个账号")
                 }
             }
         }
@@ -1380,6 +1398,9 @@ struct ContentView: View {
         if !normalizedSearchText.isEmpty {
             return "没有匹配的账号"
         }
+        if archivedFilter == .archived {
+            return "暂无已归档账号"
+        }
         return favoriteFilter == .favorites
             ? (selectedGroup == nil ? "暂无收藏账号" : "当前工作区暂无收藏账号")
             : "当前工作区暂无账号"
@@ -1388,6 +1409,9 @@ struct ContentView: View {
     private var emptyListDescription: String {
         if !normalizedSearchText.isEmpty {
             return "换一个名称、备注或消息里的词试试。"
+        }
+        if archivedFilter == .archived {
+            return "归档的账号会显示在这里。"
         }
         return favoriteFilter == .favorites
             ? "收藏的账号会显示在这里。"
@@ -1742,6 +1766,29 @@ struct ContentView: View {
                 .foregroundStyle(pinnedFilter == .pinned ? Color.accentColor : Color.primary)
         }
         .accessibilityLabel("置顶筛选：\(pinnedFilter.title)")
+    }
+
+    private var archivedFilterMenu: some View {
+        Menu {
+            ForEach(ProfileArchivedFilter.allCases) { filter in
+                Button {
+                    Haptics.selectionChanged()
+                    archivedFilter = filter
+                } label: {
+                    let count = filter == .archived ? archivedProfiles.count : unarchivedProfiles.count
+                    let title = "\(filter.title)（\(count)）"
+                    if archivedFilter == filter {
+                        Label(title, systemImage: "checkmark")
+                    } else {
+                        Text(title)
+                    }
+                }
+            }
+        } label: {
+            Image(systemName: archivedFilter == .archived ? "archivebox.fill" : "archivebox")
+                .foregroundStyle(archivedFilter == .archived ? Color.accentColor : Color.primary)
+        }
+        .accessibilityLabel("按归档筛选：\(archivedFilter.title)，共 \(scopedAccountCount) 个账号")
     }
 
     private var sortMenu: some View {
@@ -2368,6 +2415,15 @@ struct ContentView: View {
             Label(
                 profile.isFavorite ? "取消收藏" : "收藏账号",
                 systemImage: profile.isFavorite ? "star.slash" : "star"
+            )
+        }
+        Button {
+            Haptics.buttonTap()
+            store.setArchived(profile.id, isArchived: !profile.isArchived)
+        } label: {
+            Label(
+                profile.isArchived ? "取消归档" : "归档账号",
+                systemImage: profile.isArchived ? "archivebox.fill" : "archivebox"
             )
         }
         Button {
@@ -3278,6 +3334,22 @@ private enum ProfilePinnedFilter: String, CaseIterable, Identifiable {
             return "全部账号"
         case .pinned:
             return "仅置顶账号"
+        }
+    }
+}
+
+private enum ProfileArchivedFilter: String, CaseIterable, Identifiable {
+    case active
+    case archived
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .active:
+            return "未归档"
+        case .archived:
+            return "已归档"
         }
     }
 }

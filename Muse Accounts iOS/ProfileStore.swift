@@ -93,6 +93,15 @@ final class ProfileStore: ObservableObject {
         saveProfiles()
     }
 
+    /// Archives a profile out of the main list, or brings it back again,
+    /// without changing its saved Muse session or any other details.
+    func setArchived(_ id: UUID, isArchived: Bool) {
+        guard let index = profiles.firstIndex(where: { $0.id == id }),
+              profiles[index].isArchived != isArchived else { return }
+        profiles[index].isArchived = isArchived
+        saveProfiles()
+    }
+
     /// Pins a profile to the top of the list, or unpins it again.
     func togglePin(_ id: UUID) {
         guard let index = profiles.firstIndex(where: { $0.id == id }) else { return }
@@ -178,7 +187,8 @@ final class ProfileStore: ObservableObject {
             hasBeenOpened: false,
             lastOpenedAt: nil,
             avatarData: profile.avatarData,
-            siteAddress: profile.siteAddress
+            siteAddress: profile.siteAddress,
+            isArchived: profile.isArchived
         )
     }
 
@@ -332,7 +342,8 @@ final class ProfileStore: ObservableObject {
                 latestMessagePreviewUpdatedAt: original.latestMessagePreviewUpdatedAt,
                 isMessagePreviewHidden: original.isMessagePreviewHidden,
                 siteAddress: original.siteAddress,
-                pinnedAt: original.pinnedAt
+                pinnedAt: original.pinnedAt,
+                isArchived: original.isArchived
             )
         }
         profiles.append(contentsOf: restored)
