@@ -444,6 +444,8 @@ private struct MusePageStatusOverlay: View {
     let onExit: () -> Void
 
     @State private var isSplashVisible: Bool
+    /// Set for a moment after the address is copied, so the tap has a visible result.
+    @State private var copyNotice: String?
 
     init(controls: MuseWebViewControls, profile: MuseProfile, onExit: @escaping () -> Void) {
         self.controls = controls
@@ -470,9 +472,20 @@ private struct MusePageStatusOverlay: View {
             }
 
             if isAwayFromHome {
-                HStack(spacing: 8) {
-                    homeButton
-                    reloadButton
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 8) {
+                        homeButton
+                        reloadButton
+                        copyAddressButton
+                    }
+                    if let copyNotice {
+                        Text(copyNotice)
+                            .font(.caption2.weight(.semibold))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(.regularMaterial, in: Capsule())
+                            .transition(.opacity)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.leading, 12)
@@ -565,6 +578,33 @@ private struct MusePageStatusOverlay: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("刷新页面")
+    }
+
+    /// Copies the address of the page the account is on right now, so it can be
+    /// pasted elsewhere without typing it again.
+    private var copyAddressButton: some View {
+        Button {
+            guard let address = controls.currentURL?.absoluteString, !address.isEmpty else { return }
+            UIPasteboard.general.string = address
+            withAnimation(.easeOut(duration: 0.2)) {
+                copyNotice = "已复制网址"
+            }
+            Task {
+                try? await Task.sleep(for: .seconds(1.6))
+                withAnimation(.easeOut(duration: 0.25)) {
+                    copyNotice = nil
+                }
+            }
+        } label: {
+            Label("复制网址", systemImage: "link")
+                .font(.footnote.weight(.semibold))
+                .labelStyle(.iconOnly)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 12)
+                .background(.regularMaterial, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("复制当前网页网址")
     }
 
     /// Shown only when there is nothing to look at yet.
