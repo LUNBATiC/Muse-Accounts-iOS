@@ -343,6 +343,9 @@ struct AllVisitedPagesSheet: View {
     @State private var selectedHost: String?
     @State private var exportDocument = VisitedPagesTextDocument()
     @State private var isExporting = false
+    /// The saved page about to be removed after confirmation.
+    @State private var entryToRemove: AllVisitedPageEntry?
+    @State private var isShowingRemoveConfirmation = false
 
     /// Every saved page of every account, with the account's name beside it.
     private var allEntries: [AllVisitedPageEntry] {
@@ -478,6 +481,14 @@ struct AllVisitedPagesSheet: View {
                                         .buttonStyle(.plain)
                                         .accessibilityLabel("复制网址：\(entry.page.host)")
                                     }
+                                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                        Button(role: .destructive) {
+                                            entryToRemove = entry
+                                            isShowingRemoveConfirmation = true
+                                        } label: {
+                                            Label("删除", systemImage: "trash")
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -545,7 +556,28 @@ struct AllVisitedPagesSheet: View {
             contentType: .plainText,
             defaultFilename: "Muse-Accounts-全部最近访问"
         ) { _ in }
+        .confirmationDialog(
+            "删除 \(entryToRemove?.accountName ?? "") 的「\(entryToRemove?.page.displayTitle ?? "")」？",
+            isPresented: $isShowingRemoveConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("删除页面", role: .destructive) {
+                removeEntryToConfirm()
+            }
+            Button("取消", role: .cancel) {
+                entryToRemove = nil
+            }
+        } message: {
+            Text("只会移除这个账号保存的这个页面；其他页面及其顺序，以及账号资料、备注、工作区、收藏、头像、置顶状态、消息预览、最近打开时间和 Muse 会话都会保留。")
+        }
         .presentationDetents([.medium, .large])
+    }
+
+    /// Removes only the confirmed account's saved page, leaving the rest as they are.
+    private func removeEntryToConfirm() {
+        guard let entry = entryToRemove else { return }
+        VisitedPageStore.shared.remove(profileID: entry.profileID, pageID: entry.page.id)
+        entryToRemove = nil
     }
 }
 
