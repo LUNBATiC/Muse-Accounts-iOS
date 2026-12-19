@@ -59,6 +59,32 @@ final class MuseWebViewControls: ObservableObject {
         webView.load(URLRequest(url: url, cachePolicy: .useProtocolCachePolicy))
     }
 
+    /// Searches the page's own text and reports how many matches it found,
+    /// highlighting them without changing the page or its session.
+    func find(_ query: String) async -> Int {
+        guard let webView else { return 0 }
+        let script = MuseWebView.findHelperScript
+            + "\nwindow.__museFind.search(\(MuseWebView.javascriptString(query)))"
+        let value = try? await webView.evaluateJavaScript(script)
+        return (value as? NSNumber)?.intValue ?? 0
+    }
+
+    /// Moves the highlight to one match and scrolls the page to it.
+    func selectFindMatch(_ index: Int) async {
+        guard let webView else { return }
+        _ = try? await webView.evaluateJavaScript(
+            "window.__museFind && window.__museFind.go(\(index))"
+        )
+    }
+
+    /// Removes every find highlight, leaving the page where it is.
+    func clearFindHighlights() async {
+        guard let webView else { return }
+        _ = try? await webView.evaluateJavaScript(
+            "window.__museFind && window.__museFind.clear()"
+        )
+    }
+
     func recordCurrentURL(_ url: URL?) {
         currentURL = url
     }
@@ -165,6 +191,133 @@ struct MuseWebView: UIViewRepresentable {
       document.addEventListener("DOMContentLoaded", attach, { once: true });
     })();
     """#
+
+    /// Page-side half of the find bar: it marks every match inside a highlight
+    /// container and scrolls to the one being stepped through.
+    static let findHelperScript = #"""
+    (() => {
+      if (window.__museFind) { return true; }
+      const HIGHLIGHT = "muse-accounts-find";
+      const ACTIVE = "muse-accounts-find-active";
+      const style = document.createElement("style");
+      style.setAttribute("data-muse-accounts", "find-highlight");
+      style.textContent = `
+        mark.${HIGHLIGHT} { background: #ffd60a; color: #000; border-radius: 2px; }
+        mark.${ACTIVE} { background: #ff9f0a; }
+      `;
+      const attachStyle = () => {
+        const target = document.head || document.documentElement;
+        if (target && !style.isConnected) target.appendChild(style);
+      };
+      attachStyle();
+      document.addEventListener("DOMContentLoaded", attachStyle, { once: true });
+
+      const skipTags = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEXTAREA", "INPUT", "SELECT", "IFRAME"]);
+
+      function isSkipped(node) {
+        let element = node.parentElement;
+        while (element) {
+          if (skipTags.has(element.tagName)) { return true; }
+          if (element.isContentEditable) { return true; }
+          if (element.classList && element.classList.contains(HIGHLIGHT)) { return true; }
+          element = element.parentElement;
+        }
+        return false;
+      }
+
+      // Plain text nodes are wrapped in a mark, so the page's own markup and
+      // listeners stay exactly as they were.
+      function highlight(query) {
+        const filter = document.createTreeWalker(
+          document.body || document.documentElement,
+          NodeFilter.SHOW_TEXT,
+          {
+            acceptNode: (node) => {
+              if (!node.nodeValue || !node.nodeValue.trim()) { return NodeFilter.FILTER_REJECT; }
+              if (isSkipped(node)) { return NodeFilter.FILTER_REJECT; }
+              return NodeFilter.FILTER_ACCEPT;
+            }
+          }
+        );
+        const nodes = [];
+        while (filter.nextNode()) { nodes.push(filter.currentNode); }
+        const lowered = query.toLowerCase();
+        let count = 0;
+        nodes.forEach((node) => {
+          const text = node.nodeValue;
+          const lower = text.toLowerCase();
+          let index = lower.indexOf(lowered);
+          if (index === -1) { return; }
+          const fragment = document.createDocumentFragment();
+          let cursor = 0;
+          while (index !== -1) {
+            if (index > cursor) { fragment.appendChild(document.createTextNode(text.slice(cursor, index))); }
+            const mark = document.createElement("mark");
+            mark.className = HIGHLIGHT;
+            mark.textContent = text.slice(index, index + query.length);
+            mark.dataset.museFindIndex = String(count);
+            fragment.appendChild(mark);
+            count += 1;
+            cursor = index + query.length;
+            index = lower.indexOf(lowered, cursor);
+          }
+          if (cursor < text.length) { fragment.appendChild(document.createTextNode(text.slice(cursor))); }
+          if (node.parentNode) { node.parentNode.replaceChild(fragment, node); }
+        });
+        return count;
+      }
+
+      function marks() { return Array.from(document.querySelectorAll(`mark.${HIGHLIGHT}`)); }
+
+      function clear() {
+        marks().forEach((mark) => {
+          const parent = mark.parentNode;
+          if (!parent) { return; }
+          parent.replaceChild(document.createTextNode(mark.textContent), mark);
+          parent.normalize();
+        });
+      }
+
+      window.__museFind = {
+        search(query) {
+          clear();
+          if (!query) { return 0; }
+          const count = highlight(query);
+          if (count > 0) { window.__museFind.go(0); }
+          return count;
+        },
+        go(index) {
+          const all = marks();
+          if (!all.length) { return 0; }
+          const safe = ((index % all.length) + all.length) % all.length;
+          all.forEach((mark, position) => {
+            mark.classList.toggle(ACTIVE, position === safe);
+          });
+          all[safe].scrollIntoView({ block: "center", inline: "nearest" });
+          return safe;
+        },
+        clear,
+      };
+      return true;
+    })();
+    """#
+
+    /// A JavaScript string literal built from Swift text, so a query's quotes
+    /// and backslashes cannot break out of the script.
+    static func javascriptString(_ text: String) -> String {
+        var escaped = "\""
+        for character in text {
+            switch character {
+            case "\\": escaped += "\\\\"
+            case "\"": escaped += "\\\""
+            case "\n": escaped += "\\n"
+            case "\r": escaped += "\\r"
+            case "\t": escaped += "\\t"
+            default: escaped.append(character)
+            }
+        }
+        return escaped + "\""
+    }
 
     final class Coordinator: NSObject, WKUIDelegate, WKNavigationDelegate, WKScriptMessageHandler, UIGestureRecognizerDelegate {
         let controls: MuseWebViewControls
@@ -464,6 +617,11 @@ private struct MusePageStatusOverlay: View {
     /// Set for a moment after the address is copied, so the tap has a visible result.
     @State private var copyNotice: String?
     @State private var isShowingVisitedPages = false
+    @State private var isFindingText = false
+    @State private var findQuery = ""
+    @State private var findMatchCount = 0
+    @State private var findMatchIndex = 0
+    @FocusState private var isFindFieldFocused: Bool
 
     init(controls: MuseWebViewControls, profile: MuseProfile, onExit: @escaping () -> Void) {
         self.controls = controls
@@ -522,11 +680,20 @@ private struct MusePageStatusOverlay: View {
             }
 
             if controls.hasLoadedContent {
-                visitedPagesButton
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                    .padding(.trailing, 12)
-                    .padding(.top, 10)
-                    .zIndex(2)
+                HStack(spacing: 8) {
+                    findButton
+                    visitedPagesButton
+                }
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .padding(.trailing, 12)
+                .padding(.top, 10)
+                .zIndex(2)
+            }
+            if isFindingText {
+                findBar
+                    .padding(.horizontal, 12)
+                    .padding(.top, isAwayFromHome ? 58 : 8)
+                    .zIndex(3)
             }
         }
         .sheet(isPresented: $isShowingVisitedPages) {
@@ -652,6 +819,120 @@ private struct MusePageStatusOverlay: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("最近访问的页面")
+    }
+
+    /// Opens the find bar for the page being shown.
+    private var findButton: some View {
+        Button {
+            withAnimation(.easeOut(duration: 0.2)) {
+                isFindingText = true
+            }
+            isFindFieldFocused = true
+        } label: {
+            Label("查找文字", systemImage: "magnifyingglass")
+                .font(.footnote.weight(.semibold))
+                .labelStyle(.iconOnly)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 12)
+                .background(.regularMaterial, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("在页面中查找文字")
+    }
+
+    /// A compact bar over the page: the query, how many matches it found, and
+    /// the way between them.
+    private var findBar: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            TextField("在页面中查找", text: $findQuery)
+                .textFieldStyle(.plain)
+                .font(.footnote)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+                .focused($isFindFieldFocused)
+                .submitLabel(.search)
+                .onSubmit { runFind() }
+                .onChange(of: findQuery) { _, _ in
+                    runFind()
+                }
+            if !findQuery.isEmpty {
+                Text(findMatchCount == 0 ? "无结果" : "\(findMatchIndex + 1)/\(findMatchCount)")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(findMatchCount == 0 ? .secondary : .primary)
+                    .accessibilityLabel(
+                        findMatchCount == 0
+                            ? "没有找到"
+                            : "第 \(findMatchIndex + 1) 个，共 \(findMatchCount) 个"
+                    )
+                Button {
+                    stepFind(-1)
+                } label: {
+                    Image(systemName: "chevron.up")
+                        .font(.caption.weight(.bold))
+                }
+                .buttonStyle(.plain)
+                .disabled(findMatchCount == 0)
+                .accessibilityLabel("上一个匹配")
+                Button {
+                    stepFind(1)
+                } label: {
+                    Image(systemName: "chevron.down")
+                        .font(.caption.weight(.bold))
+                }
+                .buttonStyle(.plain)
+                .disabled(findMatchCount == 0)
+                .accessibilityLabel("下一个匹配")
+            }
+            Button("完成") {
+                closeFind()
+            }
+            .font(.footnote.weight(.semibold))
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background(.regularMaterial, in: Capsule())
+    }
+
+    private func runFind() {
+        let query = findQuery
+        Task {
+            guard !query.isEmpty else {
+                await controls.clearFindHighlights()
+                findMatchCount = 0
+                findMatchIndex = 0
+                return
+            }
+            let count = await controls.find(query)
+            // A slower search must not overwrite the result of a newer query.
+            guard findQuery == query else { return }
+            findMatchCount = count
+            findMatchIndex = 0
+        }
+    }
+
+    private func stepFind(_ step: Int) {
+        guard findMatchCount > 0 else { return }
+        let next = ((findMatchIndex + step) % findMatchCount + findMatchCount) % findMatchCount
+        findMatchIndex = next
+        Task {
+            await controls.selectFindMatch(next)
+        }
+    }
+
+    private func closeFind() {
+        isFindFieldFocused = false
+        withAnimation(.easeOut(duration: 0.2)) {
+            isFindingText = false
+        }
+        findQuery = ""
+        findMatchCount = 0
+        findMatchIndex = 0
+        Task {
+            await controls.clearFindHighlights()
+        }
     }
 
     /// Shown only when there is nothing to look at yet.
