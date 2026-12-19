@@ -19,6 +19,7 @@ struct ContentView: View {
     @AppStorage("muse-accounts:ios:privacy-lock-delay:v1") private var storedAutoLockDelay = PrivacyAutoLockDelay.immediate.rawValue
     @AppStorage("muse-accounts:ios:list-layout:v1") private var storedListLayout = ProfileListLayout.list.rawValue
     @State private var expandedPreviewIDs: Set<UUID> = []
+    @State private var expandedNoteIDs: Set<UUID> = []
     @State private var isListUnlocked = false
     @State private var isAuthenticatingForLock = false
     @State private var leftAppAt: Date?
@@ -120,6 +121,14 @@ struct ContentView: View {
             expandedPreviewIDs.remove(profile.id)
         } else {
             expandedPreviewIDs.insert(profile.id)
+        }
+    }
+
+    private func toggleNoteExpansion(_ profile: MuseProfile) {
+        if expandedNoteIDs.contains(profile.id) {
+            expandedNoteIDs.remove(profile.id)
+        } else {
+            expandedNoteIDs.insert(profile.id)
         }
     }
 
@@ -843,6 +852,7 @@ struct ContentView: View {
                 if !previousPath.isEmpty, newPath.isEmpty {
                     Haptics.accountClosed()
                     expandedPreviewIDs.removeAll()
+                    expandedNoteIDs.removeAll()
                 }
                 // Returning to the list re-locks it, so the lock is not bypassed by navigating back.
                 guard isPrivacyLockEnabled else { return }
@@ -853,9 +863,11 @@ struct ContentView: View {
             }
             .onChange(of: visibleProfileIDs) { _, _ in
                 expandedPreviewIDs.removeAll()
+                expandedNoteIDs.removeAll()
             }
             .onChange(of: storedListLayout) { _, _ in
                 expandedPreviewIDs.removeAll()
+                expandedNoteIDs.removeAll()
             }
         }
         .sheet(isPresented: $isShowingEditor) {
@@ -1500,6 +1512,12 @@ struct ContentView: View {
                         .foregroundStyle(.primary)
                         .lineLimit(1)
                         .multilineTextAlignment(.center)
+
+                    ProfileTileNoteLine(
+                        profile: profile,
+                        isExpanded: expandedNoteIDs.contains(profile.id),
+                        onToggleExpansion: { toggleNoteExpansion(profile) }
+                    )
 
                     if !profile.isMuseSite {
                         Label(profile.siteHost, systemImage: "globe")
