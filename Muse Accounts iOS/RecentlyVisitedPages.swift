@@ -24,14 +24,14 @@ struct VisitedPage: Identifiable, Codable, Equatable {
 /// A short per-account list of visited pages, newest first. It is kept beside the
 /// account rather than inside its web session, and it goes when the session is
 /// cleared; only addresses and page titles are ever stored, never form contents.
-final class VisitedPageStore {
+final class VisitedPageStore: ObservableObject {
     static let shared = VisitedPageStore()
 
     private let storageKey = "muse-accounts:ios:visited-pages:v1"
     /// Enough to find a page again without turning into a history browser.
     private let limit = 12
 
-    private var pages: [String: [VisitedPage]]
+    @Published private var pages: [String: [VisitedPage]]
 
     private init() {
         if let data = UserDefaults.standard.data(forKey: storageKey),

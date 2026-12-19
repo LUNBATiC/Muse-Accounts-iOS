@@ -6,6 +6,7 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
 
     @StateObject private var store = ProfileStore()
+    @ObservedObject private var visitedPageStore = VisitedPageStore.shared
     @StateObject private var backgroundStore = AccountListBackgroundStore()
     @State private var navigationPath: [UUID] = []
     @State private var pendingVisitedAddress: PendingVisitedAddress?
@@ -1231,6 +1232,13 @@ struct ContentView: View {
                                 .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
                                 .padding(4)
                                 .accessibilityHidden(true)
+                        } else if hasSavedVisitedPages(profile) {
+                            Image(systemName: "clock")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .padding(4)
+                                .background(.regularMaterial, in: Circle())
+                                .accessibilityLabel("有最近访问页面")
                         }
                     }
 
@@ -2360,6 +2368,7 @@ struct ContentView: View {
                             isOpen: navigationPath.last == profile.id,
                             areMessagePreviewsRevealed: areMessagePreviewsRevealed,
                             isPreviewExpanded: expandedPreviewIDs.contains(profile.id),
+                            hasVisitedPages: hasSavedVisitedPages(profile),
                             onTogglePreviewExpansion: { togglePreviewExpansion(profile) }
                         )
                     }
@@ -2378,6 +2387,7 @@ struct ContentView: View {
                         isOpen: navigationPath.last == profile.id,
                         areMessagePreviewsRevealed: areMessagePreviewsRevealed,
                         isPreviewExpanded: expandedPreviewIDs.contains(profile.id),
+                        hasVisitedPages: hasSavedVisitedPages(profile),
                         onTogglePreviewExpansion: { togglePreviewExpansion(profile) }
                     )
                 }
@@ -2838,6 +2848,7 @@ private struct ProfileRowContent: View {
     let isOpen: Bool
     let areMessagePreviewsRevealed: Bool
     let isPreviewExpanded: Bool
+    let hasVisitedPages: Bool
     let onTogglePreviewExpansion: () -> Void
 
     var body: some View {
@@ -2861,6 +2872,12 @@ private struct ProfileRowContent: View {
                             .font(.caption2)
                             .foregroundStyle(.yellow)
                             .accessibilityLabel("已收藏")
+                    }
+                    if hasVisitedPages {
+                        Image(systemName: "clock")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .accessibilityLabel("有最近访问页面")
                     }
                 }
 
