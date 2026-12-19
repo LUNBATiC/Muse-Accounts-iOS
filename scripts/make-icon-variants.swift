@@ -1,15 +1,17 @@
 import AppKit
 import CoreGraphics
+import CoreImage
 import ImageIO
 
-// Makes the dark and tinted versions of the app icon from the light one, for
-// the iOS 18 dark and tinted home-screen appearances.
+// Makes the dark, tinted and alternate-colour versions of the app icon from the
+// light one, so the user can pick a home-screen icon tone in the app.
 guard CommandLine.arguments.count == 2 else {
     print("Usage: swift make-icon-variants.swift <AppIcon.appiconset folder>")
     exit(1)
 }
 
 let folder = URL(fileURLWithPath: CommandLine.arguments[1])
+let assets = folder.deletingLastPathComponent()
 let source = folder.appendingPathComponent("AppIcon.png")
 guard let image = NSImage(contentsOf: source),
       let cgSource = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
@@ -31,6 +33,16 @@ func write(_ image: CGImage, to url: URL) {
         exit(1)
     }
 }
+
+let tints: [(name: String, red: CGFloat, green: CGFloat, blue: CGFloat)] = [
+    ("blue", 0.204, 0.451, 0.949),
+    ("teal", 0.157, 0.659, 0.800),
+    ("green", 0.204, 0.722, 0.451),
+    ("orange", 0.949, 0.553, 0.161),
+    ("pink", 0.949, 0.380, 0.659),
+    ("red", 0.922, 0.298, 0.298),
+    ("graphite", 0.451, 0.471, 0.521)
+]
 
 // Dark: the same artwork over a much darker backdrop.
 if let context = CGContext(
@@ -69,4 +81,48 @@ if let context = CGContext(
     }
 }
 
-print("Generated AppIcon-dark.png and AppIcon-tinted.png")
+// Alternate icons: one app icon set per tone the user can pick in the app.
+let ciContext = CIContext()
+let ciSource = CIImage(cgImage: cgSource)
+
+for tint in tints {
+    guard let filter = CIFilter(name: "CIColorMonochrome", parameters: [
+        kCIInputImageKey: ciSource,
+        kCIInputColorKey: CIColor(red: tint.red, green: tint.green, blue: tint.blue),
+        "inputIntensity": 1.0
+    ]),
+    let output = filter.outputImage,
+    let cgOutput = ciContext.createCGImage(output, from: ciSource.extent) else {
+        print("Could not colour AppIcon-\(tint.name)")
+        exit(1)
+    }
+
+    let iconSet = assets.appendingPathComponent("AppIcon-\(tint.name).appiconset", isDirectory: true)
+    try? FileManager.default.createDirectory(at: iconSet, withIntermediateDirectories: true)
+    write(cgOutput, to: iconSet.appendingPathComponent("AppIcon-\(tint.name).png"))
+
+    let contents = """
+    {
+      "images" : [
+        {
+          "filename" : "AppIcon-\(tint.name).png",
+          "idiom" : "universal",
+          "platform" : "ios",
+          "size" : "1024x1024"
+        }
+      ],
+      "info" : {
+        "author" : "xcode",
+        "version" : 1
+      }
+    }
+
+    """
+    try? contents.write(
+        to: iconSet.appendingPathComponent("Contents.json"),
+        atomically: true,
+        encoding: .utf8
+    )
+}
+
+print("Generated icon variants and alternate tone icons")

@@ -67,6 +67,8 @@ struct ContentView: View {
     @State private var isShowingWorkspaceManager = false
     @State private var isShowingSettings = false
     @State private var isShowingBackgroundSettings = false
+    @State private var isShowingTintSettings = false
+    @AppStorage(AppTint.appToneKey) private var appTintName = AppTint.purple.rawValue
     @State private var batchFavoriteMessage: String?
     @State private var undoDeletedProfiles: [MuseProfile]?
     @State private var undoNoticeMessage: String?
@@ -1004,6 +1006,10 @@ struct ContentView: View {
         .sheet(isPresented: $isShowingBackgroundSettings) {
             AccountListBackgroundSettingsView(store: backgroundStore)
         }
+        .sheet(isPresented: $isShowingTintSettings) {
+            AppTintSettingsView()
+        }
+        .tint(AppTint(rawValue: appTintName)?.color ?? AppTint.purple.color)
     }
 
     private var accountListMoreDialogs: some View {
@@ -1489,20 +1495,6 @@ struct ContentView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-
-                if !section.workspace.isEmpty {
-                    Button {
-                        beginRenamingGroup(section.workspace)
-                    } label: {
-                        Image(systemName: "pencil")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .frame(width: 28, height: 28)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("重命名编组 \(section.workspace)")
-                }
             }
             .font(.headline)
             .foregroundStyle(.primary)
@@ -2359,6 +2351,12 @@ struct ContentView: View {
             } label: {
                 Label("列表背景", systemImage: "photo")
             }
+            Button {
+                Haptics.buttonTap()
+                isShowingTintSettings = true
+            } label: {
+                Label("色调", systemImage: "paintpalette")
+            }
             Divider()
             Button {
                 Haptics.buttonTap()
@@ -2529,6 +2527,9 @@ struct ContentView: View {
                 Divider()
                 optionButton("列表背景", "photo") {
                     runAfterOptionsDismiss { isShowingBackgroundSettings = true }
+                }
+                optionButton("色调", "paintpalette") {
+                    runAfterOptionsDismiss { isShowingTintSettings = true }
                 }
                 Divider()
                 optionButton("导出资料", "square.and.arrow.up") {
