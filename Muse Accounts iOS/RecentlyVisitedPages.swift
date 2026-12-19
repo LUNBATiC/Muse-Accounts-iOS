@@ -118,8 +118,21 @@ struct VisitedPagesSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var pages: [VisitedPage] = []
+    @State private var searchText = ""
     /// Set for a moment after an address is copied, so the tap has a visible result.
     @State private var copyNotice: String?
+
+    /// The pages the search field lets through, in the same newest-first order.
+    private var filteredPages: [VisitedPage] {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return pages }
+        let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]
+        return pages.filter { page in
+            page.displayTitle.range(of: query, options: options) != nil
+                || page.host.range(of: query, options: options) != nil
+                || page.address.range(of: query, options: options) != nil
+        }
+    }
 
     var body: some View {
         NavigationStack {
@@ -130,9 +143,15 @@ struct VisitedPagesSheet: View {
                         systemImage: "clock",
                         description: Text("在这个账号里打开过的页面会出现在这里。")
                     )
+                } else if filteredPages.isEmpty {
+                    ContentUnavailableView(
+                        "没有匹配的页面",
+                        systemImage: "magnifyingglass",
+                        description: Text("换一个页面标题或网址里的词试试。")
+                    )
                 } else {
                     List {
-                        ForEach(pages) { page in
+                        ForEach(filteredPages) { page in
                             HStack(spacing: 12) {
                                 Button {
                                     onOpen(page.address)
@@ -184,6 +203,18 @@ struct VisitedPagesSheet: View {
             }
             .navigationTitle("最近访问")
             .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索页面标题或网址")
+            .overlay(alignment: .top) {
+                if !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Text("\(filteredPages.count) 个匹配")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .padding(.top, 4)
+                }
+            }
+            .onDisappear {
+                searchText = ""
+            }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("清除") {
