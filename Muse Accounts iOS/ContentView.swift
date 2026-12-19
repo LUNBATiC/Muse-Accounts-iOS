@@ -178,6 +178,16 @@ struct ContentView: View {
         return preview.range(of: query, options: options) != nil
     }
 
+    /// Saved visited page titles and addresses are searched exactly as they are
+    /// kept in the account's 最近访问 list.
+    private func matchesVisitedPages(_ profile: MuseProfile, query: String) -> Bool {
+        let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]
+        return VisitedPageStore.shared.pages(for: profile.id).contains { page in
+            page.displayTitle.range(of: query, options: options) != nil
+                || page.address.range(of: query, options: options) != nil
+        }
+    }
+
     private func matchesPreviewFilter(_ profile: MuseProfile) -> Bool {
         switch previewFilter {
         case .all:
@@ -222,7 +232,8 @@ struct ContentView: View {
                     && matchesLastOpenedFilter(profile)
                     && (query.isEmpty
                         || profile.matchesSearch(query)
-                        || matchesCachedMessagePreview(profile, query: query))
+                        || matchesCachedMessagePreview(profile, query: query)
+                        || matchesVisitedPages(profile, query: query))
             }
             .sorted { first, second in
                 let firstPinned = first.pinnedAt != nil
