@@ -1858,6 +1858,14 @@ struct ContentView: View {
                         Label("复制账号", systemImage: "plus.square.on.square")
                     }
                     .disabled(selectedProfileIDs.isEmpty)
+
+                    Button {
+                        Haptics.buttonTap()
+                        copySelectedSiteAddresses()
+                    } label: {
+                        Label("复制网站地址", systemImage: "globe")
+                    }
+                    .disabled(selectedProfileIDs.isEmpty)
                 }
 
                 Section("消息预览") {
@@ -2361,6 +2369,16 @@ struct ContentView: View {
         UIPasteboard.general.string = text
         endSelection()
         batchFavoriteMessage = "已复制 \(selected.count) 个账号摘要"
+    }
+
+    /// Copies the website address of every selected profile to the clipboard,
+    /// in the same order they appear in the current list.
+    private func copySelectedSiteAddresses() {
+        let selected = store.profiles.filter { selectedProfileIDs.contains($0.id) }
+        guard !selected.isEmpty else { return }
+        UIPasteboard.general.string = selected.map(\.siteAddress).joined(separator: "\n")
+        endSelection()
+        batchFavoriteMessage = "已复制 \(selected.count) 个网站地址"
     }
 
     /// Shares the summary of every selected profile as plain text, in the
