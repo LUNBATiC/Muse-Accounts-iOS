@@ -43,6 +43,10 @@ struct AccountListSettingsView: View {
     @State private var notesImportAlertTitle = "导入完成"
     @State private var notesImportMessage = ""
     @State private var isShowingNotesImportAlert = false
+    @State private var pendingImportNotes: [(name: String, note: String)] = []
+    @State private var pendingImportNotesMatchedCount = 0
+    @State private var pendingImportNotesSkippedCount = 0
+    @State private var isShowingNotesImportConfirmation = false
 
     /// Every saved page of every account that has any, one line per page.
     private var allVisitedPagesText: String {
@@ -345,6 +349,30 @@ struct AccountListSettingsView: View {
             } message: {
                 Text(notesImportMessage)
             }
+            .confirmationDialog(
+                "导入账号备注？",
+                isPresented: $isShowingNotesImportConfirmation,
+                titleVisibility: .visible
+            ) {
+                Button("应用备注") {
+                    let entries = pendingImportNotes
+                    let skippedBefore = pendingImportNotesSkippedCount
+                    pendingImportNotes = []
+                    let summary = onImportNotes(entries)
+                    notesImportAlertTitle = "导入完成"
+                    notesImportMessage = "已更新 \(summary.updated) 个账号的备注，跳过 \(skippedBefore + summary.skipped) 行。"
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                        isShowingNotesImportAlert = true
+                    }
+                }
+                Button("取消", role: .cancel) {
+                    pendingImportNotes = []
+                    pendingImportNotesMatchedCount = 0
+                    pendingImportNotesSkippedCount = 0
+                }
+            } message: {
+                Text("有 \(pendingImportNotesMatchedCount) 行匹配到账号，跳过 \(pendingImportNotesSkippedCount) 行。确认后只会把这些备注设置到同名账号；账号名称、工作区、收藏、头像、置顶状态、归档状态、消息预览、最近访问页面、最近打开时间和 Muse 会话都会保留。")
+            }
             .fileExporter(
                 isPresented: $isExporting,
                 document: exportDocument,
@@ -354,8 +382,9 @@ struct AccountListSettingsView: View {
         }
     }
 
-    /// Reads "账号名｜备注" lines from the chosen text file and applies each note
-    /// onto the account whose name matches, then reports updated and skipped counts.
+    /// Reads "账号名｜备注" lines from the chosen text file, shows how many lines
+    /// match an account and how many are skipped, and waits for confirmation
+    /// before applying any note.
     private func importNotes(_ result: Result<[URL], Error>) {
         switch result {
         case .success(let urls):
@@ -388,10 +417,13 @@ struct AccountListSettingsView: View {
                     }
                     entries.append((name: name, note: note))
                 }
-                let summary = onImportNotes(entries)
-                notesImportAlertTitle = "导入完成"
-                notesImportMessage = "已更新 \(summary.updated) 个账号的备注，跳过 \(summary.skipped) 行。"
-                isShowingNotesImportAlert = true
+                let matchedEntries = entries.filter { entry in
+                    accountProfiles.contains { $0.name == entry.name }
+                }
+                pendingImportNotes = matchedEntries
+                pendingImportNotesMatchedCount = matchedEntries.count
+                pendingImportNotesSkippedCount = skipped + entries.count - matchedEntries.count
+                isShowingNotesImportConfirmation = true
             } catch {
                 notesImportAlertTitle = "导入失败"
                 notesImportMessage = "无法读取所选文件。"
