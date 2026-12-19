@@ -474,6 +474,17 @@ struct VisitedPagesSheet: View {
                     .disabled(pages.isEmpty)
                 }
                 ToolbarItem(placement: .bottomBar) {
+                    Button("导出当前结果") {
+                        exportDocument = VisitedPagesTextDocument(
+                            text: filteredPages
+                                .map { "\($0.displayTitle)｜\($0.address)" }
+                                .joined(separator: "\n")
+                        )
+                        isExporting = true
+                    }
+                    .disabled(filteredPages.isEmpty)
+                }
+                ToolbarItem(placement: .bottomBar) {
                     Button("分享当前结果") {
                         shareText = filteredPages
                             .map { "\($0.displayTitle)｜\($0.address)" }
