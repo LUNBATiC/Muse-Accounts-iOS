@@ -65,6 +65,8 @@ struct ContentView: View {
     @State private var undoNoticeToken: UUID?
     @State private var isShowingMoveWorkspacePrompt = false
     @State private var moveWorkspaceName = ""
+    @State private var isShowingBatchWebsitePrompt = false
+    @State private var batchWebsiteAddress = ""
     @State private var profileToDelete: MuseProfile?
     @State private var isShowingDeleteConfirmation = false
     @State private var profileToClearSession: MuseProfile?
@@ -587,6 +589,23 @@ struct ContentView: View {
             .disabled(moveWorkspaceName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         } message: {
             Text("将所选的 \(selectedProfileIDs.count) 个账号移到该工作区，账号资料、消息预览和 Muse 会话都会保留。")
+        }
+        .alert("设置所选账号的网站", isPresented: $isShowingBatchWebsitePrompt) {
+            TextField("自定义 https 地址", text: $batchWebsiteAddress)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .keyboardType(.URL)
+            Button("设为 Muse") {
+                applyBatchWebsite(MuseSite.defaultAddress)
+            }
+            Button("使用自定义地址") {
+                applyBatchWebsite(batchWebsiteAddress)
+            }
+            Button("取消", role: .cancel) {
+                batchWebsiteAddress = ""
+            }
+        } message: {
+            Text("将所选的 \(selectedProfileIDs.count) 个账号设为 Muse 或同一个自定义 https 地址；名称、备注、工作区、收藏、头像、置顶状态、消息预览和 Muse 会话都会保留，留空或无效的地址不会改动任何账号。")
         }
     }
 
@@ -2218,6 +2237,15 @@ struct ContentView: View {
                         Label("复制网站地址", systemImage: "globe")
                     }
                     .disabled(selectedProfileIDs.isEmpty)
+
+                    Button {
+                        Haptics.buttonTap()
+                        batchWebsiteAddress = ""
+                        isShowingBatchWebsitePrompt = true
+                    } label: {
+                        Label("批量设置网站", systemImage: "globe")
+                    }
+                    .disabled(selectedProfileIDs.isEmpty)
                 }
 
                 Section("消息预览") {
@@ -2372,6 +2400,18 @@ struct ContentView: View {
         store.setGroup(selectedProfileIDs, group: workspace)
         endSelection()
         batchFavoriteMessage = "已将 \(count) 个账号移到工作区“\(workspace)”"
+    }
+
+    /// Sets every selected profile to the same website; an empty or invalid
+    /// address leaves the selection and every account untouched.
+    private func applyBatchWebsite(_ address: String) {
+        guard let validAddress = MuseSite.validated(address) else { return }
+        let count = selectedProfileIDs.count
+        guard count > 0 else { return }
+        store.setSiteAddress(selectedProfileIDs, address: validAddress)
+        batchWebsiteAddress = ""
+        endSelection()
+        batchFavoriteMessage = "已将 \(count) 个账号的网站设为 \(MuseSite.host(of: validAddress))"
     }
 
     private func toggleSelection(of profile: MuseProfile) {

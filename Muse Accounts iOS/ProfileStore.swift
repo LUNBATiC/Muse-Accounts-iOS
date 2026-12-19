@@ -160,6 +160,21 @@ final class ProfileStore: ObservableObject {
         saveProfiles()
     }
 
+    /// Assigns the same website to the given profiles at once, leaving every other
+    /// detail, cached preview and Muse session untouched.
+    func setSiteAddress(_ profileIDs: Set<UUID>, address: String) {
+        guard !profileIDs.isEmpty, let validAddress = MuseSite.validated(address) else { return }
+        var didChange = false
+        for index in profiles.indices where profileIDs.contains(profiles[index].id) {
+            if profiles[index].siteAddress != validAddress {
+                profiles[index].siteAddress = validAddress
+                didChange = true
+            }
+        }
+        guard didChange else { return }
+        saveProfiles()
+    }
+
     func duplicate(_ id: UUID) {
         guard let profile = profile(with: id) else { return }
         profiles.append(Self.duplicateCopy(of: profile))
