@@ -8,6 +8,8 @@ enum ICloudBackup {
     struct Contents: Codable {
         let profiles: [MuseProfile]
         let settings: AppSettingsBackup?
+        /// Saved visited pages of the backup's accounts, keyed by each account's ID.
+        let visitedPages: [String: [VisitedPage]]?
     }
 
     static var isAvailable: Bool {
@@ -23,11 +25,20 @@ enum ICloudBackup {
         return documents.appendingPathComponent(fileName)
     }
 
-    static func save(profiles: [MuseProfile], settings: AppSettingsBackup?) -> Bool {
+    static func save(
+        profiles: [MuseProfile],
+        settings: AppSettingsBackup?,
+        visitedPages: [String: [VisitedPage]] = [:]
+    ) -> Bool {
         guard let url = backupURL else { return false }
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
-        guard let data = try? encoder.encode(Contents(profiles: profiles, settings: settings)) else {
+        let contents = Contents(
+            profiles: profiles,
+            settings: settings,
+            visitedPages: visitedPages.isEmpty ? nil : visitedPages
+        )
+        guard let data = try? encoder.encode(contents) else {
             return false
         }
         do {

@@ -15,10 +15,19 @@ enum KeychainBackup {
         ]
     }
 
-    static func save(profiles: [MuseProfile], settings: AppSettingsBackup?) -> Bool {
+    static func save(
+        profiles: [MuseProfile],
+        settings: AppSettingsBackup?,
+        visitedPages: [String: [VisitedPage]] = [:]
+    ) -> Bool {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
-        guard let json = try? encoder.encode(ICloudBackup.Contents(profiles: profiles, settings: settings)) else {
+        let contents = ICloudBackup.Contents(
+            profiles: profiles,
+            settings: settings,
+            visitedPages: visitedPages.isEmpty ? nil : visitedPages
+        )
+        guard let json = try? encoder.encode(contents) else {
             return false
         }
         let compressed = (try? (json as NSData).compressed(using: .zlib) as Data) ?? json

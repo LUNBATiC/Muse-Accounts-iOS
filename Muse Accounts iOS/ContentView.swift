@@ -40,6 +40,7 @@ struct ContentView: View {
     @State private var isImportingBackup = false
     @State private var pendingImportProfiles: [MuseProfile] = []
     @State private var pendingImportSettings: AppSettingsBackup?
+    @State private var pendingImportVisitedPages: [UUID: [VisitedPage]] = [:]
     @State private var selectedImportWorkspaces: Set<String> = []
     @State private var isShowingImportPicker = false
     @State private var importSummary = ""
@@ -1718,8 +1719,9 @@ struct ContentView: View {
                     batchFavoriteMessage = "还没有备份"
                     return
                 }
-                store.appendImportedProfiles(contents.profiles.map { original in
+                let restored = contents.profiles.map { original in
                     MuseProfile(
+                        id: UUID(),
                         name: original.name,
                         note: original.note,
                         group: original.group,
@@ -1733,8 +1735,10 @@ struct ContentView: View {
                         siteAddress: original.siteAddress,
                         pinnedAt: original.pinnedAt
                     )
-                })
+                }
+                store.appendImportedProfiles(restored)
                 if let settings = contents.settings { applyImportedSettings(settings) }
+                restoreCloudVisitedPages(contents, profiles: restored)
                 batchFavoriteMessage = "已从备份恢复 \(contents.profiles.count) 个账号"
             } label: {
                 Label("从 iCloud 恢复", systemImage: "icloud.and.arrow.down")
@@ -1862,8 +1866,9 @@ struct ContentView: View {
                         isShowingProfileOptions = false
                         return
                     }
-                    store.appendImportedProfiles(contents.profiles.map { original in
+                    let restored = contents.profiles.map { original in
                         MuseProfile(
+                            id: UUID(),
                             name: original.name,
                             note: original.note,
                             group: original.group,
@@ -1877,8 +1882,10 @@ struct ContentView: View {
                             siteAddress: original.siteAddress,
                             pinnedAt: original.pinnedAt
                         )
-                    })
+                    }
+                    store.appendImportedProfiles(restored)
                     if let settings = contents.settings { applyImportedSettings(settings) }
+                    restoreCloudVisitedPages(contents, profiles: restored)
                     batchFavoriteMessage = "已从备份恢复 \(contents.profiles.count) 个账号"
                     isShowingProfileOptions = false
                 }
@@ -2400,12 +2407,35 @@ struct ContentView: View {
         if let settings = contents.settings {
             applyImportedSettings(settings)
         }
+        restoreCloudVisitedPages(contents, profiles: contents.profiles)
+    }
+
+    /// Gives a backup's saved pages back to the accounts it restored.
+    private func restoreCloudVisitedPages(
+        _ contents: ICloudBackup.Contents,
+        profiles: [MuseProfile]
+    ) {
+        guard let visitedPages = contents.visitedPages else { return }
+        for (original, restored) in zip(contents.profiles, profiles) {
+            if let pages = visitedPages[original.id.uuidString] {
+                VisitedPageStore.shared.restorePages(pages, for: restored.id)
+            }
+        }
     }
 
     private func saveToICloud() {
-        let savedToCloud = ICloudBackup.save(profiles: store.profiles, settings: currentAppSettingsBackup)
+        let visitedPages = VisitedPageStore.shared.pagesByProfileID(for: store.profiles)
+        let savedToCloud = ICloudBackup.save(
+            profiles: store.profiles,
+            settings: currentAppSettingsBackup,
+            visitedPages: visitedPages
+        )
         if !savedToCloud {
-            _ = KeychainBackup.save(profiles: store.profiles, settings: currentAppSettingsBackup)
+            _ = KeychainBackup.save(
+                profiles: store.profiles,
+                settings: currentAppSettingsBackup,
+                visitedPages: visitedPages
+            )
         }
     }
 
@@ -2554,10 +2584,17 @@ struct ContentView: View {
         let selected = selectedImportProfiles
         let skipped = pendingImportProfiles.count - selected.count
         let settings = pendingImportSettings
+        let visitedPages = pendingImportVisitedPages
         isShowingImportPicker = false
         pendingImportProfiles = []
         pendingImportSettings = nil
+        pendingImportVisitedPages = [:]
         store.appendImportedProfiles(selected)
+        for profile in selected {
+            if let pages = visitedPages[profile.id] {
+                VisitedPageStore.shared.restorePages(pages, for: profile.id)
+            }
+        }
         if let settings {
             applyImportedSettings(settings)
         }
@@ -2620,7 +2657,8 @@ struct ContentView: View {
             let profiles = profile.map { [$0] } ?? store.profiles
             backupDocument = try ProfileBackupDocument(
                 profiles: profiles,
-                settings: currentAppSettingsBackup
+                settings: currentAppSettingsBackup,
+                visitedPages: VisitedPageStore.shared.pagesByProfileID(for: profiles)
             )
             backupExportFilename = profile.map { sanitizedFilename($0.name) } ?? "Muse-Accounts-Backup"
             isExportingBackup = true
@@ -2634,7 +2672,8 @@ struct ContentView: View {
         do {
             backupDocument = try ProfileBackupDocument(
                 profiles: visibleProfiles,
-                settings: currentAppSettingsBackup
+                settings: currentAppSettingsBackup,
+                visitedPages: VisitedPageStore.shared.pagesByProfileID(for: visibleProfiles)
             )
             backupExportFilename = "Muse-Accounts-Visible"
             isExportingBackup = true
@@ -2650,7 +2689,8 @@ struct ContentView: View {
         do {
             backupDocument = try ProfileBackupDocument(
                 profiles: selected,
-                settings: currentAppSettingsBackup
+                settings: currentAppSettingsBackup,
+                visitedPages: VisitedPageStore.shared.pagesByProfileID(for: selected)
             )
             backupExportFilename = "Muse-Accounts-Selected"
             isExportingBackup = true
@@ -2706,6 +2746,7 @@ struct ContentView: View {
                 }
                 pendingImportProfiles = importedProfiles
                 pendingImportSettings = backup.settings
+                pendingImportVisitedPages = backup.visitedPages
                 selectedImportWorkspaces = Set(importedProfiles.map(\.group))
                 DispatchQueue.main.async {
                     isShowingImportPicker = true

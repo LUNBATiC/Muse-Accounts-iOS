@@ -19,6 +19,8 @@ struct AppSettingsBackup: Codable {
 struct ProfileBackupContents {
     let profiles: [MuseProfile]
     let settings: AppSettingsBackup?
+    /// Saved visited pages of the backup's accounts, keyed by each imported account's ID.
+    let visitedPages: [UUID: [VisitedPage]]
 }
 
 struct ProfileBackupDocument: FileDocument {
@@ -30,11 +32,18 @@ struct ProfileBackupDocument: FileDocument {
         self.data = data
     }
 
-    init(profiles: [MuseProfile], settings: AppSettingsBackup? = nil) throws {
+    init(
+        profiles: [MuseProfile],
+        settings: AppSettingsBackup? = nil,
+        visitedPages: [String: [VisitedPage]] = [:]
+    ) throws {
         let payload = ProfileBackupPayload(
             version: 1,
             profiles: profiles.map(ProfileBackupEntry.init(profile:)),
-            settings: settings
+            settings: settings,
+            visitedPages: visitedPages.isEmpty
+                ? nil
+                : visitedPages.mapValues { $0.map(VisitedPageBackupEntry.init(page:)) }
         )
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -60,9 +69,18 @@ struct ProfileBackupDocument: FileDocument {
         guard payload.version == 1 else {
             throw ProfileBackupError.unsupportedVersion
         }
+        let profiles = payload.profiles.map { $0.makeProfile() }
+        var restoredPages: [UUID: [VisitedPage]] = [:]
+        for (entry, profile) in zip(payload.profiles, profiles) {
+            let pages = payload.visitedPages?[entry.id?.uuidString ?? ""]
+                ?? payload.visitedPages?[entry.name]
+            guard let pages, !pages.isEmpty else { continue }
+            restoredPages[profile.id] = pages.map { $0.makePage() }
+        }
         return ProfileBackupContents(
-            profiles: payload.profiles.map { $0.makeProfile() },
-            settings: payload.settings
+            profiles: profiles,
+            settings: payload.settings,
+            visitedPages: restoredPages
         )
     }
 }
@@ -71,9 +89,27 @@ private struct ProfileBackupPayload: Codable {
     let version: Int
     let profiles: [ProfileBackupEntry]
     let settings: AppSettingsBackup?
+    let visitedPages: [String: [VisitedPageBackupEntry]]?
+}
+
+private struct VisitedPageBackupEntry: Codable {
+    let address: String
+    let title: String?
+    let visitedAt: Date
+
+    init(page: VisitedPage) {
+        address = page.address
+        title = page.title
+        visitedAt = page.visitedAt
+    }
+
+    func makePage() -> VisitedPage {
+        VisitedPage(id: UUID(), address: address, title: title, visitedAt: visitedAt)
+    }
 }
 
 private struct ProfileBackupEntry: Codable {
+    let id: UUID?
     let name: String
     let note: String
     let group: String
@@ -88,6 +124,7 @@ private struct ProfileBackupEntry: Codable {
     let pinnedAt: Date?
 
     init(profile: MuseProfile) {
+        id = profile.id
         name = profile.name
         note = profile.note
         group = profile.group

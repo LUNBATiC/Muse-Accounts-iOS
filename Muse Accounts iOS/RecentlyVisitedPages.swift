@@ -56,6 +56,29 @@ final class VisitedPageStore {
         profileIDs.filter { !(pages[$0.uuidString] ?? []).isEmpty }.count
     }
 
+    /// The saved pages of the given accounts, keyed by each account's ID.
+    func pagesByProfileID(for profiles: [MuseProfile]) -> [String: [VisitedPage]] {
+        var result: [String: [VisitedPage]] = [:]
+        for profile in profiles {
+            let entries = pages(for: profile.id)
+            guard !entries.isEmpty else { continue }
+            result[profile.id.uuidString] = entries
+        }
+        return result
+    }
+
+    /// Puts saved pages back on an account that has none of its own yet,
+    /// keeping their order and leaving every other account as it is.
+    func restorePages(_ incoming: [VisitedPage], for profileID: UUID) {
+        guard !incoming.isEmpty else { return }
+        guard (pages[profileID.uuidString] ?? []).isEmpty else { return }
+        let entries = incoming.prefix(limit).map {
+            VisitedPage(id: UUID(), address: $0.address, title: $0.title, visitedAt: $0.visitedAt)
+        }
+        pages[profileID.uuidString] = Array(entries)
+        save()
+    }
+
     /// When the newest saved page of this account was visited, if any.
     func newestVisitedAt(for profileID: UUID) -> Date? {
         pages[profileID.uuidString]?.map(\.visitedAt).max()
