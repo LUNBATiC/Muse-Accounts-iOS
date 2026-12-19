@@ -32,7 +32,7 @@ struct ContentView: View {
     @AppStorage("muse-accounts:ios:visited-pages-filter:v1") private var storedVisitedPagesFilter = ProfileVisitedPagesFilter.all.rawValue
     @State private var searchText = ""
     @State private var isSearching = false
-    @State private var archivedFilter: ProfileArchivedFilter = .active
+    @AppStorage("muse-accounts:ios:archived-filter:v1") private var storedArchivedFilter = ProfileArchivedFilter.active.rawValue
     @FocusState private var isSearchFieldFocused: Bool
     @AppStorage("muse-accounts:ios:collapsed-workspace-groups:v1") private var storedCollapsedWorkspaceGroups = "[]"
     @AppStorage("muse-accounts:ios:show-message-previews:v1") private var areMessagePreviewsRevealed = false
@@ -246,6 +246,19 @@ struct ContentView: View {
         store.profiles.filter { !$0.isArchived }
     }
 
+    private var archivedFilter: ProfileArchivedFilter {
+        let saved = ProfileArchivedFilter(rawValue: storedArchivedFilter) ?? .active
+        if saved == .archived, archivedProfiles.isEmpty { return .active }
+        return saved
+    }
+
+    private func normalizeArchivedFilter() {
+        let saved = ProfileArchivedFilter(rawValue: storedArchivedFilter) ?? .active
+        if saved == .archived, archivedProfiles.isEmpty {
+            storedArchivedFilter = ProfileArchivedFilter.active.rawValue
+        }
+    }
+
     /// How many accounts belong to the archive filter currently in use.
     private var scopedAccountCount: Int {
         archivedFilter == .archived ? archivedProfiles.count : unarchivedProfiles.count
@@ -270,7 +283,7 @@ struct ContentView: View {
     /// pinned accounts, previews and the accounts themselves untouched.
     private func resetAllFilters() {
         Haptics.selectionChanged()
-        archivedFilter = .active
+        storedArchivedFilter = ProfileArchivedFilter.active.rawValue
         storedSelectedGroup = ""
         storedFavoriteFilter = ProfileFavoriteFilter.all.rawValue
         storedPinnedFilter = ProfilePinnedFilter.all.rawValue
@@ -757,6 +770,10 @@ struct ContentView: View {
             .onAppear {
                 normalizeSelectedGroup()
                 normalizeSelectedSite()
+                normalizeArchivedFilter()
+            }
+            .onChange(of: archivedProfiles.count) { _, _ in
+                normalizeArchivedFilter()
             }
             .onChange(of: groups) { _, _ in
                 normalizeSelectedGroup()
@@ -1827,7 +1844,8 @@ struct ContentView: View {
             ForEach(ProfileArchivedFilter.allCases) { filter in
                 Button {
                     Haptics.selectionChanged()
-                    archivedFilter = filter
+                    storedArchivedFilter = filter.rawValue
+                    normalizeArchivedFilter()
                 } label: {
                     let count = filter == .archived ? archivedProfiles.count : unarchivedProfiles.count
                     let title = "\(filter.title)（\(count)）"
