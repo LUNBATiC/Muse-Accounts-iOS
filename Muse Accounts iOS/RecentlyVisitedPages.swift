@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 /// One page an account has visited, kept so it can be reopened without typing
 /// its address again.
@@ -139,6 +140,26 @@ final class VisitedPageStore {
     }
 }
 
+/// A plain-text file of an account's visited pages, one page per line.
+struct VisitedPagesTextDocument: FileDocument {
+    static var readableContentTypes: [UTType] { [.plainText] }
+
+    var text: String
+
+    init(text: String = "") {
+        self.text = text
+    }
+
+    init(configuration: ReadConfiguration) throws {
+        let data = configuration.file.regularFileContents ?? Data()
+        text = String(data: data, encoding: .utf8) ?? ""
+    }
+
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: Data(text.utf8))
+    }
+}
+
 /// The pages one account has visited, so one can be reopened in a tap.
 struct VisitedPagesSheet: View {
     let profile: MuseProfile
@@ -151,6 +172,8 @@ struct VisitedPagesSheet: View {
     @State private var copyNotice: String?
     @State private var shareText = ""
     @State private var isShowingShareSheet = false
+    @State private var exportDocument = VisitedPagesTextDocument()
+    @State private var isExporting = false
 
     /// The pages the search field lets through, in the same newest-first order.
     private var filteredPages: [VisitedPage] {
@@ -271,6 +294,17 @@ struct VisitedPagesSheet: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("完成") { dismiss() }
                 }
+                ToolbarItem(placement: .bottomBar) {
+                    Button("导出") {
+                        exportDocument = VisitedPagesTextDocument(
+                            text: pages
+                                .map { "\($0.displayTitle)｜\($0.address)" }
+                                .joined(separator: "\n")
+                        )
+                        isExporting = true
+                    }
+                    .disabled(pages.isEmpty)
+                }
             }
             .overlay(alignment: .bottom) {
                 if let copyNotice {
@@ -288,8 +322,23 @@ struct VisitedPagesSheet: View {
         .sheet(isPresented: $isShowingShareSheet) {
             ActivityShareSheet(items: [shareText])
         }
+        .fileExporter(
+            isPresented: $isExporting,
+            document: exportDocument,
+            contentType: .plainText,
+            defaultFilename: exportFilename
+        ) { _ in }
         .onAppear {
             pages = VisitedPageStore.shared.pages(for: profile.id)
         }
+    }
+
+    /// The account name, kept safe as a suggested file name.
+    private var exportFilename: String {
+        let cleaned = profile.name
+            .replacingOccurrences(of: "/", with: "-")
+            .replacingOccurrences(of: ":", with: "-")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return "\(cleaned.isEmpty ? "Muse-Accounts" : cleaned)-最近访问"
     }
 }
