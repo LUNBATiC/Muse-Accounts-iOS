@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// One page an account has visited, kept so it can be reopened without typing
 /// its address again.
@@ -117,6 +118,8 @@ struct VisitedPagesSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var pages: [VisitedPage] = []
+    /// Set for a moment after an address is copied, so the tap has a visible result.
+    @State private var copyNotice: String?
 
     var body: some View {
         NavigationStack {
@@ -130,24 +133,50 @@ struct VisitedPagesSheet: View {
                 } else {
                     List {
                         ForEach(pages) { page in
-                            Button {
-                                onOpen(page.address)
-                                dismiss()
-                            } label: {
-                                HStack(spacing: 12) {
-                                    Image(systemName: "globe")
-                                        .foregroundStyle(.secondary)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(page.displayTitle)
-                                            .font(.subheadline)
-                                            .lineLimit(2)
-                                            .foregroundStyle(.primary)
-                                        Text(page.host)
-                                            .font(.caption)
+                            HStack(spacing: 12) {
+                                Button {
+                                    onOpen(page.address)
+                                    dismiss()
+                                } label: {
+                                    HStack(spacing: 12) {
+                                        Image(systemName: "globe")
                                             .foregroundStyle(.secondary)
-                                            .lineLimit(1)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(page.displayTitle)
+                                                .font(.subheadline)
+                                                .lineLimit(2)
+                                                .foregroundStyle(.primary)
+                                            Text(page.host)
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                                .lineLimit(1)
+                                        }
+                                        Spacer(minLength: 0)
                                     }
+                                    .contentShape(Rectangle())
                                 }
+                                .buttonStyle(.plain)
+
+                                Button {
+                                    UIPasteboard.general.string = page.address
+                                    withAnimation(.easeOut(duration: 0.2)) {
+                                        copyNotice = "已复制网址"
+                                    }
+                                    Task {
+                                        try? await Task.sleep(for: .seconds(1.6))
+                                        withAnimation(.easeOut(duration: 0.25)) {
+                                            copyNotice = nil
+                                        }
+                                    }
+                                } label: {
+                                    Image(systemName: "doc.on.doc")
+                                        .font(.footnote.weight(.semibold))
+                                        .foregroundStyle(.secondary)
+                                        .frame(width: 32, height: 32)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("复制网址：\(page.host)")
                             }
                         }
                     }
@@ -165,6 +194,17 @@ struct VisitedPagesSheet: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("完成") { dismiss() }
+                }
+            }
+            .overlay(alignment: .bottom) {
+                if let copyNotice {
+                    Text(copyNotice)
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(.regularMaterial, in: Capsule())
+                        .padding(.bottom, 14)
+                        .transition(.opacity)
                 }
             }
         }
