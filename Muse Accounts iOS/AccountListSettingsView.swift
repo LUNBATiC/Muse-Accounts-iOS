@@ -20,9 +20,18 @@ struct AccountListSettingsView: View {
     @AppStorage("muse-accounts:ios:preview-expiry:v1")
     private var storedPreviewExpiry = PreviewExpiry.never.rawValue
 
-    /// Accounts that currently have saved visited pages, read when the sheet opens.
-    @State private var visitedPagesAccountCount = 0
+    @ObservedObject private var visitedPageStore = VisitedPageStore.shared
     @State private var isShowingClearVisitedPagesConfirmation = false
+
+    /// Accounts that currently have saved visited pages.
+    private var visitedPagesAccountCount: Int {
+        visitedPageStore.accountsWithPagesCount
+    }
+
+    /// How many visited pages are saved in total.
+    private var visitedPagesTotalCount: Int {
+        visitedPageStore.totalPagesCount
+    }
 
     var body: some View {
         NavigationStack {
@@ -76,7 +85,7 @@ struct AccountListSettingsView: View {
                     Text("最近访问")
                 } footer: {
                     Text("清除每个账号保存的最近访问页面，账号名称、备注、工作区、收藏、头像、置顶状态、消息预览、最近打开时间和 Muse 会话都会保留。")
-                    Text("现在有 \(visitedPagesAccountCount) 个账号保存了最近访问页面。")
+                    Text("现在有 \(visitedPagesAccountCount) 个账号保存了最近访问页面，一共保存了 \(visitedPagesTotalCount) 个页面。")
                 }
 
                 Section {
@@ -119,9 +128,6 @@ struct AccountListSettingsView: View {
                     }
                 }
             }
-            .onAppear {
-                visitedPagesAccountCount = VisitedPageStore.shared.accountsWithPagesCount
-            }
             .confirmationDialog(
                 "清除 \(visitedPagesAccountCount) 个账号的最近访问？",
                 isPresented: $isShowingClearVisitedPagesConfirmation,
@@ -129,7 +135,6 @@ struct AccountListSettingsView: View {
             ) {
                 Button("清除最近访问", role: .destructive) {
                     VisitedPageStore.shared.clearAll()
-                    visitedPagesAccountCount = 0
                 }
                 Button("取消", role: .cancel) {}
             } message: {

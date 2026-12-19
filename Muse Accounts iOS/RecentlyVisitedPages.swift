@@ -51,6 +51,11 @@ final class VisitedPageStore: ObservableObject {
         pages.values.filter { !$0.isEmpty }.count
     }
 
+    /// How many visited pages are saved in total.
+    var totalPagesCount: Int {
+        pages.values.reduce(0) { $0 + $1.count }
+    }
+
     /// How many of the given accounts still have saved visited pages.
     func accountsWithPagesCount(in profileIDs: Set<UUID>) -> Int {
         profileIDs.filter { !(pages[$0.uuidString] ?? []).isEmpty }.count
