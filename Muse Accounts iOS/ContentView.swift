@@ -21,7 +21,7 @@ struct ContentView: View {
     @State private var leftAppAt: Date?
     @AppStorage("muse-accounts:ios:favorites-filter:v1") private var storedFavoriteFilter = ProfileFavoriteFilter.all.rawValue
     @AppStorage("muse-accounts:ios:pinned-filter:v1") private var storedPinnedFilter = ProfilePinnedFilter.all.rawValue
-    @State private var previewFilter = ProfilePreviewFilter.all
+    @AppStorage("muse-accounts:ios:preview-filter:v1") private var storedPreviewFilter = ProfilePreviewFilter.all.rawValue
     @AppStorage("muse-accounts:ios:selected-site:v1") private var storedSelectedSiteHost = ""
     @AppStorage("muse-accounts:ios:last-opened-filter:v1") private var storedLastOpenedFilter = ProfileLastOpenedFilter.all.rawValue
     @State private var searchText = ""
@@ -125,6 +125,10 @@ struct ContentView: View {
 
     private var lastOpenedFilter: ProfileLastOpenedFilter {
         ProfileLastOpenedFilter(rawValue: storedLastOpenedFilter) ?? .all
+    }
+
+    private var previewFilter: ProfilePreviewFilter {
+        ProfilePreviewFilter(rawValue: storedPreviewFilter) ?? .all
     }
 
     private func matchesLastOpenedFilter(_ profile: MuseProfile) -> Bool {
@@ -1254,7 +1258,7 @@ struct ContentView: View {
         Menu {
             ForEach(ProfilePreviewFilter.allCases) { filter in
                 Button {
-                    previewFilter = filter
+                    storedPreviewFilter = filter.rawValue
                 } label: {
                     if previewFilter == filter {
                         Label(filter.title, systemImage: "checkmark")
