@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 struct VisitedPage: Identifiable, Codable, Equatable {
     let id: UUID
     let address: String
-    let title: String?
+    var title: String?
     let visitedAt: Date
     /// Set while the page is pinned above the rest of the list.
     var pinnedAt: Date? = nil
@@ -177,6 +177,17 @@ final class VisitedPageStore: ObservableObject {
         save()
     }
 
+    /// Renames one saved page's title, keeping the rest of the row as it is.
+    func rename(profileID: UUID, pageID: UUID, title: String?) {
+        let key = profileID.uuidString
+        guard var entries = pages[key],
+              let index = entries.firstIndex(where: { $0.id == pageID }) else { return }
+        guard entries[index].title != title else { return }
+        entries[index].title = title
+        pages[key] = entries
+        save()
+    }
+
     /// Keeps this account's saved pages in the order the user arranged them.
     func reorder(profileID: UUID, to ordered: [VisitedPage]) {
         let key = profileID.uuidString
@@ -312,6 +323,10 @@ struct VisitedPagesSheet: View {
     /// The site whose saved pages are about to be cleared.
     @State private var siteToClear: String?
     @State private var isShowingClearSiteConfirmation = false
+    /// The page whose title is being edited.
+    @State private var pageToRename: VisitedPage?
+    @State private var renameTitleText = ""
+    @State private var isShowingRenamePrompt = false
     /// Set for a moment after an address is copied, so the tap has a visible result.
     @State private var copyNotice: String?
     @State private var shareText = ""
@@ -453,6 +468,14 @@ struct VisitedPagesSheet: View {
                                     Label("删除", systemImage: "trash")
                                 }
                             }
+                            .swipeActions(edge: .leading, allowsFullSwipe: false) {
+                                Button {
+                                    startRenaming(page)
+                                } label: {
+                                    Label("重命名", systemImage: "pencil")
+                                }
+                                .tint(.blue)
+                            }
                             .draggable(page.id.uuidString)
                             .dropDestination(for: String.self) { items, _ in
                                 guard let dragged = items
@@ -474,6 +497,17 @@ struct VisitedPagesSheet: View {
                         .foregroundStyle(.secondary)
                         .padding(.top, 4)
                 }
+            }
+            .alert("重命名页面", isPresented: $isShowingRenamePrompt) {
+                TextField("页面标题", text: $renameTitleText)
+                Button("保存") {
+                    renamePage()
+                }
+                Button("取消", role: .cancel) {
+                    pageToRename = nil
+                }
+            } message: {
+                Text("只会改动这个页面的标题；页面地址、其他页面及其顺序，以及账号名称、备注、工作区、收藏、头像、置顶状态、消息预览、最近打开时间和 Muse 会话都会保留。")
             }
             .onDisappear {
                 searchText = ""
@@ -711,6 +745,27 @@ struct VisitedPagesSheet: View {
                 pages[index].pinnedAt = pinned ? Date() : nil
             }
         }
+    }
+
+    /// Opens the rename prompt for one saved page, starting from its title.
+    private func startRenaming(_ page: VisitedPage) {
+        pageToRename = page
+        renameTitleText = page.title ?? ""
+        isShowingRenamePrompt = true
+    }
+
+    /// Saves the new title for the chosen page and keeps the shown rows in step.
+    private func renamePage() {
+        guard let page = pageToRename else { return }
+        let trimmed = renameTitleText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let newTitle: String? = trimmed.isEmpty ? nil : String(trimmed.prefix(120))
+        VisitedPageStore.shared.rename(profileID: profile.id, pageID: page.id, title: newTitle)
+        withAnimation {
+            if let index = pages.firstIndex(where: { $0.id == page.id }) {
+                pages[index].title = newTitle
+            }
+        }
+        pageToRename = nil
     }
 
     /// Removes one saved page, leaving the account and its other pages as they are.
