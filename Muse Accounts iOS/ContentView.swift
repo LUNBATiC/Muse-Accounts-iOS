@@ -2817,6 +2817,17 @@ struct ContentView: View {
         .disabled(!hasSavedNote(profile))
         Button {
             Haptics.buttonTap()
+            let note = profile.note.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !note.isEmpty else { return }
+            notesExportDocument = VisitedPagesTextDocument(text: note)
+            notesExportFilename = "\(sanitizedFilename(profile.name))-备注"
+            isExportingNotes = true
+        } label: {
+            Label("导出备注", systemImage: "square.and.arrow.up")
+        }
+        .disabled(!hasSavedNote(profile))
+        Button {
+            Haptics.buttonTap()
             if let page = VisitedPageStore.shared.pages(for: profile.id).first {
                 pendingVisitedAddress = PendingVisitedAddress(
                     profileID: profile.id,
