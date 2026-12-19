@@ -275,6 +275,7 @@ final class ProfileStore: ObservableObject {
 
     func clearSession(_ id: UUID) {
         MusePagePool.shared.evict(id)
+        VisitedPageStore.shared.clear(profileID: id)
         guard let index = profiles.firstIndex(where: { $0.id == id }) else { return }
         profiles[index].latestMessagePreview = nil
         profiles[index].latestMessagePreviewUpdatedAt = nil
@@ -290,6 +291,7 @@ final class ProfileStore: ObservableObject {
 
     func delete(_ id: UUID) {
         MusePagePool.shared.evict(id)
+        VisitedPageStore.shared.clear(profileID: id)
         profiles.removeAll { $0.id == id }
         saveProfiles()
 

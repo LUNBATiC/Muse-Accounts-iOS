@@ -1,0 +1,176 @@
+import SwiftUI
+
+/// One page an account has visited, kept so it can be reopened without typing
+/// its address again.
+struct VisitedPage: Identifiable, Codable, Equatable {
+    let id: UUID
+    let address: String
+    let title: String?
+    let visitedAt: Date
+
+    var host: String {
+        URL(string: address)?.host ?? address
+    }
+
+    /// The page's own title when it had one, and its address otherwise.
+    var displayTitle: String {
+        if let title, !title.isEmpty { return title }
+        return address
+    }
+}
+
+/// A short per-account list of visited pages, newest first. It is kept beside the
+/// account rather than inside its web session, and it goes when the session is
+/// cleared; only addresses and page titles are ever stored, never form contents.
+final class VisitedPageStore {
+    static let shared = VisitedPageStore()
+
+    private let storageKey = "muse-accounts:ios:visited-pages:v1"
+    /// Enough to find a page again without turning into a history browser.
+    private let limit = 12
+
+    private var pages: [String: [VisitedPage]]
+
+    private init() {
+        if let data = UserDefaults.standard.data(forKey: storageKey),
+           let stored = try? JSONDecoder().decode([String: [VisitedPage]].self, from: data) {
+            pages = stored
+        } else {
+            pages = [:]
+        }
+    }
+
+    func pages(for profileID: UUID) -> [VisitedPage] {
+        pages[profileID.uuidString] ?? []
+    }
+
+    /// Records a finished navigation. A page already in the list moves back to
+    /// the top instead of appearing twice.
+    func record(profileID: UUID, address: URL?, title: String?) {
+        guard let address, let sanitized = Self.sanitizedAddress(address) else { return }
+        let key = profileID.uuidString
+        var entries = pages[key] ?? []
+        entries.removeAll { $0.address == sanitized }
+        entries.insert(
+            VisitedPage(
+                id: UUID(),
+                address: sanitized,
+                title: Self.cleanedTitle(title),
+                visitedAt: Date()
+            ),
+            at: 0
+        )
+        if entries.count > limit {
+            entries.removeLast(entries.count - limit)
+        }
+        pages[key] = entries
+        save()
+    }
+
+    func clear(profileID: UUID) {
+        guard pages.removeValue(forKey: profileID.uuidString) != nil else { return }
+        save()
+    }
+
+    private func save() {
+        guard let data = try? JSONEncoder().encode(pages) else { return }
+        UserDefaults.standard.set(data, forKey: storageKey)
+    }
+
+    /// Only a plain web address is kept: any user name, password, page anchor and
+    /// query value that looks like a credential is dropped before it is stored.
+    private static func sanitizedAddress(_ url: URL) -> String? {
+        let scheme = url.scheme?.lowercased()
+        guard scheme == "http" || scheme == "https" else { return nil }
+        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+        components.user = nil
+        components.password = nil
+        components.fragment = nil
+        if let items = components.queryItems {
+            let kept = items.filter { !looksSensitive($0.name) }
+            components.queryItems = kept.isEmpty ? nil : kept
+        }
+        guard let address = components.url?.absoluteString, !address.isEmpty else { return nil }
+        return address
+    }
+
+    private static func looksSensitive(_ name: String) -> Bool {
+        let lowered = name.lowercased()
+        let markers = [
+            "token", "key", "password", "passwd", "secret", "session",
+            "auth", "signature", "credential", "otp", "code"
+        ]
+        return markers.contains { lowered.contains($0) }
+    }
+
+    private static func cleanedTitle(_ title: String?) -> String? {
+        guard let trimmed = title?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty else { return nil }
+        return String(trimmed.prefix(120))
+    }
+}
+
+/// The pages one account has visited, so one can be reopened in a tap.
+struct VisitedPagesSheet: View {
+    let profile: MuseProfile
+    let onOpen: (String) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var pages: [VisitedPage] = []
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if pages.isEmpty {
+                    ContentUnavailableView(
+                        "还没有最近访问",
+                        systemImage: "clock",
+                        description: Text("在这个账号里打开过的页面会出现在这里。")
+                    )
+                } else {
+                    List {
+                        ForEach(pages) { page in
+                            Button {
+                                onOpen(page.address)
+                                dismiss()
+                            } label: {
+                                HStack(spacing: 12) {
+                                    Image(systemName: "globe")
+                                        .foregroundStyle(.secondary)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(page.displayTitle)
+                                            .font(.subheadline)
+                                            .lineLimit(2)
+                                            .foregroundStyle(.primary)
+                                        Text(page.host)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("最近访问")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("清除") {
+                        VisitedPageStore.shared.clear(profileID: profile.id)
+                        pages = []
+                    }
+                    .disabled(pages.isEmpty)
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("完成") { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .onAppear {
+            pages = VisitedPageStore.shared.pages(for: profile.id)
+        }
+    }
+}

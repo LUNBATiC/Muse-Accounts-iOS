@@ -51,6 +51,14 @@ final class MuseWebViewControls: ObservableObject {
         return true
     }
 
+    /// Opens a page in this account's own page, keeping its session.
+    func openAddress(_ address: String) {
+        guard let webView, let url = URL(string: address) else { return }
+        loadError = nil
+        progress = 0
+        webView.load(URLRequest(url: url, cachePolicy: .useProtocolCachePolicy))
+    }
+
     func recordCurrentURL(_ url: URL?) {
         currentURL = url
     }
@@ -237,6 +245,15 @@ struct MuseWebView: UIViewRepresentable {
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             webView.scrollView.refreshControl?.endRefreshing()
             controls.recordSuccess()
+            // A finished navigation is a page worth being able to reopen, so its
+            // address and title are kept for this account only.
+            if let profileID = page?.profileID {
+                VisitedPageStore.shared.record(
+                    profileID: profileID,
+                    address: webView.url,
+                    title: webView.title
+                )
+            }
         }
 
         func webView(
@@ -446,6 +463,7 @@ private struct MusePageStatusOverlay: View {
     @State private var isSplashVisible: Bool
     /// Set for a moment after the address is copied, so the tap has a visible result.
     @State private var copyNotice: String?
+    @State private var isShowingVisitedPages = false
 
     init(controls: MuseWebViewControls, profile: MuseProfile, onExit: @escaping () -> Void) {
         self.controls = controls
@@ -501,6 +519,19 @@ private struct MusePageStatusOverlay: View {
                     failurePanel(message)
                         .zIndex(3)
                 }
+            }
+
+            if controls.hasLoadedContent {
+                visitedPagesButton
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.trailing, 12)
+                    .padding(.top, 10)
+                    .zIndex(2)
+            }
+        }
+        .sheet(isPresented: $isShowingVisitedPages) {
+            VisitedPagesSheet(profile: profile) { address in
+                controls.openAddress(address)
             }
         }
         .onChange(of: controls.hasLoadedContent) { _, hasLoaded in
@@ -605,6 +636,22 @@ private struct MusePageStatusOverlay: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("复制当前网页网址")
+    }
+
+    /// Opens this account's short list of visited pages.
+    private var visitedPagesButton: some View {
+        Button {
+            isShowingVisitedPages = true
+        } label: {
+            Label("最近访问", systemImage: "clock.arrow.circlepath")
+                .font(.footnote.weight(.semibold))
+                .labelStyle(.iconOnly)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 12)
+                .background(.regularMaterial, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("最近访问的页面")
     }
 
     /// Shown only when there is nothing to look at yet.
