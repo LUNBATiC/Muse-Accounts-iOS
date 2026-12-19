@@ -1008,6 +1008,7 @@ struct ContentView: View {
             Button("清除备注", role: .destructive) {
                 if let profile = profileToClearNote {
                     store.clearNotes([profile.id])
+                    expandedNoteIDs.remove(profile.id)
                 }
                 profileToClearNote = nil
             }
@@ -1516,7 +1517,8 @@ struct ContentView: View {
                     ProfileTileNoteLine(
                         profile: profile,
                         isExpanded: expandedNoteIDs.contains(profile.id),
-                        onToggleExpansion: { toggleNoteExpansion(profile) }
+                        onToggleExpansion: { toggleNoteExpansion(profile) },
+                        alignment: .center
                     )
 
                     if !profile.isMuseSite {
@@ -2765,6 +2767,7 @@ struct ContentView: View {
         let count = selectedAccountsWithNoteCount
         guard count > 0 else { return }
         store.clearNotes(selectedProfileIDs)
+        expandedNoteIDs.subtract(selectedProfileIDs)
         endSelection()
         batchFavoriteMessage = "已清除 \(count) 个账号的备注"
     }
@@ -3000,8 +3003,10 @@ struct ContentView: View {
                             isOpen: navigationPath.last == profile.id,
                             areMessagePreviewsRevealed: areMessagePreviewsRevealed,
                             isPreviewExpanded: expandedPreviewIDs.contains(profile.id),
+                            isNoteExpanded: expandedNoteIDs.contains(profile.id),
                             hasVisitedPages: hasSavedVisitedPages(profile),
-                            onTogglePreviewExpansion: { togglePreviewExpansion(profile) }
+                            onTogglePreviewExpansion: { togglePreviewExpansion(profile) },
+                            onToggleNoteExpansion: { toggleNoteExpansion(profile) }
                         )
                     }
                 }
@@ -3019,8 +3024,10 @@ struct ContentView: View {
                         isOpen: navigationPath.last == profile.id,
                         areMessagePreviewsRevealed: areMessagePreviewsRevealed,
                         isPreviewExpanded: expandedPreviewIDs.contains(profile.id),
+                        isNoteExpanded: expandedNoteIDs.contains(profile.id),
                         hasVisitedPages: hasSavedVisitedPages(profile),
-                        onTogglePreviewExpansion: { togglePreviewExpansion(profile) }
+                        onTogglePreviewExpansion: { togglePreviewExpansion(profile) },
+                        onToggleNoteExpansion: { toggleNoteExpansion(profile) }
                     )
                 }
                 .buttonStyle(.plain)
@@ -3581,8 +3588,10 @@ private struct ProfileRowContent: View {
     let isOpen: Bool
     let areMessagePreviewsRevealed: Bool
     let isPreviewExpanded: Bool
+    let isNoteExpanded: Bool
     let hasVisitedPages: Bool
     let onTogglePreviewExpansion: () -> Void
+    let onToggleNoteExpansion: () -> Void
 
     var body: some View {
         HStack(spacing: 12) {
@@ -3629,10 +3638,19 @@ private struct ProfileRowContent: View {
                         .accessibilityLabel("网站：\(profile.siteHost)")
                 }
 
-                Text(profile.note.isEmpty ? "暂无备注" : profile.note)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                if profile.note.isEmpty {
+                    Text("暂无备注")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                } else {
+                    ProfileTileNoteLine(
+                        profile: profile,
+                        isExpanded: isNoteExpanded,
+                        onToggleExpansion: onToggleNoteExpansion,
+                        alignment: .leading
+                    )
+                }
 
                 ProfilePreviewLine(
                     profile: profile,

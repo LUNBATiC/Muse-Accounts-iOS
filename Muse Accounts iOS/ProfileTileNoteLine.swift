@@ -7,6 +7,7 @@ struct ProfileTileNoteLine: View {
     let profile: MuseProfile
     let isExpanded: Bool
     let onToggleExpansion: () -> Void
+    let alignment: Alignment
 
     private var trimmedNote: String {
         profile.note.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -48,7 +49,7 @@ struct ProfileTileNoteLine: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .center)
+        .frame(maxWidth: .infinity, alignment: alignment)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("备注：\(trimmedNote)")
     }
