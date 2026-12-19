@@ -841,14 +841,21 @@ struct ContentView: View {
     }
 
     private var accountList: some View {
-        NavigationStack(path: $navigationPath) {
-            Group {
-                if store.profiles.isEmpty {
-                    emptyState
-                } else {
-                    profileList
-                }
+        AnyView(accountListExports)
+    }
+
+    private var accountListCollection: some View {
+        Group {
+            if store.profiles.isEmpty {
+                emptyState
+            } else {
+                profileList
             }
+        }
+    }
+
+    private var accountListRootModifiers: some View {
+        AnyView(accountListCollection)
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(.hidden, for: .navigationBar)
@@ -860,10 +867,15 @@ struct ContentView: View {
             .safeAreaInset(edge: .bottom) {
                 listBottomNotice
             }
-            .toolbar {
-                accountListToolbar
-            }
-            .navigationDestination(for: UUID.self) { profileID in
+                .toolbar {
+                    accountListToolbar
+                }
+    }
+
+    private var accountListNavigation: some View {
+        NavigationStack(path: $navigationPath) {
+            AnyView(accountListRootModifiers)
+                .navigationDestination(for: UUID.self) { profileID in
                 if let profile = store.profile(with: profileID) {
                     MuseAccountView(
                         profile: profile,
@@ -916,7 +928,11 @@ struct ContentView: View {
                 expandedNoteIDs.removeAll()
             }
         }
-        .sheet(isPresented: $isShowingEditor) {
+    }
+
+    private var accountListSheets: some View {
+        AnyView(accountListNavigation)
+            .sheet(isPresented: $isShowingEditor) {
             ProfileEditorView(profile: editorProfile) { name, note, group, avatarData, siteAddress in
                 if let editorProfile {
                     store.update(
@@ -974,8 +990,12 @@ struct ContentView: View {
         .sheet(isPresented: $isShowingBackgroundSettings) {
             AccountListBackgroundSettingsView(store: backgroundStore)
         }
-        .confirmationDialog(
-            "删除账号？",
+    }
+
+    private var accountListMoreDialogs: some View {
+        AnyView(accountListSheets)
+            .confirmationDialog(
+                "删除账号？",
             isPresented: $isShowingDeleteConfirmation,
             titleVisibility: .visible
         ) {
@@ -1092,6 +1112,10 @@ struct ContentView: View {
         } message: {
             Text("只会清除该账号保存的私有备注；名称、工作区、收藏、头像、置顶状态、归档状态、消息预览、最近访问页面、最近打开时间和 Muse 会话都会保留。")
         }
+    }
+
+    private var accountListSelectionDialogs: some View {
+        AnyView(accountListMoreDialogs)
         .confirmationDialog(
             "清除所选 \(selectedProfileIDs.count) 个账号的 Muse 会话？",
             isPresented: $isShowingBatchClearConfirmation,
@@ -1164,6 +1188,10 @@ struct ContentView: View {
         } message: {
             Text("只会清除这些账号保存的最近访问页面；名称、备注、工作区、收藏、头像、置顶状态、消息预览、最近打开时间和 Muse 会话都会保留。")
         }
+    }
+
+    private var accountListExports: some View {
+        AnyView(accountListSelectionDialogs)
         .fileExporter(
             isPresented: $isExportingBackup,
             document: backupDocument,
