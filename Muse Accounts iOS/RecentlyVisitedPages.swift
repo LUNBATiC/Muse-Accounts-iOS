@@ -520,6 +520,14 @@ struct AllVisitedPagesSheet: View {
                     .accessibilityLabel(activeSelectedHost.map { "筛选网站：\($0)" } ?? "筛选网站")
                 }
                 ToolbarItem(placement: .bottomBar) {
+                    Button("复制当前结果") {
+                        UIPasteboard.general.string = filteredEntries
+                            .map { $0.page.address }
+                            .joined(separator: "\n")
+                    }
+                    .disabled(filteredEntries.isEmpty)
+                }
+                ToolbarItem(placement: .bottomBar) {
                     Button("导出当前结果") {
                         exportDocument = VisitedPagesTextDocument(text: exportText)
                         isExporting = true
