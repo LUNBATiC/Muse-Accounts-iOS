@@ -2808,6 +2808,15 @@ struct ContentView: View {
         )
         Button {
             Haptics.buttonTap()
+            let note = profile.note.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !note.isEmpty else { return }
+            UIPasteboard.general.string = note
+        } label: {
+            Label("复制备注", systemImage: "note.text")
+        }
+        .disabled(!hasSavedNote(profile))
+        Button {
+            Haptics.buttonTap()
             if let page = VisitedPageStore.shared.pages(for: profile.id).first {
                 pendingVisitedAddress = PendingVisitedAddress(
                     profileID: profile.id,
