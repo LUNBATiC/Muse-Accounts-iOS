@@ -60,6 +60,7 @@ struct ContentView: View {
     @State private var profileToDelete: MuseProfile?
     @State private var isShowingDeleteConfirmation = false
     @State private var profileToClearSession: MuseProfile?
+    @State private var profileToClearVisitedPages: MuseProfile?
     @State private var pendingSessionClearIDs: Set<UUID> = []
     @State private var isShowingBatchClearConfirmation = false
     @State private var isShowingClearAllSessionsConfirmation = false
@@ -724,6 +725,30 @@ struct ContentView: View {
             }
         } message: {
             Text("只会清除该账号保存的 Muse 网站数据，名称、备注、工作区和收藏状态都会保留。")
+        }
+        .confirmationDialog(
+            "清除 \(profileToClearVisitedPages?.name ?? "") 的最近访问？",
+            isPresented: Binding(
+                get: { profileToClearVisitedPages != nil },
+                set: { isPresented in
+                    if !isPresented {
+                        profileToClearVisitedPages = nil
+                    }
+                }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("清除最近访问", role: .destructive) {
+                if let profile = profileToClearVisitedPages {
+                    VisitedPageStore.shared.clear(profileID: profile.id)
+                }
+                profileToClearVisitedPages = nil
+            }
+            Button("取消", role: .cancel) {
+                profileToClearVisitedPages = nil
+            }
+        } message: {
+            Text("只会清除该账号保存的最近访问页面；名称、备注、工作区、收藏、置顶状态、消息预览、最近打开时间和 Muse 会话都会保留。")
         }
         .confirmationDialog(
             "清除所选 \(selectedProfileIDs.count) 个账号的 Muse 会话？",
@@ -2181,6 +2206,13 @@ struct ContentView: View {
             }
         } label: {
             Label("打开最近访问的页面", systemImage: "clock.arrow.circlepath")
+        }
+        .disabled(VisitedPageStore.shared.pages(for: profile.id).isEmpty)
+        Button(role: .destructive) {
+            Haptics.buttonTap()
+            profileToClearVisitedPages = profile
+        } label: {
+            Label("清除最近访问", systemImage: "eraser")
         }
         .disabled(VisitedPageStore.shared.pages(for: profile.id).isEmpty)
         Button {
