@@ -89,6 +89,21 @@ final class VisitedPageStore {
         save()
     }
 
+    /// Removes one saved page, keeping the account's other pages in their order.
+    func remove(profileID: UUID, pageID: UUID) {
+        let key = profileID.uuidString
+        guard var entries = pages[key] else { return }
+        let before = entries.count
+        entries.removeAll { $0.id == pageID }
+        guard entries.count != before else { return }
+        if entries.isEmpty {
+            pages.removeValue(forKey: key)
+        } else {
+            pages[key] = entries
+        }
+        save()
+    }
+
     /// Clears the saved visited pages of the given accounts only.
     func clear(profileIDs: Set<UUID>) {
         guard !profileIDs.isEmpty else { return }
@@ -255,6 +270,13 @@ struct VisitedPagesSheet: View {
                                 .buttonStyle(.plain)
                                 .accessibilityLabel("复制网址：\(page.host)")
                             }
+                            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                                Button(role: .destructive) {
+                                    remove(page)
+                                } label: {
+                                    Label("删除", systemImage: "trash")
+                                }
+                            }
                         }
                     }
                 }
@@ -345,5 +367,13 @@ struct VisitedPagesSheet: View {
             .replacingOccurrences(of: ":", with: "-")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         return "\(cleaned.isEmpty ? "Muse-Accounts" : cleaned)-最近访问"
+    }
+
+    /// Removes one saved page, leaving the account and its other pages as they are.
+    private func remove(_ page: VisitedPage) {
+        VisitedPageStore.shared.remove(profileID: profile.id, pageID: page.id)
+        withAnimation {
+            pages.removeAll { $0.id == page.id }
+        }
     }
 }
