@@ -1,9 +1,9 @@
 import SwiftUI
 
 /// The single glass treatment used by anything that should look like an account
-/// card: clear glass over a deep tint, a lit top edge, a fine inner rim, a soft
-/// diagonal glint that drifts across on its own timing, and a layered shadow
-/// that lets the card float above the backdrop.
+/// card: clear glass over a deep tint, a lit top edge, a diagonal rim, a soft
+/// glint that drifts across on its own timing, and a layered shadow that lets
+/// the card float above the backdrop.
 struct GlassSurfaceModifier: ViewModifier {
     var cornerRadius: CGFloat = 24
     var shadowOpacity: Double = 0.42
@@ -75,12 +75,6 @@ struct GlassSurfaceModifier: ViewModifier {
                     )
             }
             .overlay {
-                RoundedRectangle(cornerRadius: max(cornerRadius - 2.5, 1), style: .continuous)
-                    .strokeBorder(.white.opacity(0.06), lineWidth: 1)
-                    .padding(2.5)
-                    .allowsHitTesting(false)
-            }
-            .overlay {
                 if let glow {
                     RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                         .strokeBorder(glow.opacity(0.80), lineWidth: 1.5)
@@ -89,34 +83,18 @@ struct GlassSurfaceModifier: ViewModifier {
             }
             .overlay {
                 GeometryReader { geometry in
-                    ZStack {
-                        LinearGradient(
-                            colors: [
-                                .clear,
-                                .white.opacity(0.14),
-                                .white.opacity(0.04),
-                                .clear
-                            ],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        )
-                        .frame(width: geometry.size.width * 0.82)
-                        .offset(x: isShimmering ? geometry.size.width : -geometry.size.width * 0.9)
-                        .blur(radius: 5)
-
-                        LinearGradient(
-                            colors: [
-                                .clear,
-                                .white.opacity(0.34),
-                                .clear
-                            ],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        )
-                        .frame(width: geometry.size.width * 0.18)
-                        .offset(x: isShimmering ? geometry.size.width : -geometry.size.width * 0.9)
-                    }
-                    .frame(width: geometry.size.width, height: geometry.size.height)
+                    LinearGradient(
+                        colors: [
+                            .clear,
+                            .white.opacity(0.16),
+                            .clear
+                        ],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    )
+                    .frame(width: geometry.size.width * 0.7)
+                    .offset(x: isShimmering ? geometry.size.width : -geometry.size.width * 0.7)
+                    .allowsHitTesting(false)
                 }
                 .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
                 .allowsHitTesting(false)

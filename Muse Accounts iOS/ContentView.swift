@@ -798,7 +798,6 @@ struct ContentView: View {
                     Image(systemName: "lock.shield")
                         .font(.system(size: 44, weight: .light))
                         .foregroundStyle(.white.opacity(0.92))
-                        .symbolEffect(.pulse, value: isAuthenticatingForLock)
                 }
                 VStack(spacing: 6) {
                     Text("账号列表已锁定")
@@ -1477,10 +1476,8 @@ struct ContentView: View {
             if isExpanded {
                 profileCollection(section.profiles)
                     .padding(.top, 12)
-                    .transition(.opacity)
             }
         }
-        .animation(.spring(response: 0.42, dampingFraction: 0.82), value: isExpanded)
         .onDrop(of: [UTType.text], isTargeted: nil) { providers in
             guard let provider = providers.first else { return false }
             _ = provider.loadObject(ofClass: NSString.self) { object, _ in
@@ -1602,7 +1599,6 @@ struct ContentView: View {
                                     .foregroundStyle(profile.isFavorite ? .yellow : .secondary)
                                     .padding(4)
                                     .floatingCircle(tint: profile.isFavorite ? .yellow : .white)
-                                    .symbolEffect(.bounce, value: profile.isFavorite)
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel(profile.isFavorite ? "取消收藏" : "收藏")
@@ -1624,7 +1620,6 @@ struct ContentView: View {
                             Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
                                 .font(.title3)
                                 .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
-                                .symbolEffect(.bounce, value: isSelected)
                                 .padding(4)
                                 .accessibilityHidden(true)
                         } else if hasSavedVisitedPages(profile) {
@@ -1702,7 +1697,6 @@ struct ContentView: View {
                         .foregroundStyle(profile.pinnedAt != nil ? Color.orange : Color.secondary)
                         .padding(7)
                         .floatingCircle(tint: profile.pinnedAt != nil ? .orange : .white)
-                        .symbolEffect(.bounce, value: profile.pinnedAt != nil)
                 }
                 .buttonStyle(.plain)
                 .padding(8)
@@ -2046,7 +2040,6 @@ struct ContentView: View {
             }
         } label: {
             Image(systemName: isSearching ? "xmark" : "magnifyingglass")
-                .contentTransition(.symbolEffect(.replace))
         }
         .accessibilityLabel(isSearching ? "关闭搜索" : "搜索账号")
     }
@@ -2057,7 +2050,6 @@ struct ContentView: View {
                 Image(systemName: "magnifyingglass")
                     .font(.footnote)
                     .foregroundStyle(isSearchFieldFocused ? Color.accentColor : Color.secondary)
-                    .symbolEffect(.bounce, value: isSearchFieldFocused)
                 TextField("搜索名称、备注、工作区或消息", text: $searchText)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
@@ -2097,7 +2089,6 @@ struct ContentView: View {
                 x: 0,
                 y: 4
             )
-            .animation(.easeOut(duration: 0.25), value: isSearchFieldFocused)
 
             if !normalizedSearchText.isEmpty {
                 Text("\(visibleProfiles.count)")
@@ -2112,7 +2103,6 @@ struct ContentView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
         .background(.bar)
-        .transition(.move(edge: .top).combined(with: .opacity))
     }
 
     private func closeSearch() {
