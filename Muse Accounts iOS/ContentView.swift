@@ -770,30 +770,75 @@ struct ContentView: View {
     }
 
     private var privacyLockScreen: some View {
-        VStack(spacing: 18) {
-            Image(systemName: "lock.shield")
-                .font(.system(size: 52, weight: .light))
-                .foregroundStyle(.secondary)
-            VStack(spacing: 6) {
-                Text("账号列表已锁定")
-                    .font(.title3.weight(.semibold))
-                Text("解锁后才能查看账号名称、头像和消息预览。")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
+        ZStack {
+            AmbientBackdrop()
+
+            VStack(spacing: 20) {
+                ZStack {
+                    Circle()
+                        .fill(
+                            RadialGradient(
+                                colors: [Color.accentColor.opacity(0.34), .clear],
+                                center: .center,
+                                startRadius: 4,
+                                endRadius: 72
+                            )
+                        )
+                        .frame(width: 150, height: 150)
+                    Circle()
+                        .strokeBorder(
+                            LinearGradient(
+                                colors: [.white.opacity(0.55), .white.opacity(0.06)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            ),
+                            lineWidth: 1
+                        )
+                        .frame(width: 108, height: 108)
+                    Image(systemName: "lock.shield")
+                        .font(.system(size: 44, weight: .light))
+                        .foregroundStyle(.white.opacity(0.92))
+                        .symbolEffect(.pulse, value: isAuthenticatingForLock)
+                }
+                VStack(spacing: 6) {
+                    Text("账号列表已锁定")
+                        .font(.title3.weight(.semibold))
+                    Text("解锁后才能查看账号名称、头像和消息预览。")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+                Button {
+                    authenticateForLockIfNeeded()
+                } label: {
+                    Label("解锁", systemImage: "faceid")
+                        .frame(minWidth: 120)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .shadow(color: Color.accentColor.opacity(0.45), radius: 16, x: 0, y: 6)
+                .disabled(!ProfilePrivacyLock.isAvailable)
             }
-            Button {
-                authenticateForLockIfNeeded()
-            } label: {
-                Label("解锁", systemImage: "faceid")
-                    .frame(minWidth: 120)
+            .padding(36)
+            .background {
+                RoundedRectangle(cornerRadius: 32, style: .continuous)
+                    .fill(.ultraThinMaterial)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 32, style: .continuous)
+                            .strokeBorder(
+                                LinearGradient(
+                                    colors: [.white.opacity(0.42), .white.opacity(0.06), .black.opacity(0.20)],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                ),
+                                lineWidth: 1
+                            )
+                    }
+                    .shadow(color: .black.opacity(0.42), radius: 28, x: 0, y: 14)
             }
-            .buttonStyle(.borderedProminent)
-            .disabled(!ProfilePrivacyLock.isAvailable)
+            .padding(.horizontal, 28)
         }
-        .padding(32)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(uiColor: .systemBackground).ignoresSafeArea())
     }
 
     private var accountList: some View {
@@ -1331,16 +1376,34 @@ struct ContentView: View {
     private var listBackground: some View {
         if let data = backgroundStore.imageData, let image = UIImage(data: data) {
             GeometryReader { geometry in
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: geometry.size.width, height: geometry.size.height)
-                    .clipped()
-                    .overlay(Color(uiColor: .systemBackground).opacity(0.46))
+                ZStack {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: geometry.size.width, height: geometry.size.height)
+                        .clipped()
+
+                    LinearGradient(
+                        colors: [Color.black.opacity(0.34), Color.black.opacity(0.54)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+
+                    RadialGradient(
+                        colors: [
+                            Color(red: 0.26, green: 0.32, blue: 0.66).opacity(0.24),
+                            Color(red: 0.10, green: 0.44, blue: 0.62).opacity(0.10),
+                            .clear
+                        ],
+                        center: .top,
+                        startRadius: 0,
+                        endRadius: 480
+                    )
+                }
             }
             .ignoresSafeArea()
         } else {
-            Color(uiColor: .systemBackground)
+            AmbientBackdrop()
         }
     }
 
@@ -1350,7 +1413,7 @@ struct ContentView: View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
                 Button {
-                    withAnimation(.easeInOut(duration: 0.2)) {
+                    withAnimation(.spring(response: 0.38, dampingFraction: 0.80)) {
                         toggleWorkspaceExpansion(section.workspace)
                     }
                 } label: {
@@ -1368,6 +1431,9 @@ struct ContentView: View {
                         Text("\(section.profiles.count)")
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(.white.opacity(0.08), in: Capsule())
                     }
                     .contentShape(Rectangle())
                 }
@@ -1389,13 +1455,32 @@ struct ContentView: View {
             }
             .font(.headline)
             .foregroundStyle(.primary)
-            .padding(.vertical, 6)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(.ultraThinMaterial)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .strokeBorder(
+                                LinearGradient(
+                                    colors: [.white.opacity(0.24), .white.opacity(0.05), .black.opacity(0.18)],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                ),
+                                lineWidth: 1
+                            )
+                    }
+                    .shadow(color: .black.opacity(0.24), radius: 12, x: 0, y: 5)
+            }
 
             if isExpanded {
                 profileCollection(section.profiles)
                     .padding(.top, 12)
+                    .transition(.opacity)
             }
         }
+        .animation(.spring(response: 0.42, dampingFraction: 0.82), value: isExpanded)
         .onDrop(of: [UTType.text], isTargeted: nil) { providers in
             guard let provider = providers.first else { return false }
             _ = provider.loadObject(ofClass: NSString.self) { object, _ in
@@ -1416,11 +1501,18 @@ struct ContentView: View {
 
     private func profileCard(_ profile: MuseProfile) -> some View {
         let seed = cardSeed(profile)
+        let isSelected = selectedProfileIDs.contains(profile.id)
+        let isDragged = draggedProfileID == profile.id
         let card = profileRow(profile)
             .padding(.vertical, 10)
-            .glassSurface(shimmerSeed: seed)
+            .glassSurface(
+                shimmerSeed: seed,
+                glow: isSelected ? Color.accentColor : nil
+            )
+            .scaleEffect(isDragged ? 1.035 : 1)
             .padding(.horizontal, 16)
             .animatedCardAppear(delay: Double(seed % 8) * 0.045)
+            .animation(.spring(response: 0.36, dampingFraction: 0.74), value: isDragged)
         return Group {
             if isGroupingByWorkspace, sortOrder != .manual, !isSelectingProfiles {
                 card.onDrag { NSItemProvider(object: profile.id.uuidString as NSString) }
@@ -1458,6 +1550,8 @@ struct ContentView: View {
     private func profileTile(_ profile: MuseProfile) -> some View {
         if sortOrder == .manual, !isSelectingProfiles {
             profileTileContent(profile)
+                .scaleEffect(draggedProfileID == profile.id ? 1.04 : 1)
+                .animation(.spring(response: 0.36, dampingFraction: 0.74), value: draggedProfileID == profile.id)
                 .onDrag {
                     draggedProfileID = profile.id
                     return NSItemProvider(object: profile.id.uuidString as NSString)
@@ -1474,6 +1568,8 @@ struct ContentView: View {
         } else if isGroupingByWorkspace, !isSelectingProfiles {
             profileTileContent(profile)
                 .animatedCardAppear(delay: Double(cardSeed(profile) % 8) * 0.045)
+                .scaleEffect(draggedProfileID == profile.id ? 1.04 : 1)
+                .animation(.spring(response: 0.36, dampingFraction: 0.74), value: draggedProfileID == profile.id)
                 .onDrag { NSItemProvider(object: profile.id.uuidString as NSString) }
         } else {
             profileTileContent(profile)
@@ -1505,7 +1601,8 @@ struct ContentView: View {
                                     .font(.caption)
                                     .foregroundStyle(profile.isFavorite ? .yellow : .secondary)
                                     .padding(4)
-                                    .background(.regularMaterial, in: Circle())
+                                    .floatingCircle(tint: profile.isFavorite ? .yellow : .white)
+                                    .symbolEffect(.bounce, value: profile.isFavorite)
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel(profile.isFavorite ? "取消收藏" : "收藏")
@@ -1517,6 +1614,7 @@ struct ContentView: View {
                                 .fill(.green)
                                 .frame(width: 14, height: 14)
                                 .overlay(Circle().stroke(.white, lineWidth: 2))
+                                .shadow(color: .green.opacity(0.65), radius: 8, x: 0, y: 0)
                                 .padding(3)
                                 .accessibilityLabel("正在使用")
                         }
@@ -1526,6 +1624,7 @@ struct ContentView: View {
                             Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
                                 .font(.title3)
                                 .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
+                                .symbolEffect(.bounce, value: isSelected)
                                 .padding(4)
                                 .accessibilityHidden(true)
                         } else if hasSavedVisitedPages(profile) {
@@ -1533,7 +1632,7 @@ struct ContentView: View {
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                                 .padding(4)
-                                .background(.regularMaterial, in: Circle())
+                                .floatingCircle()
                                 .accessibilityLabel("有最近访问页面")
                         }
                     }
@@ -1581,9 +1680,12 @@ struct ContentView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 14)
                 .padding(.horizontal, 8)
-                .glassSurface(shimmerSeed: cardSeed(profile))
+                .glassSurface(
+                    shimmerSeed: cardSeed(profile),
+                    glow: isSelected ? Color.accentColor : nil
+                )
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SoftPressStyle())
             .accessibilityLabel("\(profile.name)，\(isSelected ? "已选择" : "未选择")")
             .accessibilityHint(isSelectingProfiles ? "" : "在此账号独立的 Muse 会话中打开")
             .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -1599,7 +1701,8 @@ struct ContentView: View {
                         .font(.caption)
                         .foregroundStyle(profile.pinnedAt != nil ? Color.orange : Color.secondary)
                         .padding(7)
-                        .background(.regularMaterial, in: Circle())
+                        .floatingCircle(tint: profile.pinnedAt != nil ? .orange : .white)
+                        .symbolEffect(.bounce, value: profile.pinnedAt != nil)
                 }
                 .buttonStyle(.plain)
                 .padding(8)
@@ -1618,7 +1721,7 @@ struct ContentView: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .padding(7)
-                            .background(.regularMaterial, in: Circle())
+                            .floatingCircle()
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("编辑备注")
@@ -1684,6 +1787,12 @@ struct ContentView: View {
                 Label("添加第一个账号", systemImage: "plus")
             }
             .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .shadow(color: Color.accentColor.opacity(0.40), radius: 14, x: 0, y: 5)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            AmbientBackdrop()
         }
     }
 
@@ -1930,13 +2039,14 @@ struct ContentView: View {
             if isSearching {
                 closeSearch()
             } else {
-                withAnimation(.easeOut(duration: 0.2)) {
+                withAnimation(.spring(response: 0.40, dampingFraction: 0.86)) {
                     isSearching = true
                 }
                 isSearchFieldFocused = true
             }
         } label: {
             Image(systemName: isSearching ? "xmark" : "magnifyingglass")
+                .contentTransition(.symbolEffect(.replace))
         }
         .accessibilityLabel(isSearching ? "关闭搜索" : "搜索账号")
     }
@@ -1946,7 +2056,8 @@ struct ContentView: View {
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass")
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(isSearchFieldFocused ? Color.accentColor : Color.secondary)
+                    .symbolEffect(.bounce, value: isSearchFieldFocused)
                 TextField("搜索名称、备注、工作区或消息", text: $searchText)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
@@ -1964,26 +2075,50 @@ struct ContentView: View {
                     .accessibilityLabel("清除搜索内容")
                 }
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
             .background(.regularMaterial, in: Capsule())
+            .overlay {
+                Capsule()
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: isSearchFieldFocused
+                                ? [Color.accentColor.opacity(0.85), Color.accentColor.opacity(0.22)]
+                                : [.white.opacity(0.32), .white.opacity(0.06)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 1
+                    )
+            }
+            .shadow(
+                color: isSearchFieldFocused ? Color.accentColor.opacity(0.35) : .black.opacity(0.28),
+                radius: isSearchFieldFocused ? 14 : 8,
+                x: 0,
+                y: 4
+            )
+            .animation(.easeOut(duration: 0.25), value: isSearchFieldFocused)
 
             if !normalizedSearchText.isEmpty {
                 Text("\(visibleProfiles.count)")
                     .font(.footnote.monospacedDigit())
                     .foregroundStyle(.secondary)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 5)
+                    .floatingCapsule()
                     .accessibilityLabel("\(visibleProfiles.count) 个结果")
             }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
         .background(.bar)
+        .transition(.move(edge: .top).combined(with: .opacity))
     }
 
     private func closeSearch() {
         isSearchFieldFocused = false
         searchText = ""
-        withAnimation(.easeOut(duration: 0.2)) {
+        withAnimation(.spring(response: 0.38, dampingFraction: 0.85)) {
             isSearching = false
         }
     }
@@ -2454,7 +2589,7 @@ struct ContentView: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
-            .background(.regularMaterial, in: Capsule())
+            .floatingCapsule()
             .padding(.bottom, 8)
             .transition(.opacity.combined(with: .move(edge: .bottom)))
         } else if let batchFavoriteMessage {
@@ -2462,7 +2597,7 @@ struct ContentView: View {
                 .font(.footnote.weight(.medium))
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
-                .background(.regularMaterial, in: Capsule())
+                .floatingCapsule()
                 .padding(.bottom, 8)
                 .transition(.opacity.combined(with: .move(edge: .bottom)))
                 .accessibilityAddTraits(.isStaticText)
@@ -2669,6 +2804,16 @@ struct ContentView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
         .background(.bar)
+        .overlay(alignment: .top) {
+            LinearGradient(
+                colors: [.white.opacity(0.20), .clear],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .frame(height: 1)
+            .allowsHitTesting(false)
+        }
+        .shadow(color: .black.opacity(0.28), radius: 16, x: 0, y: -4)
     }
 
     private func beginSelection() {
@@ -3092,7 +3237,7 @@ struct ContentView: View {
                         )
                     }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SoftPressStyle())
                 .accessibilityLabel("\(profile.name)，\(selectedProfileIDs.contains(profile.id) ? "已选择" : "未选择")")
                 .accessibilityAddTraits(selectedProfileIDs.contains(profile.id) ? .isSelected : [])
             } else {
@@ -3112,7 +3257,7 @@ struct ContentView: View {
                         onToggleNoteExpansion: { toggleNoteExpansion(profile) }
                     )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SoftPressStyle())
                 .accessibilityHint("在此账号独立的 Muse 会话中打开")
             }
 

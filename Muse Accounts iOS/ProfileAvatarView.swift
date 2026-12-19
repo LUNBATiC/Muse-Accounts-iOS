@@ -43,16 +43,38 @@ struct ProfileAvatarView: View {
                     .scaledToFill()
             } else {
                 ZStack {
-                    RoundedRectangle(cornerRadius: size * 0.29, style: .continuous)
-                        .fill(Color.accentColor.opacity(0.12))
+                    LinearGradient(
+                        colors: [
+                            Color.accentColor.opacity(0.42),
+                            Color.accentColor.opacity(0.14)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
                     Text(String(name.prefix(1)).uppercased())
                         .font(.system(size: size * 0.4, weight: .semibold))
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(.white.opacity(0.92))
                 }
             }
         }
         .frame(width: size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: size * 0.29, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: size * 0.29, style: .continuous)
+                .strokeBorder(
+                    LinearGradient(
+                        colors: [
+                            .white.opacity(0.42),
+                            .white.opacity(0.06),
+                            .black.opacity(0.22)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 1
+                )
+        }
+        .shadow(color: .black.opacity(0.30), radius: size * 0.10, x: 0, y: size * 0.05)
         .accessibilityHidden(true)
     }
 }
