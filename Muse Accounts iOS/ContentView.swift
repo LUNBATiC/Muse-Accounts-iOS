@@ -487,6 +487,13 @@ struct ContentView: View {
                     return reverseSortEnabled
                         ? nameComparison == .orderedDescending
                         : nameComparison == .orderedAscending
+                case .noteFirst:
+                    let firstHasNote = !first.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    let secondHasNote = !second.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    if firstHasNote != secondHasNote {
+                        return firstHasNote
+                    }
+                    return first.name.localizedStandardCompare(second.name) == .orderedAscending
                 case .recentlyOpened:
                     return first.name.localizedStandardCompare(second.name) == .orderedAscending
                 case .visitedPages:
@@ -4129,6 +4136,7 @@ private enum ProfileSortOrder: String, CaseIterable, Identifiable {
     case name
     case workspace
     case site
+    case noteFirst
     case recentlyOpened
     case visitedPages
     case manual
@@ -4143,6 +4151,8 @@ private enum ProfileSortOrder: String, CaseIterable, Identifiable {
             return "工作区 A–Z"
         case .site:
             return "网站 A–Z"
+        case .noteFirst:
+            return "备注优先"
         case .recentlyOpened:
             return "最近打开"
         case .visitedPages:
