@@ -281,6 +281,9 @@ struct VisitedPagesSheet: View {
                                                 .font(.caption)
                                                 .foregroundStyle(.secondary)
                                                 .lineLimit(1)
+                                            Text(page.visitedAt, style: .relative)
+                                                .font(.caption2)
+                                                .foregroundStyle(.tertiary)
                                         }
                                         Spacer(minLength: 0)
                                     }
