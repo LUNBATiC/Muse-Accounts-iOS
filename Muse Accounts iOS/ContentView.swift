@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
+import Network
 
 struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
@@ -52,6 +53,7 @@ struct ContentView: View {
     @State private var pendingImportSettings: AppSettingsBackup?
     @State private var pendingImportVisitedPages: [UUID: [VisitedPage]] = [:]
     @State private var selectedImportWorkspaces: Set<String> = []
+    @State private var importOverwritesDuplicates = false
     @State private var isShowingImportPicker = false
     @State private var importSummary = ""
     @State private var isShowingImportSummary = false
@@ -96,6 +98,9 @@ struct ContentView: View {
     @State private var isShowingProfileOptions = false
     @State private var syncStatusMessage = ""
     @State private var syncUploadTask: Task<Void, Never>?
+    @State private var syncRetryPending = false
+    @State private var syncTokenReminderShown = false
+    @State private var syncRetryMonitor: NWPathMonitor?
 
     private var selectedGroup: String? {
         guard !storedSelectedGroup.isEmpty, groups.contains(storedSelectedGroup) else { return nil }
@@ -636,6 +641,7 @@ struct ContentView: View {
                 store.updateLatestMessagePreview(profileID, text: text)
             }
             authenticateForLockIfNeeded()
+            startSyncRetryMonitor()
             if SyncClient.storedToken() != nil {
                 if store.profiles.isEmpty {
                     _ = await downloadFromSync()
@@ -666,6 +672,7 @@ struct ContentView: View {
                 handleLeavingApp()
             } else {
                 handleReturningToApp()
+                retryPendingUploadIfNeeded()
             }
         }
         .confirmationDialog(
@@ -1308,6 +1315,16 @@ struct ContentView: View {
     private var importWorkspacePicker: some View {
         NavigationStack {
             List {
+                Section {
+                    Text("新增 \(selectedImportMergePreview.added) 个、重复 \(selectedImportMergePreview.duplicates) 个")
+                        .foregroundStyle(.secondary)
+                    Toggle("覆盖重复账号", isOn: $importOverwritesDuplicates)
+                        .disabled(selectedImportMergePreview.duplicates == 0)
+                } footer: {
+                    Text(importOverwritesDuplicates
+                        ? "重复账号会用备份中的资料覆盖，其会话保持不变。"
+                        : "重复账号会被跳过，不会新增重复账号。")
+                }
                 Section {
                     ForEach(importWorkspaceOptions, id: \.self) { workspace in
                         Button {
@@ -2636,6 +2653,15 @@ struct ContentView: View {
                 .padding(.bottom, 8)
                 .transition(.opacity.combined(with: .move(edge: .bottom)))
                 .accessibilityAddTraits(.isStaticText)
+        } else if !syncStatusMessage.isEmpty {
+            Text(syncStatusMessage)
+                .font(.footnote.weight(.medium))
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .floatingCapsule()
+                .padding(.bottom, 8)
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
+                .accessibilityAddTraits(.isStaticText)
         }
     }
 
@@ -3399,8 +3425,26 @@ struct ContentView: View {
         }
     }
 
+    private func syncTimeText() -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm"
+        return formatter.string(from: Date())
+    }
+
+    private func syncFailureDescription(_ error: Error) -> String {
+        let message = error.localizedDescription
+        if message.contains("过期") || message.contains("登录") {
+            if !syncTokenReminderShown {
+                syncTokenReminderShown = true
+                return "云同步登录已过期，请重新登录"
+            }
+            return "未登录"
+        }
+        return "同步失败（\(message)）"
+    }
+
     private func scheduleUploadToSync() {
-        guard SyncClient.storedToken() != nil else { return }
+        guard SyncClient.storedToken() != nil || syncRetryPending else { return }
         syncUploadTask?.cancel()
         syncUploadTask = Task {
             try? await Task.sleep(for: .seconds(1.5))
@@ -3410,35 +3454,78 @@ struct ContentView: View {
     }
 
     private func uploadToSync() async -> String {
-        guard SyncClient.storedToken() != nil else { return "请先登录云同步" }
+        guard SyncClient.storedToken() != nil else {
+            if syncRetryPending {
+                syncStatusMessage = "未登录"
+            }
+            return "请先登录云同步"
+        }
         do {
             try await SyncClient.upload(
                 SyncClient.Payload(accounts: store.profiles, settings: currentAppSettingsBackup)
             )
-            return "已上传 \(store.profiles.count) 个账号到云端"
+            syncRetryPending = false
+            let message = "已同步 \(syncTimeText())"
+            syncStatusMessage = message
+            return message
         } catch {
-            return error.localizedDescription
+            let message = syncFailureDescription(error)
+            syncRetryPending = true
+            syncStatusMessage = message
+            return message
         }
     }
 
     private func downloadFromSync() async -> String {
-        guard SyncClient.storedToken() != nil else { return "请先登录云同步" }
+        guard SyncClient.storedToken() != nil else {
+            syncStatusMessage = "未登录"
+            return "请先登录云同步"
+        }
         do {
             if let payload = try await SyncClient.fetchPayload() {
                 store.replaceFromSync(payload.accounts)
                 if let settings = payload.settings {
                     applyImportedSettings(settings)
                 }
-                return "已从云端恢复 \(payload.accounts.count) 个账号"
+                let message = "已同步 \(syncTimeText())"
+                syncStatusMessage = message
+                return message
             } else {
                 try await SyncClient.upload(
                     SyncClient.Payload(accounts: store.profiles, settings: currentAppSettingsBackup)
                 )
-                return "云端还没有备份，已上传当前账号"
+                syncRetryPending = false
+                let message = "已同步 \(syncTimeText())"
+                syncStatusMessage = message
+                return message
             }
         } catch {
-            return error.localizedDescription
+            let message = syncFailureDescription(error)
+            syncStatusMessage = message
+            return message
         }
+    }
+
+    /// Watches for the network coming back so a failed automatic upload can be
+    /// tried again without the user having to change anything.
+    private func startSyncRetryMonitor() {
+        guard syncRetryMonitor == nil else { return }
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { path in
+            guard path.status == .satisfied else { return }
+            Task { @MainActor in
+                retryPendingUploadIfNeeded()
+            }
+        }
+        monitor.start(queue: DispatchQueue(label: "muse.sync.retry"))
+        syncRetryMonitor = monitor
+    }
+
+    /// Retries an automatic upload that failed once the network or the app is
+    /// available again.
+    private func retryPendingUploadIfNeeded() {
+        guard syncRetryPending, SyncClient.storedToken() != nil else { return }
+        scheduleUploadToSync()
     }
 
     /// Deletes every selected profile along with its saved Muse session.
@@ -3562,6 +3649,10 @@ struct ContentView: View {
         pendingImportProfiles.filter { selectedImportWorkspaces.contains($0.group) }
     }
 
+    private var selectedImportMergePreview: (added: Int, duplicates: Int) {
+        store.importPreview(for: selectedImportProfiles)
+    }
+
     private func toggleImportWorkspace(_ workspace: String) {
         if selectedImportWorkspaces.contains(workspace) {
             selectedImportWorkspaces.remove(workspace)
@@ -3587,18 +3678,24 @@ struct ContentView: View {
         pendingImportProfiles = []
         pendingImportSettings = nil
         pendingImportVisitedPages = [:]
-        store.appendImportedProfiles(selected)
-        for profile in selected {
-            if let pages = visitedPages[profile.id] {
-                VisitedPageStore.shared.restorePages(pages, for: profile.id)
+        let result = store.appendImportedProfiles(selected, overwritingDuplicates: importOverwritesDuplicates)
+        for (importedID, targetID) in result.pageTargets {
+            if let pages = visitedPages[importedID] {
+                VisitedPageStore.shared.restorePages(pages, for: targetID)
             }
         }
         if let settings {
             applyImportedSettings(settings)
         }
-        importSummary = skipped > 0
-            ? "已导入 \(selected.count) 个账号，跳过 \(skipped) 个账号。"
-            : "已导入 \(selected.count) 个账号。"
+        var parts = ["新增 \(result.added) 个", "跳过 \(result.skipped) 个重复账号"]
+        if result.overwritten > 0 {
+            parts.append("覆盖 \(result.overwritten) 个重复账号")
+        }
+        if skipped > 0 {
+            parts.append("跳过 \(skipped) 个未选工作区账号")
+        }
+        importSummary = "已导入：" + parts.joined(separator: "，") + "。"
+        importOverwritesDuplicates = false
         isShowingImportSummary = true
     }
 

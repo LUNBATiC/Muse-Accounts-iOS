@@ -9,6 +9,7 @@ final class MuseWebViewControls: ObservableObject {
     @Published private(set) var loadError: String?
     @Published private(set) var hasLoadedContent = false
     @Published private(set) var currentURL: URL?
+    @Published private(set) var downloadNotice: String?
 
     private weak var webView: WKWebView?
 
@@ -107,6 +108,18 @@ final class MuseWebViewControls: ObservableObject {
         guard !isSuppressingFailures else { return }
         progress = 0
         loadError = message
+    }
+
+    /// Shows a short notice when a download finishes or fails, so the user
+    /// always learns where the file went or why it did not arrive.
+    func recordDownloadNotice(_ message: String) {
+        downloadNotice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            if downloadNotice == message {
+                downloadNotice = nil
+            }
+        }
     }
 }
 
@@ -565,11 +578,41 @@ extension MuseWebView.Coordinator: WKDownloadDelegate {
             destination = directory.appendingPathComponent(name)
         }
         completionHandler(destination)
+        DownloadNoticeNames.shared.set(destination.lastPathComponent, for: download)
     }
 
-    func downloadDidFinish(_ download: WKDownload) {}
+    func downloadDidFinish(_ download: WKDownload) {
+        let name = DownloadNoticeNames.shared.pop(for: download) ?? "文件"
+        controls.recordDownloadNotice("已下载 \(name)，已存到“文件”App")
+    }
 
-    func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {}
+    func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+        DownloadNoticeNames.shared.pop(for: download)
+        let message: String
+        let nsError = error as NSError
+        if nsError.domain == NSURLErrorDomain, nsError.code == NSURLErrorNotConnectedToInternet {
+            message = "下载失败：网络已断开"
+        } else {
+            message = "下载失败：\(error.localizedDescription)"
+        }
+        controls.recordDownloadNotice(message)
+    }
+}
+
+/// Remembers the file name each download was saved under, so the notice shown
+/// when it finishes can tell the user what to look for in the Files app.
+private final class DownloadNoticeNames {
+    static let shared = DownloadNoticeNames()
+
+    private var names = [ObjectIdentifier: String]()
+
+    func set(_ name: String, for download: WKDownload) {
+        names[ObjectIdentifier(download)] = name
+    }
+
+    func pop(for download: WKDownload) -> String? {
+        names.removeValue(forKey: ObjectIdentifier(download))
+    }
 }
 
 struct MuseAccountView: View {
@@ -714,6 +757,20 @@ private struct MusePageStatusOverlay: View {
                     .padding(.horizontal, 12)
                     .padding(.top, isAwayFromHome ? 58 : 8)
                     .zIndex(3)
+            }
+            if let notice = controls.downloadNotice {
+                Text(notice)
+                    .font(.caption.weight(.semibold))
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(.horizontal, 24)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                    .padding(.bottom, 96)
+                    .transition(.opacity)
+                    .zIndex(4)
             }
         }
         .sheet(isPresented: $isShowingVisitedPages) {

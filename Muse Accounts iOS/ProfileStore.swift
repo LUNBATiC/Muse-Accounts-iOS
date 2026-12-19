@@ -247,6 +247,19 @@ final class ProfileStore: ObservableObject {
         saveProfiles()
     }
 
+    /// Clears the old site's saved login, cookies and cache after the account's
+    /// website changes, so the next visit to the old site needs a fresh sign-in.
+    private func clearOldSiteSession(_ id: UUID) {
+        MusePagePool.shared.evict(id)
+        guard #available(iOS 17.0, *) else { return }
+        WKWebsiteDataStore(forIdentifier: id)
+            .removeData(
+                ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(),
+                modifiedSince: .distantPast,
+                completionHandler: {}
+            )
+    }
+
     /// Assigns the same website to the given profiles at once, leaving every other
     /// detail, cached preview and Muse session untouched.
     func setSiteAddress(_ profileIDs: Set<UUID>, address: String) {
@@ -255,6 +268,7 @@ final class ProfileStore: ObservableObject {
         for index in profiles.indices where profileIDs.contains(profiles[index].id) {
             if profiles[index].siteAddress != validAddress {
                 profiles[index].siteAddress = validAddress
+                clearOldSiteSession(profiles[index].id)
                 didChange = true
             }
         }
@@ -294,10 +308,68 @@ final class ProfileStore: ObservableObject {
         )
     }
 
-    func appendImportedProfiles(_ importedProfiles: [MuseProfile]) {
-        guard !importedProfiles.isEmpty else { return }
-        profiles.append(contentsOf: importedProfiles)
+    /// Matches imported profiles against the ones already saved by name and
+    /// workspace, so importing the same backup again never adds a duplicate.
+    static func importKey(for profile: MuseProfile) -> String {
+        let name = profile.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let group = profile.group.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return "\(name)\u{1F}\(group)"
+    }
+
+    /// Counts what importing these profiles would add and what would be a
+    /// duplicate of an account already in the list.
+    func importPreview(for importedProfiles: [MuseProfile]) -> (added: Int, duplicates: Int) {
+        var keys = Set(profiles.map(Self.importKey(for:)))
+        var added = 0
+        var duplicates = 0
+        for imported in importedProfiles {
+            let key = Self.importKey(for: imported)
+            if keys.contains(key) {
+                duplicates += 1
+            } else {
+                keys.insert(key)
+                added += 1
+            }
+        }
+        return (added, duplicates)
+    }
+
+    /// Adds imported profiles, skipping ones already in the list unless the user
+    /// chose to overwrite them. Returns what was added, skipped or overwritten
+    /// and which saved account each imported profile's visited pages belong to.
+    @discardableResult
+    func appendImportedProfiles(_ importedProfiles: [MuseProfile], overwritingDuplicates: Bool = false) -> (added: Int, skipped: Int, overwritten: Int, pageTargets: [UUID: UUID]) {
+        guard !importedProfiles.isEmpty else { return (0, 0, 0, [:]) }
+        var added = 0
+        var skipped = 0
+        var overwritten = 0
+        var pageTargets = [UUID: UUID]()
+        for imported in importedProfiles {
+            let key = Self.importKey(for: imported)
+            if let index = profiles.firstIndex(where: { Self.importKey(for: $0) == key }) {
+                if overwritingDuplicates {
+                    var updated = profiles[index]
+                    updated.name = imported.name
+                    updated.note = imported.note
+                    updated.group = imported.group
+                    updated.isFavorite = imported.isFavorite
+                    updated.avatarData = imported.avatarData
+                    updated.siteAddress = imported.siteAddress
+                    updated.isArchived = imported.isArchived
+                    profiles[index] = updated
+                    overwritten += 1
+                    pageTargets[imported.id] = updated.id
+                } else {
+                    skipped += 1
+                }
+            } else {
+                profiles.append(imported)
+                added += 1
+                pageTargets[imported.id] = imported.id
+            }
+        }
         saveProfiles()
+        return (added, skipped, overwritten, pageTargets)
     }
 
     /// Puts back a cloud copy on a fresh install, keeping each profile's ID so

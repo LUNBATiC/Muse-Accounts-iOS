@@ -25,7 +25,6 @@ xcodebuild \
   -configuration Release \
   -sdk iphoneos \
   -destination 'generic/platform=iOS' \
-  IPHONEOS_DEPLOYMENT_TARGET=17.0 \
   CODE_SIGNING_ALLOWED=NO \
   build
 ```

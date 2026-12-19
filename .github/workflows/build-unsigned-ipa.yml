@@ -36,6 +36,19 @@ jobs:
           echo "value=$built_at" >> "$GITHUB_OUTPUT"
           echo "Build time: $built_at"
 
+      - name: Run unit tests
+        run: |
+          device=$(xcrun simctl list devices available | grep -m 1 -E "iPhone [0-9]" | sed -E 's/^ *(.*) \(([0-9A-F-]+)\) \(.*/\1/' | xargs -I{} echo "{}")
+          echo "Using simulator: ${device}"
+          xcodebuild test \
+            -project "Muse Accounts iOS.xcodeproj" \
+            -scheme "Muse Accounts iOS" \
+            -destination "platform=iOS Simulator,name=${device}" \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData-Tests" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+
       - name: Build unsigned iOS app
         run: |
           xcodebuild \
@@ -45,7 +58,6 @@ jobs:
             -sdk iphoneos \
             -destination 'generic/platform=iOS' \
             -derivedDataPath "$RUNNER_TEMP/DerivedData" \
-            IPHONEOS_DEPLOYMENT_TARGET=17.0 \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
