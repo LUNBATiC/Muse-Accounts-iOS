@@ -78,6 +78,19 @@ final class ProfileStore: ObservableObject {
         saveProfiles()
     }
 
+    /// Clears every account's private note, leaving names, workspaces, favorites,
+    /// avatars, pinned and archived state, previews, visited pages, last-opened
+    /// dates and all saved Muse sessions untouched.
+    func clearAllNotes() {
+        var didChange = false
+        for index in profiles.indices where !profiles[index].note.isEmpty {
+            profiles[index].note = ""
+            didChange = true
+        }
+        guard didChange else { return }
+        saveProfiles()
+    }
+
     func renameGroup(_ group: String, to newName: String) {
         let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, name != group else { return }

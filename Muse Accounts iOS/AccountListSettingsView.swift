@@ -16,6 +16,8 @@ struct AccountListSettingsView: View {
     let newestPreviewAt: Date?
     /// Every saved account, so all of their visited pages can be exported at once.
     let accountProfiles: [MuseProfile]
+    /// Clears every account's saved private note from the store.
+    let onClearAllNotes: () -> Void
     /// Opens one saved page in its account from the overview sheet.
     let onOpenVisitedPage: (UUID, String) -> Void
 
@@ -33,6 +35,7 @@ struct AccountListSettingsView: View {
     @State private var exportDocument = VisitedPagesTextDocument()
     @State private var exportFilename = "Muse-Accounts-全部最近访问"
     @State private var isExporting = false
+    @State private var isShowingClearAllNotesConfirmation = false
 
     /// Every saved page of every account that has any, one line per page.
     private var allVisitedPagesText: String {
@@ -135,6 +138,12 @@ struct AccountListSettingsView: View {
                         isExporting = true
                     } label: {
                         Label("导出全部账号备注", systemImage: "square.and.arrow.up")
+                    }
+                    .disabled(accountsWithNoteCount == 0)
+                    Button(role: .destructive) {
+                        isShowingClearAllNotesConfirmation = true
+                    } label: {
+                        Label("清除全部账号备注", systemImage: "eraser")
                     }
                     .disabled(accountsWithNoteCount == 0)
                 } header: {
@@ -260,6 +269,18 @@ struct AccountListSettingsView: View {
                         dismiss()
                     }
                 }
+            }
+            .confirmationDialog(
+                "清除全部 \(accountsWithNoteCount) 个账号的备注？",
+                isPresented: $isShowingClearAllNotesConfirmation,
+                titleVisibility: .visible
+            ) {
+                Button("清除备注", role: .destructive) {
+                    onClearAllNotes()
+                }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("这只会清除每个账号保存的私有备注；名称、工作区、收藏、头像、置顶状态、归档状态、消息预览、最近访问页面、最近打开时间和 Muse 会话都会保留。")
             }
             .confirmationDialog(
                 "清除 \(visitedPagesAccountCount) 个账号的最近访问？",
