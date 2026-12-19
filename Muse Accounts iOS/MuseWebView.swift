@@ -470,11 +470,14 @@ private struct MusePageStatusOverlay: View {
             }
 
             if isAwayFromHome {
-                homeButton
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.leading, 12)
-                    .padding(.top, 10)
-                    .zIndex(2)
+                HStack(spacing: 8) {
+                    homeButton
+                    reloadButton
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, 12)
+                .padding(.top, 10)
+                .zIndex(2)
             }
 
             if let message = controls.loadError {
@@ -545,6 +548,23 @@ private struct MusePageStatusOverlay: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(profile.isMuseSite ? "回到 Muse 主页" : "回到主页")
+    }
+
+    /// Reloads the page the account is on right now, without leaving it or
+    /// touching the account's saved session.
+    private var reloadButton: some View {
+        Button {
+            controls.reload()
+        } label: {
+            Label("刷新页面", systemImage: "arrow.clockwise")
+                .font(.footnote.weight(.semibold))
+                .labelStyle(.iconOnly)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 12)
+                .background(.regularMaterial, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("刷新页面")
     }
 
     /// Shown only when there is nothing to look at yet.
