@@ -124,6 +124,7 @@ private struct ProfileBackupEntry: Codable {
     let latestMessagePreviewUpdatedAt: Date?
     let isMessagePreviewHidden: Bool?
     let pinnedAt: Date?
+    let isArchived: Bool?
 
     init(profile: MuseProfile) {
         id = profile.id
@@ -139,6 +140,7 @@ private struct ProfileBackupEntry: Codable {
         latestMessagePreviewUpdatedAt = profile.latestMessagePreviewUpdatedAt
         isMessagePreviewHidden = profile.isMessagePreviewHidden
         pinnedAt = profile.pinnedAt
+        isArchived = profile.isArchived
     }
 
     func makeProfile() -> MuseProfile {
@@ -155,7 +157,8 @@ private struct ProfileBackupEntry: Codable {
             latestMessagePreviewUpdatedAt: latestMessagePreviewUpdatedAt,
             isMessagePreviewHidden: isMessagePreviewHidden ?? false,
             siteAddress: siteAddress ?? MuseSite.defaultAddress,
-            pinnedAt: pinnedAt
+            pinnedAt: pinnedAt,
+            isArchived: isArchived ?? false
         )
     }
 }

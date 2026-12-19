@@ -2029,7 +2029,8 @@ struct ContentView: View {
                         latestMessagePreviewUpdatedAt: original.latestMessagePreviewUpdatedAt,
                         isMessagePreviewHidden: original.isMessagePreviewHidden,
                         siteAddress: original.siteAddress,
-                        pinnedAt: original.pinnedAt
+                        pinnedAt: original.pinnedAt,
+                        isArchived: original.isArchived
                     )
                 }
                 store.appendImportedProfiles(restored)
@@ -2176,7 +2177,8 @@ struct ContentView: View {
                             latestMessagePreviewUpdatedAt: original.latestMessagePreviewUpdatedAt,
                             isMessagePreviewHidden: original.isMessagePreviewHidden,
                             siteAddress: original.siteAddress,
-                            pinnedAt: original.pinnedAt
+                            pinnedAt: original.pinnedAt,
+                            isArchived: original.isArchived
                         )
                     }
                     store.appendImportedProfiles(restored)
