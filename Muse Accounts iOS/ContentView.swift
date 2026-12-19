@@ -655,7 +655,7 @@ struct ContentView: View {
             startSyncRetryMonitor()
             await automaticSyncOnLaunch()
         }
-        .onChange(of: store.profiles) { _, _ in
+        .onChange(of: store.contentVersion) { _, _ in
             saveToICloud()
             scheduleUploadToSync()
         }
@@ -3470,9 +3470,13 @@ struct ContentView: View {
 
     private func scheduleUploadToSync() {
         guard SyncClient.storedToken() != nil || syncRetryPending else { return }
+        // At most one automatic upload every five minutes; changes in between
+        // are folded into that one upload, which is already scheduled.
+        let elapsed = Date().timeIntervalSince1970 - lastSyncTimestamp
+        let wait: TimeInterval = elapsed >= 300 ? 1.5 : 300 - elapsed
         syncUploadTask?.cancel()
         syncUploadTask = Task {
-            try? await Task.sleep(for: .seconds(1.5))
+            try? await Task.sleep(for: .seconds(wait))
             guard !Task.isCancelled else { return }
             _ = await uploadToSync()
         }

@@ -5,6 +5,9 @@ import WebKit
 @MainActor
 final class ProfileStore: ObservableObject {
     @Published private(set) var profiles: [MuseProfile] = []
+    /// Changes only when something other than a cached message preview changes,
+    /// so a streaming reply no longer triggers a cloud upload for every message.
+    @Published private(set) var contentVersion = 0
 
     private let storageKey = "muse-accounts:profiles:v1"
     private let storageURL = FileManager.default
@@ -435,7 +438,7 @@ final class ProfileStore: ObservableObject {
         pendingPreviewSave = Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(1500))
             guard !Task.isCancelled else { return }
-            saveProfiles()
+            saveProfiles(countsAsContentChange: false)
         }
     }
 
@@ -470,7 +473,7 @@ final class ProfileStore: ObservableObject {
             didChange = true
         }
         guard didChange else { return }
-        saveProfiles()
+        saveProfiles(countsAsContentChange: false)
     }
 
     /// Clears the cached latest message and its update time for the given
@@ -485,7 +488,7 @@ final class ProfileStore: ObservableObject {
             didChange = true
         }
         guard didChange else { return }
-        saveProfiles()
+        saveProfiles(countsAsContentChange: false)
     }
 
     /// Drops cached previews whose update time is older than the chosen expiry.
@@ -502,7 +505,7 @@ final class ProfileStore: ObservableObject {
             didChange = true
         }
         guard didChange else { return }
-        saveProfiles()
+        saveProfiles(countsAsContentChange: false)
     }
 
     func clearSession(_ id: UUID) {
@@ -548,6 +551,8 @@ final class ProfileStore: ObservableObject {
         MusePagePool.shared.evict(id)
         VisitedPageStore.shared.clear(profileID: id)
         profiles.removeAll { $0.id == id }
+        writtenAvatarData[id] = nil
+        try? FileManager.default.removeItem(at: avatarFileURL(for: id))
         saveProfiles()
 
         if #available(iOS 17.0, *) {
@@ -564,6 +569,7 @@ final class ProfileStore: ObservableObject {
         if let data = try? Data(contentsOf: storageURL),
            let storedProfiles = try? JSONDecoder().decode([MuseProfile].self, from: data) {
             profiles = storedProfiles
+            loadAvatarFiles()
             return
         }
 
@@ -572,12 +578,67 @@ final class ProfileStore: ObservableObject {
             return
         }
         profiles = storedProfiles
+        loadAvatarFiles()
         persist(legacyData, removingLegacyPreferences: true)
     }
 
-    private func saveProfiles() {
-        guard let data = try? JSONEncoder().encode(profiles) else { return }
+    private func saveProfiles(countsAsContentChange: Bool = true) {
+        if countsAsContentChange {
+            contentVersion += 1
+        }
+        writeAvatarFiles()
+        // Avatars live in their own files now; the list file only keeps the rest.
+        let withoutAvatars = profiles.map { profile -> MuseProfile in
+            var copy = profile
+            copy.avatarData = nil
+            return copy
+        }
+        guard let data = try? JSONEncoder().encode(withoutAvatars) else { return }
         persist(data)
+    }
+
+    /// Where one profile's avatar image is kept now that it has its own file.
+    private func avatarFileURL(for id: UUID) -> URL {
+        storageURL.deletingLastPathComponent()
+            .appendingPathComponent("Avatars", isDirectory: true)
+            .appendingPathComponent("\(id.uuidString).png")
+    }
+
+    /// Avatars already written to their files, so saving the list again does
+    /// not touch disk for images that did not change.
+    private var writtenAvatarData: [UUID: Data] = [:]
+
+    /// Writes each avatar next to the list file instead of inside the list JSON.
+    private func writeAvatarFiles() {
+        let fileManager = FileManager.default
+        for profile in profiles {
+            let url = avatarFileURL(for: profile.id)
+            if let data = profile.avatarData, !data.isEmpty {
+                if writtenAvatarData[profile.id] == data {
+                    continue
+                }
+                try? fileManager.createDirectory(
+                    at: url.deletingLastPathComponent(),
+                    withIntermediateDirectories: true
+                )
+                try? data.write(to: url, options: [.atomic, .completeFileProtection])
+                writtenAvatarData[profile.id] = data
+            } else if writtenAvatarData[profile.id] != nil || fileManager.fileExists(atPath: url.path) {
+                try? fileManager.removeItem(at: url)
+                writtenAvatarData[profile.id] = nil
+            }
+        }
+    }
+
+    /// Reads avatars back from their own files, including for profiles saved by
+    /// older versions that still carried the image inside the list JSON.
+    private func loadAvatarFiles() {
+        for index in profiles.indices where profiles[index].avatarData == nil {
+            if let data = try? Data(contentsOf: avatarFileURL(for: profiles[index].id)), !data.isEmpty {
+                profiles[index].avatarData = data
+                writtenAvatarData[profiles[index].id] = data
+            }
+        }
     }
 
     private func persist(_ data: Data, removingLegacyPreferences: Bool = false) {

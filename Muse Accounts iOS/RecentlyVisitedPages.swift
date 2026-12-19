@@ -32,15 +32,33 @@ final class VisitedPageStore: ObservableObject {
     private let storageKey = "muse-accounts:ios:visited-pages:v1"
     /// Enough to find a page again without turning into a history browser.
     private let limit = 12
+    /// A cap on the whole list so the saved file never grows without an end.
+    private let globalLimit = 200
+
+    private static let storageURL: URL = {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("MuseAccounts", isDirectory: true)
+            .appendingPathComponent("visited-pages.json")
+    }()
 
     @Published private var pages: [String: [VisitedPage]]
 
     private init() {
-        if let data = UserDefaults.standard.data(forKey: storageKey),
-           let stored = try? JSONDecoder().decode([String: [VisitedPage]].self, from: data) {
-            pages = stored
-        } else {
-            pages = [:]
+        var stored: [String: [VisitedPage]] = [:]
+        var migrated = false
+        if let data = try? Data(contentsOf: Self.storageURL),
+           let decoded = try? JSONDecoder().decode([String: [VisitedPage]].self, from: data) {
+            stored = decoded
+        } else if let data = UserDefaults.standard.data(forKey: storageKey),
+                  let legacy = try? JSONDecoder().decode([String: [VisitedPage]].self, from: data) {
+            // Moves the list saved by older versions out of UserDefaults once.
+            stored = legacy
+            migrated = true
+        }
+        pages = stored
+        if migrated {
+            save()
+            UserDefaults.standard.removeObject(forKey: storageKey)
         }
     }
 
@@ -244,8 +262,26 @@ final class VisitedPageStore: ObservableObject {
     }
 
     private func save() {
-        guard let data = try? JSONEncoder().encode(pages) else { return }
-        UserDefaults.standard.set(data, forKey: storageKey)
+        let trimmed = Self.trimmed(pages, to: globalLimit)
+        guard let data = try? JSONEncoder().encode(trimmed) else { return }
+        let directory = Self.storageURL.deletingLastPathComponent()
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try? data.write(to: Self.storageURL, options: [.atomic, .completeFileProtection])
+    }
+
+    /// Drops the oldest saved pages once the whole list is over its cap.
+    private static func trimmed(_ stored: [String: [VisitedPage]], to limit: Int) -> [String: [VisitedPage]] {
+        let all = stored.values.flatMap { $0 }
+        guard all.count > limit else { return stored }
+        let cutoff = all.map(\.visitedAt).sorted(by: >)[limit - 1]
+        var updated: [String: [VisitedPage]] = [:]
+        for (key, entries) in stored {
+            let kept = entries.filter { $0.visitedAt >= cutoff }
+            if !kept.isEmpty {
+                updated[key] = kept
+            }
+        }
+        return updated
     }
 
     /// Only a plain web address is kept: any user name, password, page anchor and
