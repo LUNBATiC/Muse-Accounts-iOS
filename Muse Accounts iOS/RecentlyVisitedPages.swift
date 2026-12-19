@@ -294,6 +294,8 @@ struct VisitedPagesSheet: View {
     @State private var searchText = ""
     /// The site the list is narrowed to, or nil for all sites.
     @State private var selectedHost: String?
+    /// True when the rows are grouped by site instead of newest first.
+    @State private var isSortingBySite = false
     /// The site whose saved pages are about to be cleared.
     @State private var siteToClear: String?
     @State private var isShowingClearSiteConfirmation = false
@@ -315,18 +317,29 @@ struct VisitedPagesSheet: View {
             .sorted { $0.host.localizedCaseInsensitiveCompare($1.host) == .orderedAscending }
     }
 
-    /// The pages the site filter and the search field let through,
-    /// in the same newest-first order.
+    /// The pages the site filter and the search field let through, in the
+    /// chosen order: newest first, or grouped by site keeping newest first.
     private var filteredPages: [VisitedPage] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]
-        return pages.filter { page in
+        let matching = pages.filter { page in
             guard selectedHost == nil || page.host == selectedHost else { return false }
             guard !query.isEmpty else { return true }
             return page.displayTitle.range(of: query, options: options) != nil
                 || page.host.range(of: query, options: options) != nil
                 || page.address.range(of: query, options: options) != nil
         }
+        guard isSortingBySite else { return matching }
+        return matching.enumerated().sorted { first, second in
+            let order = first.element.host.localizedStandardCompare(second.element.host)
+            if order != .orderedSame {
+                return order == .orderedAscending
+            }
+            if first.element.visitedAt != second.element.visitedAt {
+                return first.element.visitedAt > second.element.visitedAt
+            }
+            return first.offset < second.offset
+        }.map(\.element)
     }
 
     var body: some View {
@@ -488,6 +501,33 @@ struct VisitedPagesSheet: View {
                         UIPasteboard.general.string = pages.map(\.address).joined(separator: "\n")
                     }
                     .disabled(pages.isEmpty)
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button {
+                            isSortingBySite = false
+                        } label: {
+                            if isSortingBySite {
+                                Text("最新优先")
+                            } else {
+                                Label("最新优先", systemImage: "checkmark")
+                            }
+                        }
+                        Button {
+                            isSortingBySite = true
+                        } label: {
+                            if isSortingBySite {
+                                Label("网站 A–Z", systemImage: "checkmark")
+                            } else {
+                                Text("网站 A–Z")
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "arrow.up.arrow.down")
+                            .foregroundStyle(isSortingBySite ? Color.accentColor : Color.primary)
+                    }
+                    .disabled(pages.isEmpty)
+                    .accessibilityLabel("排序：\(isSortingBySite ? "网站 A–Z" : "最新优先")")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("完成") { dismiss() }
