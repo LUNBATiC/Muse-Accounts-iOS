@@ -39,7 +39,7 @@ struct ProfileTileNoteLine: View {
                 .font(.caption)
             Text(displayedText)
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.primary.opacity(0.84))
                 .lineLimit(isExpanded ? nil : 1)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)

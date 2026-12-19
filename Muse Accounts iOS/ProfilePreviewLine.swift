@@ -54,8 +54,8 @@ struct ProfilePreviewLine: View {
         }
         .foregroundStyle(
             profile.latestMessagePreview == nil
-                ? Color.secondary.opacity(0.55)
-                : Color.secondary
+                ? Color.primary.opacity(0.52)
+                : Color.primary.opacity(0.86)
         )
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)

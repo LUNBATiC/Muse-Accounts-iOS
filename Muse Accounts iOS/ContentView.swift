@@ -37,6 +37,7 @@ struct ContentView: View {
     @AppStorage("muse-accounts:ios:archived-filter:v1") private var storedArchivedFilter = ProfileArchivedFilter.active.rawValue
     @FocusState private var isSearchFieldFocused: Bool
     @AppStorage("muse-accounts:ios:collapsed-workspace-groups:v1") private var storedCollapsedWorkspaceGroups = "[]"
+    @AppStorage("muse-accounts:ios:collapsed-workspace-groups:saved:v1") private var hasStoredWorkspaceCollapseState = false
     @AppStorage("muse-accounts:ios:show-message-previews:v1") private var areMessagePreviewsRevealed = false
     @State private var isSelectingProfiles = false
     @State private var selectedProfileIDs: Set<UUID> = []
@@ -536,12 +537,16 @@ struct ContentView: View {
     }
 
     private var collapsedWorkspaceGroups: Set<String> {
+        // Until the user has collapsed or expanded a section themselves, every
+        // workspace starts closed each time the app opens.
+        guard hasStoredWorkspaceCollapseState else { return workspaceSectionNames }
         guard let data = storedCollapsedWorkspaceGroups.data(using: .utf8),
               let names = try? JSONDecoder().decode([String].self, from: data) else { return [] }
         return Set(names)
     }
 
     private func saveCollapsedWorkspaceGroups(_ groups: Set<String>) {
+        hasStoredWorkspaceCollapseState = true
         guard let data = try? JSONEncoder().encode(groups.sorted()),
               let text = String(data: data, encoding: .utf8) else { return }
         storedCollapsedWorkspaceGroups = text
@@ -1691,12 +1696,12 @@ struct ContentView: View {
                     if let updatedAt = profile.latestMessagePreviewUpdatedAt {
                         Text("预览更新时间：\(updatedAt, style: .relative)")
                             .font(.caption2)
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
                     } else if profile.latestMessagePreview != nil {
                         Text("预览更新时间未知")
                             .font(.caption2)
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
                     }
                 }
@@ -3911,11 +3916,11 @@ private struct ProfileRowContent: View {
                 if let updatedAt = profile.latestMessagePreviewUpdatedAt {
                     Text("预览更新时间：\(updatedAt, style: .relative)")
                         .font(.caption2)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.secondary)
                 } else if profile.latestMessagePreview != nil {
                     Text("预览更新时间未知")
                         .font(.caption2)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.secondary)
                 }
 
                 if isOpen {
