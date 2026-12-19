@@ -9,6 +9,8 @@ struct AccountListSettingsView: View {
     @Binding var isPrivacyLockEnabled: Bool
 
     let isPrivacyLockAvailable: Bool
+    /// Accounts that currently hold a cached latest message.
+    let accountsWithPreviewCount: Int
 
     @AppStorage("muse-accounts:ios:privacy-lock-delay:v1")
     private var storedAutoLockDelay = PrivacyAutoLockDelay.immediate.rawValue
@@ -49,6 +51,7 @@ struct AccountListSettingsView: View {
                     Text("消息预览")
                 } footer: {
                     Text("长度设置只影响之后同步到的消息，已有预览保持不变。预览超过所选时间后，会在下次打开 App 时自动清除。")
+                    Text("现在有 \(accountsWithPreviewCount) 个账号保存了消息预览。")
                 }
 
                 Section {

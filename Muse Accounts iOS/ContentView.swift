@@ -196,6 +196,16 @@ struct ContentView: View {
             && !profile.isMessagePreviewHidden
     }
 
+    /// The accounts in the current list that hold a cached preview.
+    private var visiblePreviewCount: Int {
+        visibleProfiles.filter { $0.latestMessagePreview != nil }.count
+    }
+
+    /// The accounts holding a cached preview, regardless of the filters.
+    private var totalPreviewCount: Int {
+        store.profiles.filter { $0.latestMessagePreview != nil }.count
+    }
+
     private var visibleProfiles: [MuseProfile] {
         let manualPositions = Dictionary(
             uniqueKeysWithValues: store.profiles.enumerated().map { ($0.element.id, $0.offset) }
@@ -603,7 +613,8 @@ struct ContentView: View {
                 areMessagePreviewsRevealed: $areMessagePreviewsRevealed,
                 storedMessagePreviewLength: $storedMessagePreviewLength,
                 isPrivacyLockEnabled: $isPrivacyLockEnabled,
-                isPrivacyLockAvailable: ProfilePrivacyLock.isAvailable
+                isPrivacyLockAvailable: ProfilePrivacyLock.isAvailable,
+                accountsWithPreviewCount: totalPreviewCount
             )
         }
         .sheet(isPresented: $isShowingWorkspaceManager) {
@@ -1489,6 +1500,11 @@ struct ContentView: View {
             } label: {
                 Label("清除全部消息预览", systemImage: "eraser")
             }
+            Button {
+            } label: {
+                Label("当前列表有预览：\(visiblePreviewCount) 个账号", systemImage: "text.bubble")
+            }
+            .disabled(true)
             Divider()
             Button {
                 isShowingBackgroundSettings = true
