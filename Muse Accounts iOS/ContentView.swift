@@ -24,6 +24,7 @@ struct ContentView: View {
     @AppStorage("muse-accounts:ios:preview-filter:v1") private var storedPreviewFilter = ProfilePreviewFilter.all.rawValue
     @AppStorage("muse-accounts:ios:selected-site:v1") private var storedSelectedSiteHost = ""
     @AppStorage("muse-accounts:ios:last-opened-filter:v1") private var storedLastOpenedFilter = ProfileLastOpenedFilter.all.rawValue
+    @AppStorage("muse-accounts:ios:visited-pages-filter:v1") private var storedVisitedPagesFilter = ProfileVisitedPagesFilter.all.rawValue
     @State private var searchText = ""
     @State private var isSearching = false
     @FocusState private var isSearchFieldFocused: Bool
@@ -133,6 +134,26 @@ struct ContentView: View {
         ProfilePreviewFilter(rawValue: storedPreviewFilter) ?? .all
     }
 
+    private var visitedPagesFilter: ProfileVisitedPagesFilter {
+        ProfileVisitedPagesFilter(rawValue: storedVisitedPagesFilter) ?? .all
+    }
+
+    /// True when the account holds at least one saved page in 最近访问.
+    private func hasSavedVisitedPages(_ profile: MuseProfile) -> Bool {
+        !VisitedPageStore.shared.pages(for: profile.id).isEmpty
+    }
+
+    private func matchesVisitedPagesFilter(_ profile: MuseProfile) -> Bool {
+        switch visitedPagesFilter {
+        case .all:
+            return true
+        case .withVisitedPages:
+            return hasSavedVisitedPages(profile)
+        case .withoutVisitedPages:
+            return !hasSavedVisitedPages(profile)
+        }
+    }
+
     private func matchesLastOpenedFilter(_ profile: MuseProfile) -> Bool {
         switch lastOpenedFilter {
         case .all:
@@ -229,6 +250,7 @@ struct ContentView: View {
                     && (pinnedFilter == .all || profile.pinnedAt != nil)
                     && (activeSiteHost == nil || profile.siteHost == activeSiteHost)
                     && matchesPreviewFilter(profile)
+                    && matchesVisitedPagesFilter(profile)
                     && matchesLastOpenedFilter(profile)
                     && (query.isEmpty
                         || profile.matchesSearch(query)
@@ -820,6 +842,7 @@ struct ContentView: View {
                 siteFilterMenu
                 previewFilterMenu
                 lastOpenedFilterMenu
+                visitedPagesFilterMenu
                 layoutToggleButton
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
@@ -1369,6 +1392,27 @@ struct ContentView: View {
                 .foregroundStyle(lastOpenedFilter == .all ? Color.primary : Color.accentColor)
         }
         .accessibilityLabel("按最近打开筛选：\(lastOpenedFilter.title)")
+    }
+
+    private var visitedPagesFilterMenu: some View {
+        Menu {
+            ForEach(ProfileVisitedPagesFilter.allCases) { filter in
+                Button {
+                    Haptics.selectionChanged()
+                    storedVisitedPagesFilter = filter.rawValue
+                } label: {
+                    if visitedPagesFilter == filter {
+                        Label(filter.title, systemImage: "checkmark")
+                    } else {
+                        Text(filter.title)
+                    }
+                }
+            }
+        } label: {
+            Image(systemName: visitedPagesFilter == .all ? "clock.arrow.circlepath" : "clock.fill")
+                .foregroundStyle(visitedPagesFilter == .all ? Color.primary : Color.accentColor)
+        }
+        .accessibilityLabel("按最近访问筛选：\(visitedPagesFilter.title)")
     }
 
     private var layoutToggleButton: some View {
@@ -2809,6 +2853,25 @@ private enum ProfilePreviewFilter: String, CaseIterable, Identifiable {
             return "有消息预览"
         case .withoutPreview:
             return "无消息预览"
+        }
+    }
+}
+
+private enum ProfileVisitedPagesFilter: String, CaseIterable, Identifiable {
+    case all
+    case withVisitedPages
+    case withoutVisitedPages
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .all:
+            return "全部账号"
+        case .withVisitedPages:
+            return "有最近访问"
+        case .withoutVisitedPages:
+            return "无最近访问"
         }
     }
 }
