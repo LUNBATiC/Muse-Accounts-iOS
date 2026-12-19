@@ -312,6 +312,19 @@ struct ContentView: View {
                     return first.name.localizedStandardCompare(second.name) == .orderedAscending
                 case .recentlyOpened:
                     return first.name.localizedStandardCompare(second.name) == .orderedAscending
+                case .visitedPages:
+                    switch (VisitedPageStore.shared.newestVisitedAt(for: first.id),
+                            VisitedPageStore.shared.newestVisitedAt(for: second.id)) {
+                    case let (.some(firstDate), .some(secondDate)) where firstDate != secondDate:
+                        return firstDate > secondDate
+                    case (.some, .none):
+                        return true
+                    case (.none, .some):
+                        return false
+                    default:
+                        break
+                    }
+                    return first.name.localizedStandardCompare(second.name) == .orderedAscending
                 case .manual:
                     return manualPositions[first.id, default: 0] < manualPositions[second.id, default: 0]
                 }
@@ -2897,6 +2910,7 @@ private enum ProfileSortOrder: String, CaseIterable, Identifiable {
     case workspace
     case site
     case recentlyOpened
+    case visitedPages
     case manual
 
     var id: Self { self }
@@ -2911,6 +2925,8 @@ private enum ProfileSortOrder: String, CaseIterable, Identifiable {
             return "网站 A–Z"
         case .recentlyOpened:
             return "最近打开"
+        case .visitedPages:
+            return "最近访问"
         case .manual:
             return "手动排序"
         }

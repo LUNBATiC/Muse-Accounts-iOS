@@ -56,6 +56,11 @@ final class VisitedPageStore {
         profileIDs.filter { !(pages[$0.uuidString] ?? []).isEmpty }.count
     }
 
+    /// When the newest saved page of this account was visited, if any.
+    func newestVisitedAt(for profileID: UUID) -> Date? {
+        pages[profileID.uuidString]?.map(\.visitedAt).max()
+    }
+
     /// Records a finished navigation. A page already in the list moves back to
     /// the top instead of appearing twice.
     func record(profileID: UUID, address: URL?, title: String?) {
