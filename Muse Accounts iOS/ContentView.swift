@@ -3151,6 +3151,7 @@ struct ContentView: View {
             sortOrder: storedSortOrder,
             isReverseSortEnabled: storedReverseSort,
             archivedFilter: archivedFilter.rawValue,
+            collapsedWorkspaceGroups: collapsedWorkspaceGroups.sorted(),
             visitedPagesFilter: visitedPagesFilter.rawValue,
             lastVisitedFilter: lastVisitedFilter.rawValue
         )
@@ -3192,6 +3193,9 @@ struct ContentView: View {
         if let value = settings.archivedFilter,
            ProfileArchivedFilter(rawValue: value) != nil {
             storedArchivedFilter = value
+        }
+        if let value = settings.collapsedWorkspaceGroups {
+            saveCollapsedWorkspaceGroups(Set(value))
         }
         if let value = settings.visitedPagesFilter,
            ProfileVisitedPagesFilter(rawValue: value) != nil {
