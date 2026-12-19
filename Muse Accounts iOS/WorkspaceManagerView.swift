@@ -9,6 +9,7 @@ struct WorkspaceManagerView: View {
     @State private var renamedGroupName = ""
     @State private var groupPendingDeletion: String?
     @State private var arrangedGroups: [String] = []
+    @State private var searchText = ""
 
     private var groups: [String] {
         let all = Array(Set(store.profiles.map(\.group).filter { !$0.isEmpty }))
@@ -27,6 +28,14 @@ struct WorkspaceManagerView: View {
                 return first.localizedStandardCompare(second) == .orderedAscending
             }
         }
+    }
+
+    /// The groups the search field lets through, in the same order.
+    private var filteredGroups: [String] {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return groups }
+        let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]
+        return groups.filter { $0.range(of: query, options: options) != nil }
     }
 
     private func saveOrder(_ names: [String]) {
@@ -66,9 +75,15 @@ struct WorkspaceManagerView: View {
                         systemImage: "folder",
                         description: Text("在账号资料中填写工作区名称后，可在这里统一管理。")
                     )
+                } else if filteredGroups.isEmpty {
+                    ContentUnavailableView(
+                        "没有匹配的工作区",
+                        systemImage: "magnifyingglass",
+                        description: Text("换一个词试试。")
+                    )
                 } else {
                     Section("工作区") {
-                        ForEach(groups, id: \.self) { group in
+                        ForEach(filteredGroups, id: \.self) { group in
                             HStack {
                                 Label(group, systemImage: "folder")
                                     .lineLimit(1)
@@ -99,6 +114,9 @@ struct WorkspaceManagerView: View {
                             .padding(.vertical, 2)
                         }
                         .onMove { source, destination in
+                            // Moving is only allowed when the search field is empty,
+                            // otherwise the filtered list would produce an invalid order.
+                            guard searchText.isEmpty else { return }
                             var order = groups
                             order.move(fromOffsets: source, toOffset: destination)
                             saveOrder(order)
@@ -115,6 +133,18 @@ struct WorkspaceManagerView: View {
             .listStyle(.insetGrouped)
             .navigationTitle("工作区管理")
             .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索工作区")
+            .overlay(alignment: .top) {
+                if !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Text("\(filteredGroups.count) 个匹配")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .padding(.top, 4)
+                }
+            }
+            .onDisappear {
+                searchText = ""
+            }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     EditButton()
