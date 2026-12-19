@@ -172,6 +172,8 @@ struct AccountListSettingsView: View {
                     .disabled(accountsWithNoteCount == 0)
                 } header: {
                     Text("账号")
+                } footer: {
+                    Text("现在有 \(accountsWithNoteCount) 个账号保存了备注。")
                 }
 
                 Section {
