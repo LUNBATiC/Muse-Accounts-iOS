@@ -468,6 +468,15 @@ struct VisitedPagesSheet: View {
                     }
                     .disabled(pages.isEmpty)
                 }
+                ToolbarItem(placement: .bottomBar) {
+                    Button("分享当前结果") {
+                        shareText = filteredPages
+                            .map { "\($0.displayTitle)｜\($0.address)" }
+                            .joined(separator: "\n")
+                        isShowingShareSheet = true
+                    }
+                    .disabled(filteredPages.isEmpty)
+                }
             }
             .overlay(alignment: .bottom) {
                 if let copyNotice {
