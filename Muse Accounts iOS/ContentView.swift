@@ -227,6 +227,38 @@ struct ContentView: View {
         store.profiles.filter { $0.latestMessagePreview != nil }.count
     }
 
+    /// True while any filter or the search narrows the account list.
+    private var hasActiveFilters: Bool {
+        selectedGroup != nil
+            || favoriteFilter != .all
+            || pinnedFilter != .all
+            || activeSiteHost != nil
+            || activeVisitedPageSiteHost != nil
+            || previewFilter != .all
+            || lastOpenedFilter != .all
+            || visitedPagesFilter != .all
+            || lastVisitedFilter != .all
+            || !normalizedSearchText.isEmpty
+    }
+
+    /// Clears every list filter and the search at once, leaving sorting, layout,
+    /// pinned accounts, previews and the accounts themselves untouched.
+    private func resetAllFilters() {
+        Haptics.selectionChanged()
+        storedSelectedGroup = ""
+        storedFavoriteFilter = ProfileFavoriteFilter.all.rawValue
+        storedPinnedFilter = ProfilePinnedFilter.all.rawValue
+        storedSelectedSiteHost = ""
+        storedVisitedSiteHost = ""
+        storedPreviewFilter = ProfilePreviewFilter.all.rawValue
+        storedLastOpenedFilter = ProfileLastOpenedFilter.all.rawValue
+        storedVisitedPagesFilter = ProfileVisitedPagesFilter.all.rawValue
+        storedLastVisitedFilter = ProfileLastVisitedFilter.all.rawValue
+        if !searchText.isEmpty {
+            closeSearch()
+        }
+    }
+
     private func normalizeSelectedSite() {
         guard !storedSelectedSiteHost.isEmpty, !siteHosts.contains(storedSelectedSiteHost) else { return }
         storedSelectedSiteHost = ""
@@ -955,6 +987,7 @@ struct ContentView: View {
                 visitedPagesFilterMenu
                 lastVisitedFilterMenu
                 layoutToggleButton
+                resetFiltersButton
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
                 sortMenu
@@ -1599,6 +1632,16 @@ struct ContentView: View {
             Image(systemName: listLayout.toggleIcon)
         }
         .accessibilityLabel(listLayout.toggleTitle)
+    }
+
+    private var resetFiltersButton: some View {
+        Button {
+            resetAllFilters()
+        } label: {
+            Image(systemName: "line.3.horizontal.decrease.circle")
+        }
+        .disabled(!hasActiveFilters)
+        .accessibilityLabel("清除全部筛选")
     }
 
     /// The search field lives behind a toolbar button rather than taking over the home
