@@ -68,6 +68,8 @@ struct ContentView: View {
     @State private var moveWorkspaceName = ""
     @State private var isShowingBatchWebsitePrompt = false
     @State private var batchWebsiteAddress = ""
+    @State private var isShowingBatchNotePrompt = false
+    @State private var batchNoteText = ""
     @State private var profileToDelete: MuseProfile?
     @State private var isShowingDeleteConfirmation = false
     @State private var profileToClearSession: MuseProfile?
@@ -652,6 +654,18 @@ struct ContentView: View {
             }
         } message: {
             Text("将所选的 \(selectedProfileIDs.count) 个账号设为 Muse 或同一个自定义 https 地址；名称、备注、工作区、收藏、头像、置顶状态、消息预览和 Muse 会话都会保留，留空或无效的地址不会改动任何账号。")
+        }
+        .alert("设置所选账号的备注", isPresented: $isShowingBatchNotePrompt) {
+            TextField("私有备注", text: $batchNoteText)
+            Button("取消", role: .cancel) {
+                batchNoteText = ""
+            }
+            Button("设置") {
+                applyBatchNote()
+            }
+            .disabled(batchNoteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        } message: {
+            Text("将所选的 \(selectedProfileIDs.count) 个账号设为同一条私有备注；名称、工作区、收藏、头像、置顶状态、归档状态、消息预览、最近访问页面、最近打开时间和 Muse 会话都会保留。")
         }
     }
 
@@ -2339,6 +2353,15 @@ struct ContentView: View {
                     }
                     .disabled(selectedProfileIDs.isEmpty)
 
+                    Button {
+                        Haptics.buttonTap()
+                        batchNoteText = ""
+                        isShowingBatchNotePrompt = true
+                    } label: {
+                        Label("设置备注", systemImage: "note.text")
+                    }
+                    .disabled(selectedProfileIDs.isEmpty)
+
                     Button(role: .destructive) {
                         isShowingBatchNoteClearConfirmation = true
                     } label: {
@@ -2537,6 +2560,18 @@ struct ContentView: View {
         batchWebsiteAddress = ""
         endSelection()
         batchFavoriteMessage = "已将 \(count) 个账号的网站设为 \(MuseSite.host(of: validAddress))"
+    }
+
+    /// Sets the same private note on every selected account and leaves
+    /// everything else, including the saved Muse sessions, as it is.
+    private func applyBatchNote() {
+        let note = batchNoteText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let count = selectedProfileIDs.count
+        guard !note.isEmpty, count > 0 else { return }
+        store.setNote(selectedProfileIDs, note: note)
+        batchNoteText = ""
+        endSelection()
+        batchFavoriteMessage = "已将 \(count) 个账号的备注设为同一条"
     }
 
     /// Clears every selected account's private note and leaves everything else,

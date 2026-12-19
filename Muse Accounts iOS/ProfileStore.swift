@@ -47,6 +47,22 @@ final class ProfileStore: ObservableObject {
         saveProfiles()
     }
 
+    /// Sets the same private note on the given profiles at once, leaving every
+    /// other detail and saved Muse session untouched.
+    func setNote(_ profileIDs: Set<UUID>, note: String) {
+        let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !profileIDs.isEmpty, !trimmed.isEmpty else { return }
+        var didChange = false
+        for index in profiles.indices where profileIDs.contains(profiles[index].id) {
+            if profiles[index].note != trimmed {
+                profiles[index].note = trimmed
+                didChange = true
+            }
+        }
+        guard didChange else { return }
+        saveProfiles()
+    }
+
     /// Clears the private note of the given profiles at once, leaving every
     /// other detail and saved Muse session untouched.
     func clearNotes(_ profileIDs: Set<UUID>) {
