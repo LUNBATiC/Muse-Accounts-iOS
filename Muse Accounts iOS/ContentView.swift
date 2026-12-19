@@ -624,7 +624,7 @@ struct ContentView: View {
         }
         .task {
             Haptics.prepare()
-            restoreFromICloudIfNeeded()
+            await restoreFromICloudIfNeeded()
             MusePagePool.shared.onPreviewCaptured = { profileID, text in
                 store.updateLatestMessagePreview(profileID, text: text)
             }
@@ -3310,9 +3310,13 @@ struct ContentView: View {
 
     /// Brings back the account list and settings saved in iCloud on a fresh
     /// install, when this device has no accounts of its own yet.
-    private func restoreFromICloudIfNeeded() {
+    private func restoreFromICloudIfNeeded() async {
         guard store.profiles.isEmpty else { return }
-        let contents = ICloudBackup.load() ?? KeychainBackup.load()
+        // Reading iCloud can wait on the network, so it stays off the main thread
+        // and never holds up the first screen.
+        let contents = await Task.detached(priority: .utility) {
+            ICloudBackup.load() ?? KeychainBackup.load()
+        }.value
         guard let contents, !contents.profiles.isEmpty else { return }
         store.restoreFromCloud(contents.profiles)
         if let settings = contents.settings {
