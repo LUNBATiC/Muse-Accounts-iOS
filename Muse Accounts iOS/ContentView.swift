@@ -201,6 +201,11 @@ struct ContentView: View {
         visibleProfiles.filter { $0.latestMessagePreview != nil }.count
     }
 
+    /// When the newest cached preview arrived, across every saved account.
+    private var newestPreviewAt: Date? {
+        store.profiles.compactMap(\.latestMessagePreviewUpdatedAt).max()
+    }
+
     private var visibleProfiles: [MuseProfile] {
         let manualPositions = Dictionary(
             uniqueKeysWithValues: store.profiles.enumerated().map { ($0.element.id, $0.offset) }
@@ -610,7 +615,8 @@ struct ContentView: View {
                 storedMessagePreviewLength: $storedMessagePreviewLength,
                 isPrivacyLockEnabled: $isPrivacyLockEnabled,
                 isPrivacyLockAvailable: ProfilePrivacyLock.isAvailable,
-                accountsWithPreviewCount: visiblePreviewCount
+                accountsWithPreviewCount: visiblePreviewCount,
+                newestPreviewAt: newestPreviewAt
             )
         }
         .sheet(isPresented: $isShowingWorkspaceManager) {
