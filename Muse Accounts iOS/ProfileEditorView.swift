@@ -19,13 +19,13 @@ struct ProfileEditorView: View {
     init(profile: MuseProfile?, onSave: @escaping (String, String, String, Data?, String) -> Void) {
         self.profile = profile
         self.onSave = onSave
-        let site = profile?.siteAddress ?? MuseSite.defaultAddress
+        let site = profile?.siteAddress ?? ""
         _name = State(initialValue: profile?.name ?? "")
         _note = State(initialValue: profile?.note ?? "")
         _group = State(initialValue: profile?.group ?? "")
         _avatarData = State(initialValue: profile?.avatarData)
         _siteAddress = State(initialValue: site)
-        _usesCustomSite = State(initialValue: !MuseSite.isMuse(site))
+        _usesCustomSite = State(initialValue: profile.map { !MuseSite.isMuse($0.siteAddress) } ?? false)
     }
 
     private var trimmedName: String {
@@ -110,6 +110,11 @@ struct ProfileEditorView: View {
                 Section("备注") {
                     TextEditor(text: $note)
                         .frame(minHeight: 90)
+                }
+            }
+            .onChange(of: usesCustomSite) { _, isCustom in
+                if isCustom, MuseSite.isMuse(siteAddress) {
+                    siteAddress = ""
                 }
             }
             .onChange(of: selectedPhoto) { _, photo in
