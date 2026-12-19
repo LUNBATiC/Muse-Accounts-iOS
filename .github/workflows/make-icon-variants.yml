@@ -1,0 +1,32 @@
+name: Generate app icon variants
+
+on:
+  push:
+    paths:
+      - "scripts/make-icon-variants.swift"
+      - ".github/workflows/make-icon-variants.yml"
+      - "Muse Accounts iOS/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+jobs:
+  variants:
+    runs-on: macos-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Generate dark and tinted icons
+        run: swift "scripts/make-icon-variants.swift" "Muse Accounts iOS/Assets.xcassets/AppIcon.appiconset"
+
+      - name: Commit generated icons
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ -n "$(git status --porcelain)" ]; then
+            git add "Muse Accounts iOS/Assets.xcassets/AppIcon.appiconset/AppIcon-dark.png" "Muse Accounts iOS/Assets.xcassets/AppIcon.appiconset/AppIcon-tinted.png"
+            git commit -m "生成深色与着色版 App 图标"
+            git push
+          fi
