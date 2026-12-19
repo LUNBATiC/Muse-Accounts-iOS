@@ -577,7 +577,7 @@ struct VisitedPagesSheet: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button {
-                            isSortingBySite = false
+                            selectSortBySite(false)
                         } label: {
                             if isSortingBySite {
                                 Text("最新优先")
@@ -586,7 +586,7 @@ struct VisitedPagesSheet: View {
                             }
                         }
                         Button {
-                            isSortingBySite = true
+                            selectSortBySite(true)
                         } label: {
                             if isSortingBySite {
                                 Label("网站 A–Z", systemImage: "checkmark")
@@ -681,7 +681,24 @@ struct VisitedPagesSheet: View {
         .onAppear {
             pages = VisitedPageStore.shared.pages(for: profile.id)
             restoreSavedHost()
+            restoreSavedSort()
         }
+    }
+
+    /// Where this account's chosen sort order is kept between openings.
+    private var savedSortBySiteKey: String {
+        "muse-accounts:ios:visited-pages-sort-by-site:v1:\(profile.id.uuidString)"
+    }
+
+    /// Sets the sort order and remembers it for this account.
+    private func selectSortBySite(_ bySite: Bool) {
+        isSortingBySite = bySite
+        UserDefaults.standard.set(bySite, forKey: savedSortBySiteKey)
+    }
+
+    /// Restores the saved sort order for this account.
+    private func restoreSavedSort() {
+        isSortingBySite = UserDefaults.standard.bool(forKey: savedSortBySiteKey)
     }
 
     /// Removes only the saved pages of the chosen site, leaving other sites as they are.
