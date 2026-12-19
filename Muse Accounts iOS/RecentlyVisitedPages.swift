@@ -890,56 +890,9 @@ struct VisitedPagesSheet: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("完成") { dismiss() }
                 }
-                ToolbarItem(placement: .bottomBar) {
-                    Button("导出") {
-                        exportDocument = VisitedPagesTextDocument(
-                            text: pages
-                                .map { "\($0.displayTitle)｜\($0.address)" }
-                                .joined(separator: "\n")
-                        )
-                        isExporting = true
-                    }
-                    .disabled(pages.isEmpty)
-                }
-                ToolbarItem(placement: .bottomBar) {
-                    Button("导出当前结果") {
-                        exportDocument = VisitedPagesTextDocument(
-                            text: filteredPages
-                                .map { "\($0.displayTitle)｜\($0.address)" }
-                                .joined(separator: "\n")
-                        )
-                        isExporting = true
-                    }
-                    .disabled(filteredPages.isEmpty)
-                }
-                ToolbarItem(placement: .bottomBar) {
-                    Button("分享当前结果") {
-                        shareText = filteredPages
-                            .map { "\($0.displayTitle)｜\($0.address)" }
-                            .joined(separator: "\n")
-                        isShowingShareSheet = true
-                    }
-                    .disabled(filteredPages.isEmpty)
-                }
-                ToolbarItem(placement: .bottomBar) {
-                    Button("复制当前结果") {
-                        UIPasteboard.general.string = filteredPages
-                            .map(\.address)
-                            .joined(separator: "\n")
-                    }
-                    .disabled(filteredPages.isEmpty)
-                }
             }
-            .overlay(alignment: .bottom) {
-                if let copyNotice {
-                    Text(copyNotice)
-                        .font(.caption.weight(.semibold))
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(.regularMaterial, in: Capsule())
-                        .padding(.bottom, 14)
-                        .transition(.opacity)
-                }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                bottomActionsBar
             }
         }
         .presentationDetents([.medium, .large])
@@ -998,6 +951,78 @@ struct VisitedPagesSheet: View {
             }
         }
         siteToClear = nil
+    }
+
+    /// The sheet's bottom actions, laid out in one straight, swipeable row so
+    /// none of them is pushed off screen or left unreachable.
+    private var bottomActionsBar: some View {
+        VStack(spacing: 8) {
+            if let copyNotice {
+                Text(copyNotice)
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(.regularMaterial, in: Capsule())
+                    .transition(.opacity)
+            }
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    bottomActionButton("导出", isDisabled: pages.isEmpty) {
+                        exportDocument = VisitedPagesTextDocument(
+                            text: pages
+                                .map { "\($0.displayTitle)｜\($0.address)" }
+                                .joined(separator: "\n")
+                        )
+                        isExporting = true
+                    }
+                    bottomActionButton("导出当前结果", isDisabled: filteredPages.isEmpty) {
+                        exportDocument = VisitedPagesTextDocument(
+                            text: filteredPages
+                                .map { "\($0.displayTitle)｜\($0.address)" }
+                                .joined(separator: "\n")
+                        )
+                        isExporting = true
+                    }
+                    bottomActionButton("分享当前结果", isDisabled: filteredPages.isEmpty) {
+                        shareText = filteredPages
+                            .map { "\($0.displayTitle)｜\($0.address)" }
+                            .joined(separator: "\n")
+                        isShowingShareSheet = true
+                    }
+                    bottomActionButton("复制当前结果", isDisabled: filteredPages.isEmpty) {
+                        UIPasteboard.general.string = filteredPages
+                            .map(\.address)
+                            .joined(separator: "\n")
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+        .frame(maxWidth: .infinity)
+        .background(.bar, ignoresSafeAreaEdges: .bottom)
+    }
+
+    private func bottomActionButton(
+        _ title: String,
+        isDisabled: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.subheadline.weight(.medium))
+                .lineLimit(1)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .background(.regularMaterial, in: Capsule())
+                .opacity(isDisabled ? 0.45 : 1)
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(isDisabled)
+        .fixedSize(horizontal: true, vertical: false)
     }
 
     /// Where this account's chosen site filter is kept between openings.
