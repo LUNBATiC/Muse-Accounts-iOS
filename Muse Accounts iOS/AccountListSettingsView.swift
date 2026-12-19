@@ -44,6 +44,27 @@ struct AccountListSettingsView: View {
         .joined(separator: "\n")
     }
 
+    /// Accounts that currently have a saved private note.
+    private var accountsWithNoteCount: Int {
+        accountProfiles.filter { profile in
+            !profile.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }.count
+    }
+
+    /// Every account's private note, one line per account, line breaks flattened.
+    private var allNotesText: String {
+        accountProfiles.compactMap { profile -> String? in
+            let note = profile.note.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !note.isEmpty else { return nil }
+            let flattened = note
+                .replacingOccurrences(of: "\r\n", with: " ")
+                .replacingOccurrences(of: "\r", with: " ")
+                .replacingOccurrences(of: "\n", with: " ")
+            return "\(profile.name)｜\(flattened)"
+        }
+        .joined(separator: "\n")
+    }
+
     /// Accounts that currently hold a cached latest message, across every saved account.
     private var accountsWithCachedPreview: Int {
         accountProfiles.filter { $0.latestMessagePreview != nil }.count
@@ -98,6 +119,19 @@ struct AccountListSettingsView: View {
                     }
                 } header: {
                     Text("外观")
+                }
+
+                Section {
+                    Button {
+                        exportDocument = VisitedPagesTextDocument(text: allNotesText)
+                        exportFilename = "Muse-Accounts-全部账号备注"
+                        isExporting = true
+                    } label: {
+                        Label("导出全部账号备注", systemImage: "square.and.arrow.up")
+                    }
+                    .disabled(accountsWithNoteCount == 0)
+                } header: {
+                    Text("账号")
                 }
 
                 Section {
