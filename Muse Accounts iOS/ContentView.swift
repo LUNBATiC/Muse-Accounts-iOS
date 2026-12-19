@@ -1056,44 +1056,37 @@ struct ContentView: View {
 
     private func profileTileContent(_ profile: MuseProfile) -> some View {
         let isSelected = selectedProfileIDs.contains(profile.id)
-        return Button {
-            if isSelectingProfiles {
-                toggleSelection(of: profile)
-            } else {
-                Haptics.accountOpened()
-                navigationPath.append(profile.id)
-            }
-        } label: {
-            VStack(spacing: 10) {
-                ZStack(alignment: .topTrailing) {
-                    ProfileAvatarView(name: profile.name, imageData: profile.avatarData, size: 96)
-                    if profile.isFavorite {
-                        Image(systemName: "star.fill")
-                            .font(.caption)
-                            .foregroundStyle(.yellow)
-                            .padding(4)
-                            .accessibilityLabel("已收藏")
-                    }
+        return ZStack(alignment: .topLeading) {
+            Button {
+                if isSelectingProfiles {
+                    toggleSelection(of: profile)
+                } else {
+                    Haptics.accountOpened()
+                    navigationPath.append(profile.id)
                 }
-                .overlay(alignment: .bottomTrailing) {
-                    if navigationPath.last == profile.id {
-                        Circle()
-                            .fill(.green)
-                            .frame(width: 14, height: 14)
-                            .overlay(Circle().stroke(.white, lineWidth: 2))
-                            .padding(3)
-                            .accessibilityLabel("正在使用")
-                    }
-                }
-                .overlay(alignment: .topLeading) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        if profile.pinnedAt != nil {
-                            Image(systemName: "pin.fill")
+            } label: {
+                VStack(spacing: 10) {
+                    ZStack(alignment: .topTrailing) {
+                        ProfileAvatarView(name: profile.name, imageData: profile.avatarData, size: 96)
+                        if profile.isFavorite {
+                            Image(systemName: "star.fill")
                                 .font(.caption)
-                                .foregroundStyle(.orange)
+                                .foregroundStyle(.yellow)
                                 .padding(4)
-                                .accessibilityLabel("已置顶")
+                                .accessibilityLabel("已收藏")
                         }
+                    }
+                    .overlay(alignment: .bottomTrailing) {
+                        if navigationPath.last == profile.id {
+                            Circle()
+                                .fill(.green)
+                                .frame(width: 14, height: 14)
+                                .overlay(Circle().stroke(.white, lineWidth: 2))
+                                .padding(3)
+                                .accessibilityLabel("正在使用")
+                        }
+                    }
+                    .overlay(alignment: .topLeading) {
                         if isSelectingProfiles {
                             Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
                                 .font(.title3)
@@ -1102,50 +1095,68 @@ struct ContentView: View {
                                 .accessibilityHidden(true)
                         }
                     }
-                }
 
-                Text(profile.name)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                    .multilineTextAlignment(.center)
-
-                if !profile.isMuseSite {
-                    Label(profile.siteHost, systemImage: "globe")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                    Text(profile.name)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
                         .lineLimit(1)
-                        .accessibilityLabel("网站：\(profile.siteHost)")
-                }
-
-                ProfilePreviewLine(
-                    profile: profile,
-                    areMessagePreviewsRevealed: areMessagePreviewsRevealed,
-                    isExpanded: expandedPreviewIDs.contains(profile.id),
-                    onToggleExpansion: { togglePreviewExpansion(profile) }
-                )
-
-                if let updatedAt = profile.latestMessagePreviewUpdatedAt {
-                    Text("预览更新时间：\(updatedAt, style: .relative)")
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
                         .multilineTextAlignment(.center)
-                } else if profile.latestMessagePreview != nil {
-                    Text("预览更新时间未知")
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
-                        .multilineTextAlignment(.center)
+
+                    if !profile.isMuseSite {
+                        Label(profile.siteHost, systemImage: "globe")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .accessibilityLabel("网站：\(profile.siteHost)")
+                    }
+
+                    ProfilePreviewLine(
+                        profile: profile,
+                        areMessagePreviewsRevealed: areMessagePreviewsRevealed,
+                        isExpanded: expandedPreviewIDs.contains(profile.id),
+                        onToggleExpansion: { togglePreviewExpansion(profile) }
+                    )
+
+                    if let updatedAt = profile.latestMessagePreviewUpdatedAt {
+                        Text("预览更新时间：\(updatedAt, style: .relative)")
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                            .multilineTextAlignment(.center)
+                    } else if profile.latestMessagePreview != nil {
+                        Text("预览更新时间未知")
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                            .multilineTextAlignment(.center)
+                    }
                 }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 14)
+                .padding(.horizontal, 8)
+                .glassSurface(shimmerSeed: cardSeed(profile))
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 14)
-            .padding(.horizontal, 8)
-            .glassSurface(shimmerSeed: cardSeed(profile))
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(profile.name)，\(isSelected ? "已选择" : "未选择")")
+            .accessibilityHint(isSelectingProfiles ? "" : "在此账号独立的 Muse 会话中打开")
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
+
+            // A tile's own pin, matching the list's actions menu: filling it pins
+            // the account to the top, tapping it again unpins.
+            if !isSelectingProfiles {
+                Button {
+                    store.togglePin(profile.id)
+                    Haptics.accountOpened()
+                } label: {
+                    Image(systemName: profile.pinnedAt != nil ? "pin.fill" : "pin")
+                        .font(.caption)
+                        .foregroundStyle(profile.pinnedAt != nil ? Color.orange : Color.secondary)
+                        .padding(7)
+                        .background(.regularMaterial, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .padding(8)
+                .accessibilityLabel(profile.pinnedAt != nil ? "取消置顶" : "置顶")
+            }
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("\(profile.name)，\(isSelected ? "已选择" : "未选择")")
-        .accessibilityHint(isSelectingProfiles ? "" : "在此账号独立的 Muse 会话中打开")
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
         .contextMenu {
             if !isSelectingProfiles {
                 profileActionMenuItems(profile)
