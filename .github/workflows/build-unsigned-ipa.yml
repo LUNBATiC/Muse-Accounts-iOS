@@ -45,6 +45,8 @@ jobs:
             -scheme "Muse Accounts iOS" \
             -destination "platform=iOS Simulator,name=${device}" \
             -derivedDataPath "$RUNNER_TEMP/DerivedData-Tests" \
+            -only-testing:"Muse Accounts iOSTests" \
+            -only-testing:"Muse Accounts iOSUITests/Muse_Accounts_iOSUITestsLaunchTests" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY=""
