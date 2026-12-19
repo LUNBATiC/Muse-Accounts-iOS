@@ -408,7 +408,7 @@ struct VisitedPagesSheet: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Menu {
                         Button {
-                            selectedHost = nil
+                            selectHost(nil)
                         } label: {
                             Label(
                                 "全部网站（\(pages.count)）",
@@ -417,7 +417,7 @@ struct VisitedPagesSheet: View {
                         }
                         ForEach(siteCounts) { site in
                             Button {
-                                selectedHost = site.host
+                                selectHost(site.host)
                             } label: {
                                 Label(
                                     "\(site.host)（\(site.count)）",
@@ -444,7 +444,7 @@ struct VisitedPagesSheet: View {
                     Button("清除") {
                         VisitedPageStore.shared.clear(profileID: profile.id)
                         pages = []
-                        selectedHost = nil
+                        selectHost(nil)
                     }
                     .disabled(pages.isEmpty)
                 }
@@ -502,6 +502,37 @@ struct VisitedPagesSheet: View {
         ) { _ in }
         .onAppear {
             pages = VisitedPageStore.shared.pages(for: profile.id)
+            restoreSavedHost()
+        }
+    }
+
+    /// Where this account's chosen site filter is kept between openings.
+    private var savedSiteFilterKey: String {
+        "muse-accounts:ios:visited-pages-site-filter:v1:\(profile.id.uuidString)"
+    }
+
+    /// Sets the site filter and remembers it for this account.
+    private func selectHost(_ host: String?) {
+        selectedHost = host
+        if let host {
+            UserDefaults.standard.set(host, forKey: savedSiteFilterKey)
+        } else {
+            UserDefaults.standard.removeObject(forKey: savedSiteFilterKey)
+        }
+    }
+
+    /// Restores the saved site filter, falling back to all sites when the
+    /// account no longer has a saved page from it.
+    private func restoreSavedHost() {
+        guard let saved = UserDefaults.standard.string(forKey: savedSiteFilterKey) else {
+            selectedHost = nil
+            return
+        }
+        if pages.contains(where: { $0.host == saved }) {
+            selectedHost = saved
+        } else {
+            selectedHost = nil
+            UserDefaults.standard.removeObject(forKey: savedSiteFilterKey)
         }
     }
 
@@ -520,7 +551,7 @@ struct VisitedPagesSheet: View {
         withAnimation {
             pages.removeAll { $0.id == page.id }
             if let selectedHost, !pages.contains(where: { $0.host == selectedHost }) {
-                self.selectedHost = nil
+                selectHost(nil)
             }
         }
     }
