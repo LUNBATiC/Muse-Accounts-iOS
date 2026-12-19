@@ -47,6 +47,21 @@ final class ProfileStore: ObservableObject {
         saveProfiles()
     }
 
+    /// Clears the private note of the given profiles at once, leaving every
+    /// other detail and saved Muse session untouched.
+    func clearNotes(_ profileIDs: Set<UUID>) {
+        guard !profileIDs.isEmpty else { return }
+        var didChange = false
+        for index in profiles.indices where profileIDs.contains(profiles[index].id) {
+            if !profiles[index].note.isEmpty {
+                profiles[index].note = ""
+                didChange = true
+            }
+        }
+        guard didChange else { return }
+        saveProfiles()
+    }
+
     func renameGroup(_ group: String, to newName: String) {
         let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, name != group else { return }

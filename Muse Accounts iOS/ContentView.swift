@@ -78,6 +78,7 @@ struct ContentView: View {
     @State private var isShowingBatchDeleteConfirmation = false
     @State private var isShowingBatchPreviewClearConfirmation = false
     @State private var isShowingBatchVisitedClearConfirmation = false
+    @State private var isShowingBatchNoteClearConfirmation = false
     @AppStorage("muse-accounts:ios:group-order:v1") private var storedGroupOrder = "[]"
     @State private var groupToRename: String?
     @State private var renamedGroupName = ""
@@ -971,6 +972,18 @@ struct ContentView: View {
             Button("取消", role: .cancel) {}
         } message: {
             Text("只会清除这些账号已缓存的最新消息和更新时间；名称、备注、工作区、收藏、头像、置顶状态、最近打开时间和 Muse 会话都会保留。")
+        }
+        .confirmationDialog(
+            "清除所选 \(selectedAccountsWithNoteCount) 个账号的备注？",
+            isPresented: $isShowingBatchNoteClearConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("清除备注", role: .destructive) {
+                clearNotesForSelection()
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("只会清除这些账号的私有备注；名称、工作区、收藏、头像、置顶状态、归档状态、消息预览、最近访问页面、最近打开时间和 Muse 会话都会保留。")
         }
         .confirmationDialog(
             "清除所选 \(selectedAccountsWithVisitedPagesCount) 个账号的最近访问？",
@@ -2325,6 +2338,13 @@ struct ContentView: View {
                         Label("批量设置网站", systemImage: "globe")
                     }
                     .disabled(selectedProfileIDs.isEmpty)
+
+                    Button(role: .destructive) {
+                        isShowingBatchNoteClearConfirmation = true
+                    } label: {
+                        Label("清除备注", systemImage: "eraser")
+                    }
+                    .disabled(selectedAccountsWithNoteCount == 0)
                 }
 
                 Section("消息预览") {
@@ -2435,6 +2455,14 @@ struct ContentView: View {
         VisitedPageStore.shared.accountsWithPagesCount(in: selectedProfileIDs)
     }
 
+    /// How many selected accounts still have a private note.
+    private var selectedAccountsWithNoteCount: Int {
+        store.profiles.filter { profile in
+            selectedProfileIDs.contains(profile.id)
+                && !profile.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }.count
+    }
+
     /// Every selected account already has its preview hidden, so the action shows them.
     private var shouldShowPreviewsSelection: Bool {
         let selected = store.profiles.filter { selectedProfileIDs.contains($0.id) }
@@ -2509,6 +2537,16 @@ struct ContentView: View {
         batchWebsiteAddress = ""
         endSelection()
         batchFavoriteMessage = "已将 \(count) 个账号的网站设为 \(MuseSite.host(of: validAddress))"
+    }
+
+    /// Clears every selected account's private note and leaves everything else,
+    /// including the saved Muse sessions, as it is.
+    private func clearNotesForSelection() {
+        let count = selectedAccountsWithNoteCount
+        guard count > 0 else { return }
+        store.clearNotes(selectedProfileIDs)
+        endSelection()
+        batchFavoriteMessage = "已清除 \(count) 个账号的备注"
     }
 
     private func toggleSelection(of profile: MuseProfile) {
