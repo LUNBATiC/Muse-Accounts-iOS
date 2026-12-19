@@ -25,6 +25,7 @@ struct ContentView: View {
     @AppStorage("muse-accounts:ios:pinned-filter:v1") private var storedPinnedFilter = ProfilePinnedFilter.all.rawValue
     @AppStorage("muse-accounts:ios:preview-filter:v1") private var storedPreviewFilter = ProfilePreviewFilter.all.rawValue
     @AppStorage("muse-accounts:ios:selected-site:v1") private var storedSelectedSiteHost = ""
+    @AppStorage("muse-accounts:ios:visited-site-filter:v1") private var storedVisitedSiteHost = ""
     @AppStorage("muse-accounts:ios:last-opened-filter:v1") private var storedLastOpenedFilter = ProfileLastOpenedFilter.all.rawValue
     @AppStorage("muse-accounts:ios:last-visited-filter:v1") private var storedLastVisitedFilter = ProfileLastVisitedFilter.all.rawValue
     @AppStorage("muse-accounts:ios:visited-pages-filter:v1") private var storedVisitedPagesFilter = ProfileVisitedPagesFilter.all.rawValue
@@ -121,6 +122,32 @@ struct ContentView: View {
 
     private func siteCount(_ host: String) -> Int {
         store.profiles.filter { $0.siteHost == host }.count
+    }
+
+    /// Every site that appears in any account's saved visited pages.
+    private var visitedPageSiteHosts: [String] {
+        Array(Set(store.profiles.flatMap { profile in
+            visitedPageStore.pages(for: profile.id).map(\.host)
+        }))
+        .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
+    /// Only a site that accounts still have saved visited pages from filters the list.
+    private var activeVisitedPageSiteHost: String? {
+        guard !storedVisitedSiteHost.isEmpty,
+              visitedPageSiteHosts.contains(storedVisitedSiteHost) else { return nil }
+        return storedVisitedSiteHost
+    }
+
+    private func visitedPageSiteAccountCount(_ host: String) -> Int {
+        store.profiles.filter { profile in
+            visitedPageStore.pages(for: profile.id).contains { $0.host == host }
+        }.count
+    }
+
+    private func matchesVisitedPageSiteFilter(_ profile: MuseProfile) -> Bool {
+        guard let host = activeVisitedPageSiteHost else { return true }
+        return visitedPageStore.pages(for: profile.id).contains { $0.host == host }
     }
 
     private var favoriteFilter: ProfileFavoriteFilter {
@@ -275,6 +302,7 @@ struct ContentView: View {
                     && (favoriteFilter == .all || profile.isFavorite)
                     && (pinnedFilter == .all || profile.pinnedAt != nil)
                     && (activeSiteHost == nil || profile.siteHost == activeSiteHost)
+                    && matchesVisitedPageSiteFilter(profile)
                     && matchesPreviewFilter(profile)
                     && matchesVisitedPagesFilter(profile)
                     && matchesLastOpenedFilter(profile)
@@ -911,6 +939,7 @@ struct ContentView: View {
                 favoriteFilterMenu
                 pinnedFilterMenu
                 siteFilterMenu
+                visitedPageSiteFilterMenu
                 previewFilterMenu
                 lastOpenedFilterMenu
                 visitedPagesFilterMenu
@@ -1430,6 +1459,40 @@ struct ContentView: View {
                 .foregroundStyle(activeSiteHost == nil ? Color.primary : Color.accentColor)
         }
         .accessibilityLabel("按网站筛选：\(activeSiteHost ?? "全部网站")")
+    }
+
+    private var visitedPageSiteFilterMenu: some View {
+        Menu {
+            Button {
+                storedVisitedSiteHost = ""
+            } label: {
+                if activeVisitedPageSiteHost == nil {
+                    Label("全部网站", systemImage: "checkmark")
+                } else {
+                    Text("全部网站")
+                }
+            }
+
+            if !visitedPageSiteHosts.isEmpty {
+                Divider()
+                ForEach(visitedPageSiteHosts, id: \.self) { host in
+                    Button {
+                        storedVisitedSiteHost = host
+                    } label: {
+                        let title = "\(host)（\(visitedPageSiteAccountCount(host))）"
+                        if activeVisitedPageSiteHost == host {
+                            Label(title, systemImage: "checkmark")
+                        } else {
+                            Text(title)
+                        }
+                    }
+                }
+            }
+        } label: {
+            Image(systemName: "network")
+                .foregroundStyle(activeVisitedPageSiteHost == nil ? Color.primary : Color.accentColor)
+        }
+        .accessibilityLabel("按最近访问页面网站筛选：\(activeVisitedPageSiteHost ?? "全部网站")")
     }
 
     private var previewFilterMenu: some View {
