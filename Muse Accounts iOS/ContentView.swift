@@ -1666,6 +1666,16 @@ struct ContentView: View {
                                 .accessibilityLabel("有最近访问页面")
                         }
                     }
+                    .overlay(alignment: .bottomLeading) {
+                        if !isSelectingProfiles, hasSavedNote(profile) {
+                            Image(systemName: "note.text")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .padding(4)
+                                .floatingCircle()
+                                .accessibilityLabel("有备注")
+                        }
+                    }
 
                     Text(profile.name)
                         .font(.subheadline.weight(.semibold))
