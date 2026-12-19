@@ -1785,7 +1785,8 @@ struct ContentView: View {
 
     private var selectionActionsBar: some View {
         VStack(spacing: 10) {
-            HStack(spacing: 12) {
+            // The switches used most in a batch stay one tap away.
+            HStack(spacing: 10) {
                 Button {
                     applyBatchFavorite(true)
                 } label: {
@@ -1803,106 +1804,105 @@ struct ContentView: View {
                 }
                 .buttonStyle(.bordered)
                 .disabled(selectedProfileIDs.isEmpty)
+
+                Button {
+                    applyBatchPreviewVisibility()
+                } label: {
+                    Label(
+                        shouldShowPreviewsSelection ? "显示预览" : "隐藏预览",
+                        systemImage: shouldShowPreviewsSelection ? "eye" : "eye.slash"
+                    )
+                    .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .disabled(selectedProfileIDs.isEmpty)
             }
 
-            Button {
-                moveWorkspaceName = ""
-                isShowingMoveWorkspacePrompt = true
+            // Everything else sits one layer down, grouped by what it touches.
+            Menu {
+                Section("账号") {
+                    Button {
+                        applyBatchPin()
+                    } label: {
+                        Label(
+                            shouldUnpinSelection ? "取消置顶" : "置顶",
+                            systemImage: shouldUnpinSelection ? "pin.slash" : "pin"
+                        )
+                    }
+                    .disabled(selectedProfileIDs.isEmpty)
+
+                    Button {
+                        moveWorkspaceName = ""
+                        isShowingMoveWorkspacePrompt = true
+                    } label: {
+                        Label("移动到工作区", systemImage: "folder")
+                    }
+                    .disabled(selectedProfileIDs.isEmpty)
+
+                    Button {
+                        duplicateSelectedProfiles()
+                    } label: {
+                        Label("复制账号", systemImage: "plus.square.on.square")
+                    }
+                    .disabled(selectedProfileIDs.isEmpty)
+                }
+
+                Section("消息预览") {
+                    Button(role: .destructive) {
+                        isShowingBatchPreviewClearConfirmation = true
+                    } label: {
+                        Label("清除消息预览", systemImage: "text.bubble")
+                    }
+                    .disabled(selectedProfileIDs.isEmpty)
+                }
+
+                Section("数据") {
+                    Button {
+                        Haptics.buttonTap()
+                        prepareSelectedExport()
+                    } label: {
+                        Label("导出所选", systemImage: "square.and.arrow.up")
+                    }
+                    .disabled(selectedProfileIDs.isEmpty)
+
+                    Button {
+                        Haptics.buttonTap()
+                        copySelectedSummaries()
+                    } label: {
+                        Label("复制摘要", systemImage: "list.bullet.clipboard")
+                    }
+                    .disabled(selectedProfileIDs.isEmpty)
+                }
+
+                Section("Muse 会话") {
+                    Button(role: .destructive) {
+                        isShowingBatchClearConfirmation = true
+                    } label: {
+                        Label("清除会话", systemImage: "eraser")
+                    }
+                    .disabled(selectedProfileIDs.isEmpty)
+
+                    Button(role: .destructive) {
+                        isShowingClearAllSessionsConfirmation = true
+                    } label: {
+                        Label("清除全部会话", systemImage: "eraser.line.dashed")
+                    }
+                    .disabled(store.profiles.isEmpty)
+                }
+
+                Section {
+                    Button(role: .destructive) {
+                        isShowingBatchDeleteConfirmation = true
+                    } label: {
+                        Label("删除账号", systemImage: "trash")
+                    }
+                    .disabled(selectedProfileIDs.isEmpty)
+                }
             } label: {
-                Label("移动到工作区", systemImage: "folder")
+                Label("更多操作", systemImage: "ellipsis.circle")
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.bordered)
-            .disabled(selectedProfileIDs.isEmpty)
-
-            Button {
-                applyBatchPin()
-            } label: {
-                Label(
-                    shouldUnpinSelection ? "取消置顶" : "置顶",
-                    systemImage: shouldUnpinSelection ? "pin.slash" : "pin"
-                )
-                .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.bordered)
-            .disabled(selectedProfileIDs.isEmpty)
-
-            Button {
-                applyBatchPreviewVisibility()
-            } label: {
-                Label(
-                    shouldShowPreviewsSelection ? "显示预览" : "隐藏预览",
-                    systemImage: shouldShowPreviewsSelection ? "eye" : "eye.slash"
-                )
-                .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.bordered)
-            .disabled(selectedProfileIDs.isEmpty)
-
-            Button {
-                duplicateSelectedProfiles()
-            } label: {
-                Label("复制账号", systemImage: "plus.square.on.square")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.bordered)
-            .disabled(selectedProfileIDs.isEmpty)
-
-            Button(role: .destructive) {
-                isShowingBatchClearConfirmation = true
-            } label: {
-                Label("清除会话", systemImage: "eraser")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.bordered)
-            .disabled(selectedProfileIDs.isEmpty)
-
-            Button(role: .destructive) {
-                isShowingClearAllSessionsConfirmation = true
-            } label: {
-                Label("清除全部会话", systemImage: "eraser.line.dashed")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.bordered)
-            .disabled(store.profiles.isEmpty)
-
-            Button(role: .destructive) {
-                isShowingBatchPreviewClearConfirmation = true
-            } label: {
-                Label("清除消息预览", systemImage: "text.bubble")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.bordered)
-            .disabled(selectedProfileIDs.isEmpty)
-
-            Button {
-                Haptics.buttonTap()
-                prepareSelectedExport()
-            } label: {
-                Label("导出所选", systemImage: "square.and.arrow.up")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.bordered)
-            .disabled(selectedProfileIDs.isEmpty)
-
-            Button {
-                Haptics.buttonTap()
-                copySelectedSummaries()
-            } label: {
-                Label("复制摘要", systemImage: "list.bullet.clipboard")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.bordered)
-            .disabled(selectedProfileIDs.isEmpty)
-
-            Button(role: .destructive) {
-                isShowingBatchDeleteConfirmation = true
-            } label: {
-                Label("删除账号", systemImage: "trash")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.bordered)
-            .disabled(selectedProfileIDs.isEmpty)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
