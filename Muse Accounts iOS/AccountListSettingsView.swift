@@ -18,6 +18,8 @@ struct AccountListSettingsView: View {
     let accountProfiles: [MuseProfile]
     /// Clears every account's saved private note from the store.
     let onClearAllNotes: () -> Void
+    /// Applies imported note lines to matching accounts, returning updated and skipped counts.
+    let onImportNotes: ([(name: String, note: String)]) -> (updated: Int, skipped: Int)
     /// Opens one saved page in its account from the overview sheet.
     let onOpenVisitedPage: (UUID, String) -> Void
 
@@ -37,6 +39,10 @@ struct AccountListSettingsView: View {
     @State private var isExporting = false
     @State private var isShowingClearAllNotesConfirmation = false
     @State private var isShowingNotesShareSheet = false
+    @State private var isImportingNotes = false
+    @State private var notesImportAlertTitle = "导入完成"
+    @State private var notesImportMessage = ""
+    @State private var isShowingNotesImportAlert = false
 
     /// Every saved page of every account that has any, one line per page.
     private var allVisitedPagesText: String {
@@ -148,6 +154,12 @@ struct AccountListSettingsView: View {
                         Label("导出全部账号备注", systemImage: "square.and.arrow.up")
                     }
                     .disabled(accountsWithNoteCount == 0)
+                    Button {
+                        Haptics.buttonTap()
+                        isImportingNotes = true
+                    } label: {
+                        Label("导入账号备注", systemImage: "square.and.arrow.down")
+                    }
                     Button(role: .destructive) {
                         isShowingClearAllNotesConfirmation = true
                     } label: {
@@ -322,12 +334,77 @@ struct AccountListSettingsView: View {
             .sheet(isPresented: $isShowingNotesShareSheet) {
                 ActivityShareSheet(items: [allNotesText])
             }
+            .fileImporter(
+                isPresented: $isImportingNotes,
+                allowedContentTypes: [.plainText],
+                allowsMultipleSelection: false,
+                onCompletion: importNotes
+            )
+            .alert(notesImportAlertTitle, isPresented: $isShowingNotesImportAlert) {
+                Button("好", role: .cancel) {}
+            } message: {
+                Text(notesImportMessage)
+            }
             .fileExporter(
                 isPresented: $isExporting,
                 document: exportDocument,
                 contentType: .plainText,
                 defaultFilename: exportFilename
             ) { _ in }
+        }
+    }
+
+    /// Reads "账号名｜备注" lines from the chosen text file and applies each note
+    /// onto the account whose name matches, then reports updated and skipped counts.
+    private func importNotes(_ result: Result<[URL], Error>) {
+        switch result {
+        case .success(let urls):
+            guard let url = urls.first else { return }
+            let hasScopedAccess = url.startAccessingSecurityScopedResource()
+            defer {
+                if hasScopedAccess {
+                    url.stopAccessingSecurityScopedResource()
+                }
+            }
+            do {
+                let data = try Data(contentsOf: url)
+                let text = String(data: data, encoding: .utf8) ?? String(decoding: data, as: UTF8.self)
+                var entries: [(name: String, note: String)] = []
+                var skipped = 0
+                for line in text.split(whereSeparator: \.isNewline) {
+                    let trimmedLine = line.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !trimmedLine.isEmpty else { continue }
+                    guard let separatorIndex = trimmedLine.firstIndex(of: "｜") else {
+                        skipped += 1
+                        continue
+                    }
+                    let name = String(trimmedLine[..<separatorIndex])
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                    let note = String(trimmedLine[trimmedLine.index(after: separatorIndex)...])
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !name.isEmpty, !note.isEmpty else {
+                        skipped += 1
+                        continue
+                    }
+                    entries.append((name: name, note: note))
+                }
+                let summary = onImportNotes(entries)
+                notesImportAlertTitle = "导入完成"
+                notesImportMessage = "已更新 \(summary.updated) 个账号的备注，跳过 \(summary.skipped) 行。"
+                isShowingNotesImportAlert = true
+            } catch {
+                notesImportAlertTitle = "导入失败"
+                notesImportMessage = "无法读取所选文件。"
+                isShowingNotesImportAlert = true
+            }
+        case .failure(let error):
+            let nsError = error as NSError
+            if nsError.domain == NSCocoaErrorDomain && nsError.code == NSUserCancelledError {
+                return
+            }
+            notesImportAlertTitle = "导入失败"
+            notesImportMessage = "无法读取所选文件。"
+            isShowingNotesImportAlert = true
         }
     }
 

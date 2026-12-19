@@ -78,6 +78,34 @@ final class ProfileStore: ObservableObject {
         saveProfiles()
     }
 
+    /// Applies imported notes to the accounts whose names match, leaving names,
+    /// workspaces, favorites, avatars, pinned and archived state, previews,
+    /// visited pages, last-opened dates and Muse sessions untouched. Returns how
+    /// many accounts were updated and how many lines matched no account.
+    func applyImportedNotes(_ entries: [(name: String, note: String)]) -> (updated: Int, skipped: Int) {
+        var updated = 0
+        var skipped = 0
+        var didChange = false
+        for entry in entries {
+            let name = entry.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            let note = entry.note.trimmingCharacters(in: .whitespacesAndNewlines)
+            let matchingIndices = profiles.indices.filter { profiles[$0].name == name }
+            guard !name.isEmpty, !note.isEmpty, !matchingIndices.isEmpty else {
+                skipped += 1
+                continue
+            }
+            for index in matchingIndices {
+                if profiles[index].note != note {
+                    profiles[index].note = note
+                    didChange = true
+                }
+                updated += 1
+            }
+        }
+        if didChange { saveProfiles() }
+        return (updated, skipped)
+    }
+
     /// Clears every account's private note, leaving names, workspaces, favorites,
     /// avatars, pinned and archived state, previews, visited pages, last-opened
     /// dates and all saved Muse sessions untouched.

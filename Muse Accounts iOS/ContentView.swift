@@ -890,6 +890,7 @@ struct ContentView: View {
                 newestPreviewAt: newestPreviewAt,
                 accountProfiles: store.profiles,
                 onClearAllNotes: { store.clearAllNotes() },
+                onImportNotes: { entries in store.applyImportedNotes(entries) },
                 onOpenVisitedPage: { profileID, address in
                     pendingVisitedAddress = PendingVisitedAddress(profileID: profileID, address: address)
                     isShowingSettings = false
