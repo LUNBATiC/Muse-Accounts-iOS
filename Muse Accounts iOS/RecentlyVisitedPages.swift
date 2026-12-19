@@ -323,6 +323,13 @@ private struct AllVisitedSiteGroup: Identifiable {
     var id: String { host }
 }
 
+/// One site the saved pages use, with how many pages belong to it.
+private struct AllVisitedPageSite: Identifiable {
+    let host: String
+    let count: Int
+    var id: String { host }
+}
+
 /// Every account's saved pages, grouped by site and searchable, so one can be
 /// opened or copied without changing any account or its saved data.
 struct AllVisitedPagesSheet: View {
@@ -332,6 +339,8 @@ struct AllVisitedPagesSheet: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var visitedPageStore = VisitedPageStore.shared
     @State private var searchText = ""
+    /// The site the list is narrowed to, or nil for all sites.
+    @State private var selectedHost: String?
 
     /// Every saved page of every account, with the account's name beside it.
     private var allEntries: [AllVisitedPageEntry] {
@@ -342,14 +351,32 @@ struct AllVisitedPagesSheet: View {
         }
     }
 
-    /// The saved pages the search field lets through by account, title,
-    /// address or site.
+    /// Each site the saved pages use, with how many pages belong to it.
+    private var siteOptions: [AllVisitedPageSite] {
+        var counts: [String: Int] = [:]
+        for entry in allEntries {
+            counts[entry.page.host, default: 0] += 1
+        }
+        return counts
+            .map { AllVisitedPageSite(host: $0.key, count: $0.value) }
+            .sorted { $0.host.localizedStandardCompare($1.host) == .orderedAscending }
+    }
+
+    /// Only a site that saved pages still use actually filters the list.
+    private var activeSelectedHost: String? {
+        guard let selectedHost, siteOptions.contains(where: { $0.host == selectedHost }) else { return nil }
+        return selectedHost
+    }
+
+    /// The saved pages the site filter and the search field let through by
+    /// account, title, address or site.
     private var filteredEntries: [AllVisitedPageEntry] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return allEntries }
         let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]
         return allEntries.filter { entry in
-            entry.accountName.range(of: query, options: options) != nil
+            guard activeSelectedHost == nil || entry.page.host == activeSelectedHost else { return false }
+            guard !query.isEmpty else { return true }
+            return entry.accountName.range(of: query, options: options) != nil
                 || entry.page.displayTitle.range(of: query, options: options) != nil
                 || entry.page.host.range(of: query, options: options) != nil
                 || entry.page.address.range(of: query, options: options) != nil
@@ -456,6 +483,33 @@ struct AllVisitedPagesSheet: View {
                 prompt: "搜索账号、页面标题、网址或网站"
             )
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Menu {
+                        Button {
+                            selectedHost = nil
+                        } label: {
+                            Label(
+                                "全部网站（\(allEntries.count)）",
+                                systemImage: activeSelectedHost == nil ? "checkmark" : "globe"
+                            )
+                        }
+                        ForEach(siteOptions) { site in
+                            Button {
+                                selectedHost = site.host
+                            } label: {
+                                Label(
+                                    "\(site.host)（\(site.count)）",
+                                    systemImage: activeSelectedHost == site.host ? "checkmark" : "globe"
+                                )
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "globe")
+                            .foregroundStyle(activeSelectedHost == nil ? Color.primary : Color.accentColor)
+                    }
+                    .disabled(allEntries.isEmpty)
+                    .accessibilityLabel(activeSelectedHost.map { "筛选网站：\($0)" } ?? "筛选网站")
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("完成") { dismiss() }
                 }
