@@ -34,7 +34,7 @@ struct ContentView: View {
     @State private var isSearching = false
     @State private var archivedFilter: ProfileArchivedFilter = .active
     @FocusState private var isSearchFieldFocused: Bool
-    @State private var expandedWorkspaceGroups: Set<String> = []
+    @AppStorage("muse-accounts:ios:collapsed-workspace-groups:v1") private var storedCollapsedWorkspaceGroups = "[]"
     @AppStorage("muse-accounts:ios:show-message-previews:v1") private var areMessagePreviewsRevealed = false
     @State private var isSelectingProfiles = false
     @State private var selectedProfileIDs: Set<UUID> = []
@@ -485,12 +485,26 @@ struct ContentView: View {
         )
     }
 
+    private var collapsedWorkspaceGroups: Set<String> {
+        guard let data = storedCollapsedWorkspaceGroups.data(using: .utf8),
+              let names = try? JSONDecoder().decode([String].self, from: data) else { return [] }
+        return Set(names)
+    }
+
+    private func saveCollapsedWorkspaceGroups(_ groups: Set<String>) {
+        guard let data = try? JSONEncoder().encode(groups.sorted()),
+              let text = String(data: data, encoding: .utf8) else { return }
+        storedCollapsedWorkspaceGroups = text
+    }
+
     private func toggleWorkspaceExpansion(_ workspace: String) {
-        if expandedWorkspaceGroups.contains(workspace) {
-            expandedWorkspaceGroups.remove(workspace)
+        var collapsed = collapsedWorkspaceGroups
+        if collapsed.contains(workspace) {
+            collapsed.remove(workspace)
         } else {
-            expandedWorkspaceGroups.insert(workspace)
+            collapsed.insert(workspace)
         }
+        saveCollapsedWorkspaceGroups(collapsed)
     }
 
     private func beginRenamingGroup(_ workspace: String) {
@@ -1172,7 +1186,7 @@ struct ContentView: View {
 
     @ViewBuilder
     private func workspaceSectionView(_ section: WorkspaceProfileSection) -> some View {
-        let isExpanded = expandedWorkspaceGroups.contains(section.workspace)
+        let isExpanded = !collapsedWorkspaceGroups.contains(section.workspace)
         VStack(spacing: 0) {
             HStack(spacing: 10) {
                 Button {
@@ -1458,13 +1472,15 @@ struct ContentView: View {
 
     private func workspaceExpansionBinding(for workspace: String) -> Binding<Bool> {
         Binding(
-            get: { expandedWorkspaceGroups.contains(workspace) },
+            get: { !collapsedWorkspaceGroups.contains(workspace) },
             set: { isExpanded in
+                var collapsed = collapsedWorkspaceGroups
                 if isExpanded {
-                    expandedWorkspaceGroups.insert(workspace)
+                    collapsed.remove(workspace)
                 } else {
-                    expandedWorkspaceGroups.remove(workspace)
+                    collapsed.insert(workspace)
                 }
+                saveCollapsedWorkspaceGroups(collapsed)
             }
         )
     }
