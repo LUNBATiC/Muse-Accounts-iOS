@@ -84,14 +84,33 @@ enum SyncClient {
         ]
     }
 
+    /// How long a saved login is expected to last before it has to be renewed.
+    static let tokenLifetimeDays = 30
+
+    private static let loginDateKey = "muse-accounts:ios:sync-login-date:v1"
+
     static func saveToken(_ token: String, email: String) {
         saveValue(token, account: tokenAccount)
         saveValue(email, account: emailAccount)
+        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: loginDateKey)
     }
 
     static func clearToken() {
         SecItemDelete(keychainQuery(account: tokenAccount) as CFDictionary)
         SecItemDelete(keychainQuery(account: emailAccount) as CFDictionary)
+        UserDefaults.standard.removeObject(forKey: loginDateKey)
+    }
+
+    /// When the saved login was made, so the settings page can say when it expires.
+    static func loginDate() -> Date? {
+        let stamp = UserDefaults.standard.double(forKey: loginDateKey)
+        guard stamp > 0 else { return nil }
+        return Date(timeIntervalSince1970: stamp)
+    }
+
+    static func tokenExpiresAt() -> Date? {
+        guard let loginDate = loginDate() else { return nil }
+        return Calendar.current.date(byAdding: .day, value: tokenLifetimeDays, to: loginDate)
     }
 
     private static func saveValue(_ value: String, account: String) {

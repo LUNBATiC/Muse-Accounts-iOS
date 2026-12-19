@@ -11,6 +11,7 @@ struct SyncAccountView: View {
     @State private var loggedInEmail: String?
     @State private var statusMessage = ""
     @State private var isWorking = false
+    @AppStorage("muse-accounts:ios:sync-message-previews:v1") private var syncsMessagePreviews = true
 
     var body: some View {
         NavigationStack {
@@ -18,6 +19,11 @@ struct SyncAccountView: View {
                 if let loggedInEmail {
                     Section("已登录") {
                         Label(loggedInEmail, systemImage: "person.crop.circle")
+                        if let expiryText {
+                            Text(expiryText)
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
                         Button {
                             Task {
                                 isWorking = true
@@ -47,6 +53,12 @@ struct SyncAccountView: View {
                             .autocorrectionDisabled()
                         SecureField("密码（至少 8 位）", text: $password)
                     }
+                }
+
+                Section {
+                    Toggle("上传消息预览", isOn: $syncsMessagePreviews)
+                } footer: {
+                    Text("开启时消息预览会随账号一起上传；关闭后只上传账号资料，预览只留在本机。账号列表和设置会备份到云端，重装 App 后登录同一个邮箱即可找回。网站本身的登录状态不包含在内。")
                 }
 
                 if !statusMessage.isEmpty {
@@ -96,6 +108,18 @@ struct SyncAccountView: View {
                 loggedInEmail = SyncClient.storedEmail()
             }
         }
+    }
+
+    /// Says when the saved login runs out, so an expired token is not a mystery.
+    private var expiryText: String? {
+        guard let expiry = SyncClient.tokenExpiresAt() else { return nil }
+        let formatter = DateFormatter()
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .short
+        if expiry <= Date() {
+            return "登录已过期（\(formatter.string(from: expiry))），请退出后重新登录"
+        }
+        return "登录有效期至 \(formatter.string(from: expiry))，到期后需要重新登录"
     }
 
     private var canSubmit: Bool {

@@ -112,6 +112,8 @@ struct ContentView: View {
     @State private var isShowingCloudUploadConfirm = false
     @AppStorage("muse-accounts:ios:last-sync-date:v1") private var lastSyncTimestamp = 0.0
     @AppStorage("muse-accounts:ios:last-known-profile-count:v1") private var lastKnownProfileCount = 0
+    @AppStorage("muse-accounts:ios:sync-message-previews:v1") private var syncsMessagePreviews = true
+    @State private var isHidingInSwitcher = false
 
     private var selectedGroup: String? {
         guard !storedSelectedGroup.isEmpty, groups.contains(storedSelectedGroup) else { return nil }
@@ -651,6 +653,9 @@ struct ContentView: View {
             MusePagePool.shared.onPreviewCaptured = { profileID, text in
                 store.updateLatestMessagePreview(profileID, text: text)
             }
+            MusePagePool.shared.onLoginRequired = { profileID, needsReLogin in
+                store.setNeedsReLogin(profileID, needsReLogin)
+            }
             authenticateForLockIfNeeded()
             startSyncRetryMonitor()
             await automaticSyncOnLaunch()
@@ -1034,6 +1039,29 @@ struct ContentView: View {
             Text("本地账号从 \(lastKnownProfileCount) 个变成 \(store.profileCount) 个，可能误删了账号。上传会用本地列表覆盖云端备份。")
         }
         .tint(AppTint(rawValue: appTintName)?.color ?? AppTint.purple.color)
+        .overlay {
+            if isHidingInSwitcher {
+                ZStack {
+                    Color(red: 0.045, green: 0.045, blue: 0.055)
+                        .ignoresSafeArea()
+                    VStack(spacing: 12) {
+                        Image(systemName: "lock.fill")
+                            .font(.title)
+                            .foregroundStyle(.secondary)
+                        Text("Muse Accounts")
+                            .font(.headline)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .transition(.opacity)
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+            isHidingInSwitcher = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            isHidingInSwitcher = false
+        }
     }
 
     private var accountListMoreDialogs: some View {
@@ -1707,6 +1735,16 @@ struct ContentView: View {
                                 .padding(4)
                                 .floatingCircle()
                                 .accessibilityLabel("有备注")
+                        }
+                    }
+                    .overlay(alignment: .bottomTrailing) {
+                        if !isSelectingProfiles, profile.needsReLogin {
+                            Image(systemName: "person.crop.circle.badge.exclamationmark")
+                                .font(.caption2)
+                                .foregroundStyle(.orange)
+                                .padding(4)
+                                .floatingCircle()
+                                .accessibilityLabel("需重新登录")
                         }
                     }
 
@@ -3482,6 +3520,21 @@ struct ContentView: View {
         }
     }
 
+    /// Builds what goes to the cloud: cached message previews are left out when
+    /// the user turned off uploading them, so conversations stay on the phone.
+    private func currentSyncPayload() -> SyncClient.Payload {
+        var accounts = store.profiles
+        if !syncsMessagePreviews {
+            accounts = accounts.map { profile -> MuseProfile in
+                var copy = profile
+                copy.latestMessagePreview = nil
+                copy.latestMessagePreviewUpdatedAt = nil
+                return copy
+            }
+        }
+        return SyncClient.Payload(accounts: accounts, settings: currentAppSettingsBackup)
+    }
+
     private func uploadToSync() async -> String {
         guard SyncClient.storedToken() != nil else {
             if syncRetryPending {
@@ -3490,9 +3543,7 @@ struct ContentView: View {
             return "请先登录云同步"
         }
         do {
-            try await SyncClient.upload(
-                SyncClient.Payload(accounts: store.profiles, settings: currentAppSettingsBackup)
-            )
+            try await SyncClient.upload(currentSyncPayload())
             syncRetryPending = false
             syncRetryAttempt = 0
             syncRetryTask?.cancel()
@@ -4097,6 +4148,13 @@ private struct ProfileRowContent: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .accessibilityLabel("网站：\(profile.siteHost)")
+                }
+
+                if profile.needsReLogin {
+                    Label("需重新登录", systemImage: "person.crop.circle.badge.exclamationmark")
+                        .font(.caption2)
+                        .foregroundStyle(.orange)
+                        .lineLimit(1)
                 }
 
                 if profile.note.isEmpty {

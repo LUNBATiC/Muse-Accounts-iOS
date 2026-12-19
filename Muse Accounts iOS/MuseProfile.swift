@@ -15,6 +15,9 @@ struct MuseProfile: Identifiable, Codable, Equatable {
     var siteAddress: String
     var pinnedAt: Date?
     var isArchived: Bool
+    /// Set when the account's Muse page went back to its sign-in page, so the
+    /// card can ask for a fresh sign-in without clearing the saved session.
+    var needsReLogin: Bool
 
     init(
         id: UUID = UUID(),
@@ -30,7 +33,8 @@ struct MuseProfile: Identifiable, Codable, Equatable {
         isMessagePreviewHidden: Bool = false,
         siteAddress: String = MuseSite.defaultAddress,
         pinnedAt: Date? = nil,
-        isArchived: Bool = false
+        isArchived: Bool = false,
+        needsReLogin: Bool = false
     ) {
         self.id = id
         self.name = name
@@ -46,6 +50,7 @@ struct MuseProfile: Identifiable, Codable, Equatable {
         self.siteAddress = MuseSite.validated(siteAddress) ?? MuseSite.defaultAddress
         self.pinnedAt = pinnedAt
         self.isArchived = isArchived
+        self.needsReLogin = needsReLogin
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -63,6 +68,7 @@ struct MuseProfile: Identifiable, Codable, Equatable {
         case siteAddress
         case pinnedAt
         case isArchived
+        case needsReLogin
     }
 
     init(from decoder: Decoder) throws {
@@ -82,6 +88,7 @@ struct MuseProfile: Identifiable, Codable, Equatable {
         siteAddress = MuseSite.validated(storedSite) ?? MuseSite.defaultAddress
         pinnedAt = try container.decodeIfPresent(Date.self, forKey: .pinnedAt)
         isArchived = try container.decodeIfPresent(Bool.self, forKey: .isArchived) ?? false
+        needsReLogin = try container.decodeIfPresent(Bool.self, forKey: .needsReLogin) ?? false
     }
 }
 

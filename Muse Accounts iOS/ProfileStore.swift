@@ -508,6 +508,15 @@ final class ProfileStore: ObservableObject {
         saveProfiles(countsAsContentChange: false)
     }
 
+    /// Marks an account whose Muse page went back to its sign-in page, so the card
+    /// can show that it needs signing in again.
+    func setNeedsReLogin(_ id: UUID, _ needsReLogin: Bool) {
+        guard let index = profiles.firstIndex(where: { $0.id == id }),
+              profiles[index].needsReLogin != needsReLogin else { return }
+        profiles[index].needsReLogin = needsReLogin
+        saveProfiles(countsAsContentChange: false)
+    }
+
     func clearSession(_ id: UUID) {
         MusePagePool.shared.evict(id)
         VisitedPageStore.shared.clear(profileID: id)

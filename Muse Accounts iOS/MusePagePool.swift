@@ -137,6 +137,9 @@ final class MusePagePool {
     /// Called when a page captures a newer latest-message preview.
     var onPreviewCaptured: ((UUID, String) -> Void)?
 
+    /// Called when an account's page lands on (or leaves) its sign-in page.
+    var onLoginRequired: ((UUID, Bool) -> Void)?
+
     /// Three chat pages is roughly 200–450MB; more than that and iOS starts killing
     /// processes under memory pressure.
     private let capacity = 3

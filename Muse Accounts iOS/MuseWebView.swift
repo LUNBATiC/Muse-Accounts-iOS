@@ -391,6 +391,7 @@ struct MuseWebView: UIViewRepresentable {
                 return
             }
             MusePagePool.shared.onPreviewCaptured?(profileID, text)
+            MusePagePool.shared.onLoginRequired?(profileID, false)
         }
 
         func observeProgress(of webView: WKWebView) {
@@ -399,7 +400,17 @@ struct MuseWebView: UIViewRepresentable {
             }
             urlObservation = webView.observe(\.url, options: [.initial, .new]) { [weak self] webView, _ in
                 self?.controls.recordCurrentURL(webView.url)
+                self?.recordLoginState(webView.url)
             }
+        }
+
+        /// Muse sends the account back to its sign-in page when the login ran out,
+        /// so the card can show that it needs signing in again.
+        func recordLoginState(_ url: URL?) {
+            guard let profileID = page?.profileID, let url else { return }
+            let path = url.path.lowercased()
+            let isLogin = path.contains("login") || path.contains("signin") || path.contains("sign-in") || path.contains("auth")
+            MusePagePool.shared.onLoginRequired?(profileID, isLogin)
         }
 
         func stopObservingProgress() {
