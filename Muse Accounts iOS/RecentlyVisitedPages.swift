@@ -493,6 +493,14 @@ struct VisitedPagesSheet: View {
                     }
                     .disabled(filteredPages.isEmpty)
                 }
+                ToolbarItem(placement: .bottomBar) {
+                    Button("复制当前结果") {
+                        UIPasteboard.general.string = filteredPages
+                            .map(\.address)
+                            .joined(separator: "\n")
+                    }
+                    .disabled(filteredPages.isEmpty)
+                }
             }
             .overlay(alignment: .bottom) {
                 if let copyNotice {
