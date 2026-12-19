@@ -1848,6 +1848,16 @@ struct ContentView: View {
             .buttonStyle(.bordered)
             .disabled(selectedProfileIDs.isEmpty)
 
+            Button {
+                Haptics.buttonTap()
+                copySelectedSummaries()
+            } label: {
+                Label("复制摘要", systemImage: "list.bullet.clipboard")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .disabled(selectedProfileIDs.isEmpty)
+
             Button(role: .destructive) {
                 isShowingBatchDeleteConfirmation = true
             } label: {
@@ -2219,6 +2229,17 @@ struct ContentView: View {
             clearSession(for: profile)
         }
         batchFavoriteMessage = "已清除 \(profiles.count) 个账号的会话"
+    }
+
+    /// Copies the summary of every selected profile to the clipboard, in the
+    /// same order they appear in the current list.
+    private func copySelectedSummaries() {
+        let selected = store.profiles.filter { selectedProfileIDs.contains($0.id) }
+        guard !selected.isEmpty else { return }
+        let text = selected.map { profileSummary($0) }.joined(separator: "\n\n")
+        UIPasteboard.general.string = text
+        endSelection()
+        batchFavoriteMessage = "已复制 \(selected.count) 个账号摘要"
     }
 
     private func normalizeSelectedGroup() {
