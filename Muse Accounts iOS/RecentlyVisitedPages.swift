@@ -56,6 +56,11 @@ final class VisitedPageStore: ObservableObject {
         pages.values.reduce(0) { $0 + $1.count }
     }
 
+    /// How many different sites the saved visited pages come from.
+    var savedPageSiteCount: Int {
+        Set(pages.values.flatMap { $0 }.map(\.host)).count
+    }
+
     /// How many of the given accounts still have saved visited pages.
     func accountsWithPagesCount(in profileIDs: Set<UUID>) -> Int {
         profileIDs.filter { !(pages[$0.uuidString] ?? []).isEmpty }.count

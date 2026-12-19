@@ -69,6 +69,11 @@ struct AccountListSettingsView: View {
         visitedPageStore.totalPagesCount
     }
 
+    /// How many different sites the saved visited pages come from.
+    private var visitedPagesSiteCount: Int {
+        visitedPageStore.savedPageSiteCount
+    }
+
     /// How many saved pages were visited more than the given number of days ago.
     private func olderPagesCount(days: Int) -> Int {
         guard let cutoff = Calendar.current.date(byAdding: .day, value: -days, to: Date()) else { return 0 }
@@ -163,6 +168,7 @@ struct AccountListSettingsView: View {
                 } footer: {
                     Text("清除每个账号保存的最近访问页面，账号名称、备注、工作区、收藏、头像、置顶状态、消息预览、最近打开时间和 Muse 会话都会保留。")
                     Text("现在有 \(visitedPagesAccountCount) 个账号保存了最近访问页面，一共保存了 \(visitedPagesTotalCount) 个页面。")
+                    Text("这些页面来自 \(visitedPagesSiteCount) 个网站。")
                 }
 
                 Section {
