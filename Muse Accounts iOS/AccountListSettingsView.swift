@@ -16,6 +16,8 @@ struct AccountListSettingsView: View {
     let newestPreviewAt: Date?
     /// Every saved account, so all of their visited pages can be exported at once.
     let accountProfiles: [MuseProfile]
+    /// Opens one saved page in its account from the overview sheet.
+    let onOpenVisitedPage: (UUID, String) -> Void
 
     @AppStorage("muse-accounts:ios:privacy-lock-delay:v1")
     private var storedAutoLockDelay = PrivacyAutoLockDelay.immediate.rawValue
@@ -25,6 +27,7 @@ struct AccountListSettingsView: View {
 
     @ObservedObject private var visitedPageStore = VisitedPageStore.shared
     @State private var isShowingClearVisitedPagesConfirmation = false
+    @State private var isShowingAllVisitedPages = false
     @State private var isShowingClearOlderPagesConfirmation = false
     @State private var olderPagesDays = 7
     @State private var exportDocument = VisitedPagesTextDocument()
@@ -137,6 +140,12 @@ struct AccountListSettingsView: View {
 
                 Section {
                     Button {
+                        isShowingAllVisitedPages = true
+                    } label: {
+                        Label("查看全部最近访问", systemImage: "list.bullet")
+                    }
+                    .disabled(visitedPagesTotalCount == 0)
+                    Button {
                         exportDocument = VisitedPagesTextDocument(text: allVisitedPagesText)
                         exportFilename = "Muse-Accounts-全部最近访问"
                         isExporting = true
@@ -236,6 +245,9 @@ struct AccountListSettingsView: View {
                 Button("取消", role: .cancel) {}
             } message: {
                 Text("这只会移除访问时间早于 \(olderPagesDays) 天前的最近访问页面；较新的页面及其顺序，以及账号名称、备注、工作区、收藏、头像、置顶状态、消息预览、最近打开时间和 Muse 会话都会保留。")
+            }
+            .sheet(isPresented: $isShowingAllVisitedPages) {
+                AllVisitedPagesSheet(profiles: accountProfiles, onOpen: onOpenVisitedPage)
             }
             .fileExporter(
                 isPresented: $isExporting,

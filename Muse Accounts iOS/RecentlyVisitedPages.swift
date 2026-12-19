@@ -308,6 +308,163 @@ private struct VisitedPageSite: Identifiable {
     var id: String { host }
 }
 
+/// One saved page in the overview of every account's visited pages.
+private struct AllVisitedPageEntry: Identifiable {
+    let profileID: UUID
+    let accountName: String
+    let page: VisitedPage
+    var id: String { "\(profileID.uuidString)-\(page.id.uuidString)" }
+}
+
+/// Saved pages of every account that share one site.
+private struct AllVisitedSiteGroup: Identifiable {
+    let host: String
+    let entries: [AllVisitedPageEntry]
+    var id: String { host }
+}
+
+/// Every account's saved pages, grouped by site and searchable, so one can be
+/// opened or copied without changing any account or its saved data.
+struct AllVisitedPagesSheet: View {
+    let profiles: [MuseProfile]
+    let onOpen: (UUID, String) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var visitedPageStore = VisitedPageStore.shared
+    @State private var searchText = ""
+
+    /// Every saved page of every account, with the account's name beside it.
+    private var allEntries: [AllVisitedPageEntry] {
+        profiles.flatMap { profile in
+            visitedPageStore.pages(for: profile.id).map { page in
+                AllVisitedPageEntry(profileID: profile.id, accountName: profile.name, page: page)
+            }
+        }
+    }
+
+    /// The saved pages the search field lets through by account, title,
+    /// address or site.
+    private var filteredEntries: [AllVisitedPageEntry] {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return allEntries }
+        let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]
+        return allEntries.filter { entry in
+            entry.accountName.range(of: query, options: options) != nil
+                || entry.page.displayTitle.range(of: query, options: options) != nil
+                || entry.page.host.range(of: query, options: options) != nil
+                || entry.page.address.range(of: query, options: options) != nil
+        }
+    }
+
+    /// The filtered pages grouped under each site, sites A–Z.
+    private var siteGroups: [AllVisitedSiteGroup] {
+        var grouped: [String: [AllVisitedPageEntry]] = [:]
+        for entry in filteredEntries {
+            grouped[entry.page.host, default: []].append(entry)
+        }
+        return grouped
+            .map { host, entries in
+                AllVisitedSiteGroup(
+                    host: host,
+                    entries: entries.sorted { first, second in
+                        if first.page.visitedAt != second.page.visitedAt {
+                            return first.page.visitedAt > second.page.visitedAt
+                        }
+                        return first.accountName.localizedStandardCompare(second.accountName) == .orderedAscending
+                    }
+                )
+            }
+            .sorted { $0.host.localizedStandardCompare($1.host) == .orderedAscending }
+    }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if allEntries.isEmpty {
+                    ContentUnavailableView(
+                        "还没有最近访问",
+                        systemImage: "clock",
+                        description: Text("账号里打开过的页面会出现在这里。")
+                    )
+                } else if filteredEntries.isEmpty {
+                    ContentUnavailableView(
+                        "没有匹配的页面",
+                        systemImage: "magnifyingglass",
+                        description: Text("换一个账号、页面标题、网址或网站里的词试试。")
+                    )
+                } else {
+                    List {
+                        Section {
+                            Text("\(filteredEntries.count) 个匹配页面")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        ForEach(siteGroups) { group in
+                            Section(group.host) {
+                                ForEach(group.entries) { entry in
+                                    HStack(spacing: 12) {
+                                        Button {
+                                            onOpen(entry.profileID, entry.page.address)
+                                            dismiss()
+                                        } label: {
+                                            HStack(spacing: 12) {
+                                                Image(systemName: "globe")
+                                                    .foregroundStyle(.secondary)
+                                                VStack(alignment: .leading, spacing: 2) {
+                                                    Text(entry.accountName)
+                                                        .font(.caption.weight(.semibold))
+                                                        .foregroundStyle(.secondary)
+                                                        .lineLimit(1)
+                                                    Text(entry.page.displayTitle)
+                                                        .font(.subheadline)
+                                                        .lineLimit(2)
+                                                        .foregroundStyle(.primary)
+                                                    Text(entry.page.host)
+                                                        .font(.caption)
+                                                        .foregroundStyle(.secondary)
+                                                        .lineLimit(1)
+                                                }
+                                                Spacer(minLength: 0)
+                                            }
+                                            .contentShape(Rectangle())
+                                        }
+                                        .buttonStyle(.plain)
+
+                                        Button {
+                                            UIPasteboard.general.string = entry.page.address
+                                        } label: {
+                                            Image(systemName: "doc.on.doc")
+                                                .font(.footnote.weight(.semibold))
+                                                .foregroundStyle(.secondary)
+                                                .frame(width: 32, height: 32)
+                                                .contentShape(Rectangle())
+                                        }
+                                        .buttonStyle(.plain)
+                                        .accessibilityLabel("复制网址：\(entry.page.host)")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("全部最近访问")
+            .navigationBarTitleDisplayMode(.inline)
+            .searchable(
+                text: $searchText,
+                placement: .navigationBarDrawer(displayMode: .always),
+                prompt: "搜索账号、页面标题、网址或网站"
+            )
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("完成") { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}
+
 /// The pages one account has visited, so one can be reopened in a tap.
 struct VisitedPagesSheet: View {
     let profile: MuseProfile

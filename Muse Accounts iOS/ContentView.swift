@@ -725,7 +725,17 @@ struct ContentView: View {
                 isPrivacyLockAvailable: ProfilePrivacyLock.isAvailable,
                 accountsWithPreviewCount: visiblePreviewCount,
                 newestPreviewAt: newestPreviewAt,
-                accountProfiles: store.profiles
+                accountProfiles: store.profiles,
+                onOpenVisitedPage: { profileID, address in
+                    pendingVisitedAddress = PendingVisitedAddress(profileID: profileID, address: address)
+                    isShowingSettings = false
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(350))
+                        if navigationPath.last != profileID {
+                            navigationPath.append(profileID)
+                        }
+                    }
+                }
             )
         }
         .sheet(isPresented: $isShowingWorkspaceManager) {
