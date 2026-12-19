@@ -127,6 +127,17 @@ final class VisitedPageStore {
         save()
     }
 
+    /// Keeps this account's saved pages in the order the user arranged them.
+    func reorder(profileID: UUID, to ordered: [VisitedPage]) {
+        let key = profileID.uuidString
+        guard let entries = pages[key],
+              entries.count == ordered.count,
+              Set(entries.map(\.id)) == Set(ordered.map(\.id)),
+              entries.map(\.id) != ordered.map(\.id) else { return }
+        pages[key] = ordered
+        save()
+    }
+
     /// Clears the saved visited pages of the given accounts only.
     func clear(profileIDs: Set<UUID>) {
         guard !profileIDs.isEmpty else { return }
@@ -300,6 +311,13 @@ struct VisitedPagesSheet: View {
                                     Label("删除", systemImage: "trash")
                                 }
                             }
+                            .draggable(page.id.uuidString)
+                            .dropDestination(for: String.self) { items, _ in
+                                guard let dragged = items
+                                    .compactMap({ UUID(uuidString: $0) })
+                                    .first else { return false }
+                                return movePage(dragged, onto: page.id)
+                            }
                         }
                     }
                 }
@@ -398,5 +416,25 @@ struct VisitedPagesSheet: View {
         withAnimation {
             pages.removeAll { $0.id == page.id }
         }
+    }
+
+    /// Moves one saved page to where another one sits, so the row list,
+    /// search, copy, share and export all follow the arranged order.
+    private func movePage(_ draggedID: UUID, onto targetID: UUID) -> Bool {
+        guard draggedID != targetID,
+              let draggedIndex = pages.firstIndex(where: { $0.id == draggedID }),
+              let targetIndex = pages.firstIndex(where: { $0.id == targetID }) else {
+            return false
+        }
+        var ordered = pages
+        ordered.move(
+            fromOffsets: IndexSet(integer: draggedIndex),
+            toOffset: targetIndex > draggedIndex ? targetIndex + 1 : targetIndex
+        )
+        withAnimation {
+            pages = ordered
+        }
+        VisitedPageStore.shared.reorder(profileID: profile.id, to: ordered)
+        return true
     }
 }
