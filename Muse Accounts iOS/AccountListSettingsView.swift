@@ -26,6 +26,7 @@ struct AccountListSettingsView: View {
     @ObservedObject private var visitedPageStore = VisitedPageStore.shared
     @State private var isShowingClearVisitedPagesConfirmation = false
     @State private var exportDocument = VisitedPagesTextDocument()
+    @State private var exportFilename = "Muse-Accounts-全部最近访问"
     @State private var isExporting = false
 
     /// Every saved page of every account that has any, one line per page.
@@ -34,6 +35,24 @@ struct AccountListSettingsView: View {
             visitedPageStore.pages(for: profile.id).map { page in
                 "\(profile.name)｜\(page.displayTitle)｜\(page.address)"
             }
+        }
+        .joined(separator: "\n")
+    }
+
+    /// Accounts that currently hold a cached latest message, across every saved account.
+    private var accountsWithCachedPreview: Int {
+        accountProfiles.filter { $0.latestMessagePreview != nil }.count
+    }
+
+    /// Every account's cached latest message, one line per account.
+    private var allMessagePreviewsText: String {
+        accountProfiles.compactMap { profile -> String? in
+            guard let preview = profile.latestMessagePreview else { return nil }
+            let flattened = preview
+                .replacingOccurrences(of: "\r\n", with: " ")
+                .replacingOccurrences(of: "\r", with: " ")
+                .replacingOccurrences(of: "\n", with: " ")
+            return "\(profile.name)｜\(flattened)"
         }
         .joined(separator: "\n")
     }
@@ -77,6 +96,14 @@ struct AccountListSettingsView: View {
                     } label: {
                         Label("预览过期", systemImage: "hourglass")
                     }
+                    Button {
+                        exportDocument = VisitedPagesTextDocument(text: allMessagePreviewsText)
+                        exportFilename = "Muse-Accounts-全部消息预览"
+                        isExporting = true
+                    } label: {
+                        Label("导出全部消息预览", systemImage: "square.and.arrow.up")
+                    }
+                    .disabled(accountsWithCachedPreview == 0)
                 } header: {
                     Text("消息预览")
                 } footer: {
@@ -92,6 +119,7 @@ struct AccountListSettingsView: View {
                 Section {
                     Button {
                         exportDocument = VisitedPagesTextDocument(text: allVisitedPagesText)
+                        exportFilename = "Muse-Accounts-全部最近访问"
                         isExporting = true
                     } label: {
                         Label("导出全部最近访问", systemImage: "square.and.arrow.up")
@@ -166,7 +194,7 @@ struct AccountListSettingsView: View {
                 isPresented: $isExporting,
                 document: exportDocument,
                 contentType: .plainText,
-                defaultFilename: "Muse-Accounts-全部最近访问"
+                defaultFilename: exportFilename
             ) { _ in }
         }
     }
