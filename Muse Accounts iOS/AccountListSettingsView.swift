@@ -36,6 +36,7 @@ struct AccountListSettingsView: View {
     @State private var exportFilename = "Muse-Accounts-全部最近访问"
     @State private var isExporting = false
     @State private var isShowingClearAllNotesConfirmation = false
+    @State private var isShowingNotesShareSheet = false
 
     /// Every saved page of every account that has any, one line per page.
     private var allVisitedPagesText: String {
@@ -130,6 +131,13 @@ struct AccountListSettingsView: View {
                         UIPasteboard.general.string = allNotesText
                     } label: {
                         Label("复制全部账号备注", systemImage: "doc.on.doc")
+                    }
+                    .disabled(accountsWithNoteCount == 0)
+                    Button {
+                        Haptics.buttonTap()
+                        isShowingNotesShareSheet = true
+                    } label: {
+                        Label("分享全部账号备注", systemImage: "square.and.arrow.up")
                     }
                     .disabled(accountsWithNoteCount == 0)
                     Button {
@@ -310,6 +318,9 @@ struct AccountListSettingsView: View {
             }
             .sheet(isPresented: $isShowingAllVisitedPages) {
                 AllVisitedPagesSheet(profiles: accountProfiles, onOpen: onOpenVisitedPage)
+            }
+            .sheet(isPresented: $isShowingNotesShareSheet) {
+                ActivityShareSheet(items: [allNotesText])
             }
             .fileExporter(
                 isPresented: $isExporting,
