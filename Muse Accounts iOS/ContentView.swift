@@ -2039,6 +2039,20 @@ struct ContentView: View {
         .disabled(profile.latestMessagePreview == nil)
         Button {
             Haptics.buttonTap()
+            if let preview = profile.latestMessagePreview {
+                shareSummaryText = preview
+                isShowingShareSheet = true
+            }
+        } label: {
+            Label("分享最近消息", systemImage: "square.and.arrow.up")
+        }
+        .disabled(
+            profile.latestMessagePreview == nil
+                || profile.isMessagePreviewHidden
+                || !areMessagePreviewsRevealed
+        )
+        Button {
+            Haptics.buttonTap()
             UIPasteboard.general.string = profile.siteAddress
         } label: {
             Label("复制网站地址", systemImage: "globe")
