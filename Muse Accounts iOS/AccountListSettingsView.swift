@@ -25,6 +25,8 @@ struct AccountListSettingsView: View {
 
     @ObservedObject private var visitedPageStore = VisitedPageStore.shared
     @State private var isShowingClearVisitedPagesConfirmation = false
+    @State private var isShowingClearOlderPagesConfirmation = false
+    @State private var olderPagesDays = 7
     @State private var exportDocument = VisitedPagesTextDocument()
     @State private var exportFilename = "Muse-Accounts-全部最近访问"
     @State private var isExporting = false
@@ -65,6 +67,18 @@ struct AccountListSettingsView: View {
     /// How many visited pages are saved in total.
     private var visitedPagesTotalCount: Int {
         visitedPageStore.totalPagesCount
+    }
+
+    /// How many saved pages were visited more than the given number of days ago.
+    private func olderPagesCount(days: Int) -> Int {
+        guard let cutoff = Calendar.current.date(byAdding: .day, value: -days, to: Date()) else { return 0 }
+        return visitedPageStore.pagesCount(olderThan: cutoff)
+    }
+
+    /// Asks first, then clears only the saved pages older than the chosen age.
+    private func requestClearOlderPages(days: Int) {
+        olderPagesDays = days
+        isShowingClearOlderPagesConfirmation = true
     }
 
     var body: some View {
@@ -125,6 +139,19 @@ struct AccountListSettingsView: View {
                         Label("导出全部最近访问", systemImage: "square.and.arrow.up")
                     }
                     .disabled(visitedPagesAccountCount == 0)
+                    Menu {
+                        Button("清除 7 天前的页面") {
+                            requestClearOlderPages(days: 7)
+                        }
+                        .disabled(olderPagesCount(days: 7) == 0)
+                        Button("清除 30 天前的页面") {
+                            requestClearOlderPages(days: 30)
+                        }
+                        .disabled(olderPagesCount(days: 30) == 0)
+                    } label: {
+                        Label("清除较旧的最近访问", systemImage: "clock.badge.xmark")
+                    }
+                    .disabled(visitedPagesTotalCount == 0)
                     Button(role: .destructive) {
                         isShowingClearVisitedPagesConfirmation = true
                     } label: {
@@ -189,6 +216,20 @@ struct AccountListSettingsView: View {
                 Button("取消", role: .cancel) {}
             } message: {
                 Text("这只会清除每个账号保存的最近访问页面；账号名称、备注、工作区、收藏、头像、置顶状态、消息预览、最近打开时间和 Muse 会话都会保留。")
+            }
+            .confirmationDialog(
+                "清除 \(olderPagesDays) 天前的 \(olderPagesCount(days: olderPagesDays)) 个页面？",
+                isPresented: $isShowingClearOlderPagesConfirmation,
+                titleVisibility: .visible
+            ) {
+                Button("清除较旧页面", role: .destructive) {
+                    if let cutoff = Calendar.current.date(byAdding: .day, value: -olderPagesDays, to: Date()) {
+                        visitedPageStore.clear(olderThan: cutoff)
+                    }
+                }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("这只会移除访问时间早于 \(olderPagesDays) 天前的最近访问页面；较新的页面及其顺序，以及账号名称、备注、工作区、收藏、头像、置顶状态、消息预览、最近打开时间和 Muse 会话都会保留。")
             }
             .fileExporter(
                 isPresented: $isExporting,

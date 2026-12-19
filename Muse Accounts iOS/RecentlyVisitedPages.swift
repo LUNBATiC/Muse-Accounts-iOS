@@ -161,6 +161,32 @@ final class VisitedPageStore: ObservableObject {
         save()
     }
 
+    /// How many saved pages were visited longer ago than the given date.
+    func pagesCount(olderThan cutoff: Date) -> Int {
+        pages.values.reduce(0) { count, entries in
+            count + entries.filter { $0.visitedAt < cutoff }.count
+        }
+    }
+
+    /// Removes only the saved pages visited longer ago than the given date,
+    /// keeping the remaining pages in their order and skipping empty accounts.
+    func clear(olderThan cutoff: Date) {
+        var updated: [String: [VisitedPage]] = [:]
+        var didChange = false
+        for (key, entries) in pages {
+            let kept = entries.filter { $0.visitedAt >= cutoff }
+            if kept.count != entries.count {
+                didChange = true
+            }
+            if !kept.isEmpty {
+                updated[key] = kept
+            }
+        }
+        guard didChange else { return }
+        pages = updated
+        save()
+    }
+
     private func save() {
         guard let data = try? JSONEncoder().encode(pages) else { return }
         UserDefaults.standard.set(data, forKey: storageKey)
