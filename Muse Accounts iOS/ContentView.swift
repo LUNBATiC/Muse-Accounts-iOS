@@ -78,6 +78,7 @@ struct ContentView: View {
     @State private var isShowingDeleteConfirmation = false
     @State private var profileToClearSession: MuseProfile?
     @State private var profileToClearVisitedPages: MuseProfile?
+    @State private var profileToClearNote: MuseProfile?
     @State private var pendingSessionClearIDs: Set<UUID> = []
     @State private var isShowingBatchClearConfirmation = false
     @State private var isShowingClearAllSessionsConfirmation = false
@@ -979,6 +980,30 @@ struct ContentView: View {
             }
         } message: {
             Text("只会清除该账号保存的最近访问页面；名称、备注、工作区、收藏、置顶状态、消息预览、最近打开时间和 Muse 会话都会保留。")
+        }
+        .confirmationDialog(
+            "清除 \(profileToClearNote?.name ?? "") 的备注？",
+            isPresented: Binding(
+                get: { profileToClearNote != nil },
+                set: { isPresented in
+                    if !isPresented {
+                        profileToClearNote = nil
+                    }
+                }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("清除备注", role: .destructive) {
+                if let profile = profileToClearNote {
+                    store.clearNotes([profile.id])
+                }
+                profileToClearNote = nil
+            }
+            Button("取消", role: .cancel) {
+                profileToClearNote = nil
+            }
+        } message: {
+            Text("只会清除该账号保存的私有备注；名称、工作区、收藏、头像、置顶状态、归档状态、消息预览、最近访问页面、最近打开时间和 Muse 会话都会保留。")
         }
         .confirmationDialog(
             "清除所选 \(selectedProfileIDs.count) 个账号的 Muse 会话？",
@@ -2835,6 +2860,13 @@ struct ContentView: View {
             isShowingShareSheet = true
         } label: {
             Label("分享备注", systemImage: "square.and.arrow.up")
+        }
+        .disabled(!hasSavedNote(profile))
+        Button(role: .destructive) {
+            Haptics.buttonTap()
+            profileToClearNote = profile
+        } label: {
+            Label("清除备注", systemImage: "eraser")
         }
         .disabled(!hasSavedNote(profile))
         Button {
