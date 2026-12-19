@@ -25,6 +25,7 @@ struct ContentView: View {
     @AppStorage("muse-accounts:ios:preview-filter:v1") private var storedPreviewFilter = ProfilePreviewFilter.all.rawValue
     @AppStorage("muse-accounts:ios:selected-site:v1") private var storedSelectedSiteHost = ""
     @AppStorage("muse-accounts:ios:last-opened-filter:v1") private var storedLastOpenedFilter = ProfileLastOpenedFilter.all.rawValue
+    @AppStorage("muse-accounts:ios:last-visited-filter:v1") private var storedLastVisitedFilter = ProfileLastVisitedFilter.all.rawValue
     @AppStorage("muse-accounts:ios:visited-pages-filter:v1") private var storedVisitedPagesFilter = ProfileVisitedPagesFilter.all.rawValue
     @State private var searchText = ""
     @State private var isSearching = false
@@ -141,6 +142,27 @@ struct ContentView: View {
         ProfileVisitedPagesFilter(rawValue: storedVisitedPagesFilter) ?? .all
     }
 
+    private var lastVisitedFilter: ProfileLastVisitedFilter {
+        ProfileLastVisitedFilter(rawValue: storedLastVisitedFilter) ?? .all
+    }
+
+    /// Matches accounts by when they last saved a visited page.
+    private func matchesLastVisitedFilter(_ profile: MuseProfile) -> Bool {
+        let newest = VisitedPageStore.shared.newestVisitedAt(for: profile.id)
+        switch lastVisitedFilter {
+        case .all:
+            return true
+        case .last7Days:
+            guard let newest else { return false }
+            return newest >= Date().addingTimeInterval(-7 * 24 * 60 * 60)
+        case .last30Days:
+            guard let newest else { return false }
+            return newest >= Date().addingTimeInterval(-30 * 24 * 60 * 60)
+        case .neverVisited:
+            return newest == nil
+        }
+    }
+
     /// True when the account holds at least one saved page in 最近访问.
     private func hasSavedVisitedPages(_ profile: MuseProfile) -> Bool {
         !VisitedPageStore.shared.pages(for: profile.id).isEmpty
@@ -255,6 +277,7 @@ struct ContentView: View {
                     && matchesPreviewFilter(profile)
                     && matchesVisitedPagesFilter(profile)
                     && matchesLastOpenedFilter(profile)
+                    && matchesLastVisitedFilter(profile)
                     && (query.isEmpty
                         || profile.matchesSearch(query)
                         || matchesCachedMessagePreview(profile, query: query)
@@ -889,6 +912,7 @@ struct ContentView: View {
                 previewFilterMenu
                 lastOpenedFilterMenu
                 visitedPagesFilterMenu
+                lastVisitedFilterMenu
                 layoutToggleButton
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
@@ -1460,6 +1484,27 @@ struct ContentView: View {
                 .foregroundStyle(visitedPagesFilter == .all ? Color.primary : Color.accentColor)
         }
         .accessibilityLabel("按最近访问筛选：\(visitedPagesFilter.title)")
+    }
+
+    private var lastVisitedFilterMenu: some View {
+        Menu {
+            ForEach(ProfileLastVisitedFilter.allCases) { filter in
+                Button {
+                    Haptics.selectionChanged()
+                    storedLastVisitedFilter = filter.rawValue
+                } label: {
+                    if lastVisitedFilter == filter {
+                        Label(filter.title, systemImage: "checkmark")
+                    } else {
+                        Text(filter.title)
+                    }
+                }
+            }
+        } label: {
+            Image(systemName: lastVisitedFilter == .all ? "hourglass" : "hourglass.circle.fill")
+                .foregroundStyle(lastVisitedFilter == .all ? Color.primary : Color.accentColor)
+        }
+        .accessibilityLabel("按最近访问时间筛选：\(lastVisitedFilter.title)")
     }
 
     private var layoutToggleButton: some View {
@@ -2926,6 +2971,28 @@ private enum ProfileLastOpenedFilter: String, CaseIterable, Identifiable {
             return "30 天内打开"
         case .neverOpened:
             return "从未打开"
+        }
+    }
+}
+
+private enum ProfileLastVisitedFilter: String, CaseIterable, Identifiable {
+    case all
+    case last7Days
+    case last30Days
+    case neverVisited
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .all:
+            return "不限访问时间"
+        case .last7Days:
+            return "7 天内访问"
+        case .last30Days:
+            return "30 天内访问"
+        case .neverVisited:
+            return "从未保存页面"
         }
     }
 }
