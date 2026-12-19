@@ -133,6 +133,8 @@ struct VisitedPagesSheet: View {
     @State private var searchText = ""
     /// Set for a moment after an address is copied, so the tap has a visible result.
     @State private var copyNotice: String?
+    @State private var shareText = ""
+    @State private var isShowingShareSheet = false
 
     /// The pages the search field lets through, in the same newest-first order.
     private var filteredPages: [VisitedPage] {
@@ -229,6 +231,15 @@ struct VisitedPagesSheet: View {
             }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
+                    Button("分享") {
+                        shareText = pages
+                            .map { "\($0.displayTitle)｜\($0.address)" }
+                            .joined(separator: "\n")
+                        isShowingShareSheet = true
+                    }
+                    .disabled(pages.isEmpty)
+                }
+                ToolbarItem(placement: .topBarLeading) {
                     Button("清除") {
                         VisitedPageStore.shared.clear(profileID: profile.id)
                         pages = []
@@ -258,6 +269,9 @@ struct VisitedPagesSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+        .sheet(isPresented: $isShowingShareSheet) {
+            ActivityShareSheet(items: [shareText])
+        }
         .onAppear {
             pages = VisitedPageStore.shared.pages(for: profile.id)
         }
