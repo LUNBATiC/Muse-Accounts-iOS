@@ -14,6 +14,8 @@ struct AppSettingsBackup: Codable {
     let selectedWorkspace: String?
     let favoriteFilter: String?
     let sortOrder: String?
+    let visitedPagesFilter: String?
+    let lastVisitedFilter: String?
 }
 
 struct ProfileBackupContents {

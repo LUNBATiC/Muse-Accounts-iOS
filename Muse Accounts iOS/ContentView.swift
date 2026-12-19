@@ -2670,7 +2670,9 @@ struct ContentView: View {
             autoLockDelay: storedAutoLockDelay,
             selectedWorkspace: storedSelectedGroup,
             favoriteFilter: favoriteFilter.rawValue,
-            sortOrder: storedSortOrder
+            sortOrder: storedSortOrder,
+            visitedPagesFilter: visitedPagesFilter.rawValue,
+            lastVisitedFilter: lastVisitedFilter.rawValue
         )
     }
 
@@ -2703,6 +2705,14 @@ struct ContentView: View {
         }
         if let value = settings.sortOrder, ProfileSortOrder(rawValue: value) != nil {
             storedSortOrder = value
+        }
+        if let value = settings.visitedPagesFilter,
+           ProfileVisitedPagesFilter(rawValue: value) != nil {
+            storedVisitedPagesFilter = value
+        }
+        if let value = settings.lastVisitedFilter,
+           ProfileLastVisitedFilter(rawValue: value) != nil {
+            storedLastVisitedFilter = value
         }
         normalizeSelectedGroup()
     }
