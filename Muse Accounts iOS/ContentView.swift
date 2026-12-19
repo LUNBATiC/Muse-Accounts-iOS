@@ -63,6 +63,7 @@ struct ContentView: View {
     @State private var isShowingClearAllSessionsConfirmation = false
     @State private var isShowingBatchDeleteConfirmation = false
     @State private var isShowingBatchPreviewClearConfirmation = false
+    @State private var isShowingBatchVisitedClearConfirmation = false
     @AppStorage("muse-accounts:ios:group-order:v1") private var storedGroupOrder = "[]"
     @State private var groupToRename: String?
     @State private var renamedGroupName = ""
@@ -718,6 +719,18 @@ struct ContentView: View {
             Button("取消", role: .cancel) {}
         } message: {
             Text("只会清除这些账号已缓存的最新消息和更新时间；名称、备注、工作区、收藏、头像、置顶状态、最近打开时间和 Muse 会话都会保留。")
+        }
+        .confirmationDialog(
+            "清除所选 \(selectedAccountsWithVisitedPagesCount) 个账号的最近访问？",
+            isPresented: $isShowingBatchVisitedClearConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("清除最近访问", role: .destructive) {
+                clearVisitedPagesForSelection()
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("只会清除这些账号保存的最近访问页面；名称、备注、工作区、收藏、头像、置顶状态、消息预览、最近打开时间和 Muse 会话都会保留。")
         }
         .fileExporter(
             isPresented: $isExportingBackup,
@@ -1882,6 +1895,15 @@ struct ContentView: View {
                     .disabled(selectedProfileIDs.isEmpty)
                 }
 
+                Section("最近访问") {
+                    Button(role: .destructive) {
+                        isShowingBatchVisitedClearConfirmation = true
+                    } label: {
+                        Label("清除最近访问", systemImage: "clock.arrow.circlepath")
+                    }
+                    .disabled(selectedAccountsWithVisitedPagesCount == 0)
+                }
+
                 Section("Muse 会话") {
                     Button(role: .destructive) {
                         isShowingBatchClearConfirmation = true
@@ -1932,6 +1954,11 @@ struct ContentView: View {
     private var shouldUnpinSelection: Bool {
         let selected = store.profiles.filter { selectedProfileIDs.contains($0.id) }
         return !selected.isEmpty && selected.allSatisfy { $0.pinnedAt != nil }
+    }
+
+    /// How many selected accounts still have saved visited pages.
+    private var selectedAccountsWithVisitedPagesCount: Int {
+        VisitedPageStore.shared.accountsWithPagesCount(in: selectedProfileIDs)
     }
 
     /// Every selected account already has its preview hidden, so the action shows them.
@@ -2221,6 +2248,16 @@ struct ContentView: View {
         store.clearMessagePreviews(for: ids)
         expandedPreviewIDs.subtract(ids)
         endSelection()
+    }
+
+    /// Clears the saved visited pages of every selected profile.
+    private func clearVisitedPagesForSelection() {
+        let ids = selectedProfileIDs
+        guard !ids.isEmpty else { return }
+        let affected = VisitedPageStore.shared.accountsWithPagesCount(in: ids)
+        VisitedPageStore.shared.clear(profileIDs: ids)
+        endSelection()
+        batchFavoriteMessage = "已清除 \(affected) 个账号的最近访问"
     }
 
     /// Brings back the account list and settings saved in iCloud on a fresh

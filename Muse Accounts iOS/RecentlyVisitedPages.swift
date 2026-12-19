@@ -50,6 +50,11 @@ final class VisitedPageStore {
         pages.values.filter { !$0.isEmpty }.count
     }
 
+    /// How many of the given accounts still have saved visited pages.
+    func accountsWithPagesCount(in profileIDs: Set<UUID>) -> Int {
+        profileIDs.filter { !(pages[$0.uuidString] ?? []).isEmpty }.count
+    }
+
     /// Records a finished navigation. A page already in the list moves back to
     /// the top instead of appearing twice.
     func record(profileID: UUID, address: URL?, title: String?) {
@@ -75,6 +80,17 @@ final class VisitedPageStore {
 
     func clear(profileID: UUID) {
         guard pages.removeValue(forKey: profileID.uuidString) != nil else { return }
+        save()
+    }
+
+    /// Clears the saved visited pages of the given accounts only.
+    func clear(profileIDs: Set<UUID>) {
+        guard !profileIDs.isEmpty else { return }
+        var didChange = false
+        for id in profileIDs where pages.removeValue(forKey: id.uuidString) != nil {
+            didChange = true
+        }
+        guard didChange else { return }
         save()
     }
 
