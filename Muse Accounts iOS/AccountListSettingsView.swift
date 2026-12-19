@@ -123,6 +123,13 @@ struct AccountListSettingsView: View {
 
                 Section {
                     Button {
+                        Haptics.buttonTap()
+                        UIPasteboard.general.string = allNotesText
+                    } label: {
+                        Label("复制全部账号备注", systemImage: "doc.on.doc")
+                    }
+                    .disabled(accountsWithNoteCount == 0)
+                    Button {
                         exportDocument = VisitedPagesTextDocument(text: allNotesText)
                         exportFilename = "Muse-Accounts-全部账号备注"
                         isExporting = true
