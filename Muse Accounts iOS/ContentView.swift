@@ -795,6 +795,12 @@ struct ContentView: View {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 sortMenu
                 profileOptionsMenu
+                if !isSelectingProfiles {
+                    Text("\(visibleProfiles.count)/\(store.profiles.count)")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel("已显示 \(visibleProfiles.count) 个，共 \(store.profiles.count) 个账号")
+                }
             }
         }
     }
