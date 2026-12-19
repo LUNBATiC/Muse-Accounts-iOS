@@ -1,5 +1,34 @@
 import SwiftUI
 import UIKit
+import ImageIO
+
+/// Downsamples large avatar photos once and keeps the result in memory so
+/// scrolling a long list does not decode multi-megabyte images on every frame.
+@MainActor
+private final class AvatarCache {
+    static let shared = AvatarCache()
+    private let cache = NSCache<NSString, UIImage>()
+    private let maxPixel: CGFloat = 320
+
+    private init() { cache.countLimit = 120 }
+
+    func image(from data: Data) -> UIImage? {
+        let key = NSString(string: "\(data.count)-\(data.hashValue)")
+        if let hit = cache.object(forKey: key) { return hit }
+
+        guard let src = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        let opts: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixel * UIScreen.main.scale
+        ]
+        guard let thumb = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) else { return nil }
+        let ui = UIImage(cgImage: thumb)
+        cache.setObject(ui, forKey: key)
+        return ui
+    }
+}
 
 struct ProfileAvatarView: View {
     let name: String
@@ -8,8 +37,8 @@ struct ProfileAvatarView: View {
 
     var body: some View {
         Group {
-            if let imageData, let image = UIImage(data: imageData) {
-                Image(uiImage: image)
+            if let data = imageData, let img = AvatarCache.shared.image(from: data) {
+                Image(uiImage: img)
                     .resizable()
                     .scaledToFill()
             } else {

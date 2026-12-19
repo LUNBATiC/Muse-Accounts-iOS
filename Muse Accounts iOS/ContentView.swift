@@ -363,6 +363,7 @@ struct ContentView: View {
             }
         }
         .task {
+            Haptics.prepare()
             restoreFromICloudIfNeeded()
             MusePagePool.shared.onPreviewCaptured = { profileID, text in
                 store.updateLatestMessagePreview(profileID, text: text)
@@ -1233,6 +1234,7 @@ struct ContentView: View {
                 Divider()
                 ForEach(groups, id: \.self) { group in
                     Button {
+                        Haptics.selectionChanged()
                         storedSelectedGroup = group
                     } label: {
                         let title = "\(group)（\(workspaceCount(group))）"
@@ -1295,6 +1297,7 @@ struct ContentView: View {
         Menu {
             ForEach(ProfilePreviewFilter.allCases) { filter in
                 Button {
+                    Haptics.selectionChanged()
                     storedPreviewFilter = filter.rawValue
                 } label: {
                     if previewFilter == filter {
@@ -1315,6 +1318,7 @@ struct ContentView: View {
         Menu {
             ForEach(ProfileLastOpenedFilter.allCases) { filter in
                 Button {
+                    Haptics.selectionChanged()
                     storedLastOpenedFilter = filter.rawValue
                 } label: {
                     if lastOpenedFilter == filter {
@@ -1333,6 +1337,7 @@ struct ContentView: View {
 
     private var layoutToggleButton: some View {
         Button {
+            Haptics.selectionChanged()
             withAnimation(.easeInOut(duration: 0.25)) {
                 storedListLayout = (listLayout == .list ? ProfileListLayout.grid : .list).rawValue
             }
@@ -1411,6 +1416,7 @@ struct ContentView: View {
         Menu {
             ForEach(ProfileFavoriteFilter.allCases) { filter in
                 Button {
+                    Haptics.selectionChanged()
                     storedFavoriteFilter = filter.rawValue
                 } label: {
                     if favoriteFilter == filter {
@@ -1431,6 +1437,7 @@ struct ContentView: View {
         Menu {
             ForEach(ProfilePinnedFilter.allCases) { filter in
                 Button {
+                    Haptics.selectionChanged()
                     storedPinnedFilter = filter.rawValue
                 } label: {
                     if pinnedFilter == filter {
@@ -1451,6 +1458,7 @@ struct ContentView: View {
         Menu {
             ForEach(ProfileSortOrder.allCases) { order in
                 Button {
+                    Haptics.selectionChanged()
                     storedSortOrder = order.rawValue
                 } label: {
                     if sortOrder == order {
@@ -1469,11 +1477,13 @@ struct ContentView: View {
     private var profileOptionsMenu: some View {
         Menu {
             Button {
+                Haptics.buttonTap()
                 presentEditor(for: nil)
             } label: {
                 Label("添加账号", systemImage: "plus")
             }
             Button {
+                Haptics.buttonTap()
                 withAnimation(.easeInOut(duration: 0.25)) {
                     storedListLayout = (listLayout == .list ? ProfileListLayout.grid : .list).rawValue
                 }
@@ -1481,6 +1491,7 @@ struct ContentView: View {
                 Label(listLayout.toggleTitle, systemImage: listLayout.toggleIcon)
             }
             Button {
+                Haptics.buttonTap()
                 withAnimation(.easeInOut(duration: 0.25)) {
                     isGroupingByWorkspace.toggle()
                 }
@@ -1491,24 +1502,28 @@ struct ContentView: View {
                 )
             }
             Button {
+                Haptics.buttonTap()
                 isShowingWorkspaceManager = true
             } label: {
                 Label("管理编组", systemImage: "folder.badge.gearshape")
             }
             Divider()
             Button {
+                Haptics.buttonTap()
                 isShowingSettings = true
             } label: {
                 Label("设置", systemImage: "gearshape")
             }
             Divider()
             Button {
+                Haptics.buttonTap()
                 beginSelection()
             } label: {
                 Label("多选账号", systemImage: "checkmark.circle")
             }
             Divider()
             Button(role: .destructive) {
+                Haptics.buttonTap()
                 isShowingClearPreviewsConfirmation = true
             } label: {
                 Label("清除全部消息预览", systemImage: "eraser")
@@ -1520,32 +1535,38 @@ struct ContentView: View {
             .disabled(true)
             Divider()
             Button {
+                Haptics.buttonTap()
                 isShowingBackgroundSettings = true
             } label: {
                 Label("列表背景", systemImage: "photo")
             }
             Divider()
             Button {
+                Haptics.buttonTap()
                 prepareBackupExport()
             } label: {
                 Label("导出资料", systemImage: "square.and.arrow.up")
             }
             Button {
+                Haptics.buttonTap()
                 prepareVisibleListExport()
             } label: {
                 Label("导出当前列表", systemImage: "line.3.horizontal.decrease.circle")
             }
             Button {
+                Haptics.buttonTap()
                 shareVisibleList()
             } label: {
                 Label("分享当前列表", systemImage: "square.and.arrow.up.on.square")
             }
             Button {
+                Haptics.buttonTap()
                 UIPasteboard.general.string = visibleListText
             } label: {
                 Label("复制当前列表", systemImage: "list.bullet.clipboard")
             }
             Button {
+                Haptics.buttonTap()
                 isShowingSyncSheet = true
             } label: {
                 Label(
@@ -1554,6 +1575,7 @@ struct ContentView: View {
                 )
             }
             Button {
+                Haptics.buttonTap()
                 saveToICloud()
                 if ICloudBackup.isAvailable {
                     batchFavoriteMessage = "已备份到 iCloud"
@@ -1615,7 +1637,10 @@ struct ContentView: View {
         destructive: Bool = false,
         action: @escaping () -> Void
     ) -> some View {
-        Button(role: destructive ? .destructive : nil, action: action) {
+        Button(role: destructive ? .destructive : nil, action: {
+            Haptics.buttonTap()
+            action()
+        }) {
             Label(title, systemImage: icon)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 20)
@@ -1902,6 +1927,7 @@ struct ContentView: View {
     @ViewBuilder
     private func profileActionMenuItems(_ profile: MuseProfile) -> some View {
         Button {
+            Haptics.buttonTap()
             store.togglePin(profile.id)
         } label: {
             Label(
@@ -1910,6 +1936,7 @@ struct ContentView: View {
             )
         }
         Button {
+            Haptics.buttonTap()
             store.toggleFavorite(profile.id)
         } label: {
             Label(
@@ -1918,11 +1945,13 @@ struct ContentView: View {
             )
         }
         Button {
+            Haptics.buttonTap()
             presentEditor(for: profile)
         } label: {
             Label("编辑资料", systemImage: "pencil")
         }
         Button {
+            Haptics.buttonTap()
             if let preview = profile.latestMessagePreview {
                 UIPasteboard.general.string = preview
             }
@@ -1931,22 +1960,32 @@ struct ContentView: View {
         }
         .disabled(profile.latestMessagePreview == nil)
         Button {
+            Haptics.buttonTap()
+            UIPasteboard.general.string = profile.siteAddress
+        } label: {
+            Label("复制网站地址", systemImage: "globe")
+        }
+        Button {
+            Haptics.buttonTap()
             UIPasteboard.general.string = profileSummary(profile)
         } label: {
             Label("复制资料摘要", systemImage: "list.bullet.rectangle")
         }
         Button {
+            Haptics.buttonTap()
             shareSummaryText = profileSummary(profile)
             isShowingShareSheet = true
         } label: {
             Label("分享资料摘要", systemImage: "square.and.arrow.up")
         }
         Button {
+            Haptics.buttonTap()
             prepareBackupExport(for: profile)
         } label: {
             Label("导出此账号", systemImage: "square.and.arrow.up")
         }
         Button {
+            Haptics.buttonTap()
             store.toggleMessagePreviewHidden(profile.id)
         } label: {
             Label(
@@ -1955,16 +1994,19 @@ struct ContentView: View {
             )
         }
         Button {
+            Haptics.buttonTap()
             store.duplicate(profile.id)
         } label: {
             Label("复制账号", systemImage: "plus.square.on.square")
         }
         Button(role: .destructive) {
+            Haptics.buttonTap()
             profileToClearSession = profile
         } label: {
             Label("清除会话", systemImage: "eraser")
         }
         Button(role: .destructive) {
+            Haptics.buttonTap()
             profileToDelete = profile
             isShowingDeleteConfirmation = true
         } label: {
