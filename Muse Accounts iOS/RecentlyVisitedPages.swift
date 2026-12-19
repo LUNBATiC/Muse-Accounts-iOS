@@ -341,6 +341,8 @@ struct AllVisitedPagesSheet: View {
     @State private var searchText = ""
     /// The site the list is narrowed to, or nil for all sites.
     @State private var selectedHost: String?
+    @State private var exportDocument = VisitedPagesTextDocument()
+    @State private var isExporting = false
 
     /// Every saved page of every account, with the account's name beside it.
     private var allEntries: [AllVisitedPageEntry] {
@@ -349,6 +351,13 @@ struct AllVisitedPagesSheet: View {
                 AllVisitedPageEntry(profileID: profile.id, accountName: profile.name, page: page)
             }
         }
+    }
+
+    /// Every shown page as one plain-text line with its account and title.
+    private var exportText: String {
+        filteredEntries
+            .map { "\($0.accountName)｜\($0.page.displayTitle)｜\($0.page.address)" }
+            .joined(separator: "\n")
     }
 
     /// Each site the saved pages use, with how many pages belong to it.
@@ -510,11 +519,24 @@ struct AllVisitedPagesSheet: View {
                     .disabled(allEntries.isEmpty)
                     .accessibilityLabel(activeSelectedHost.map { "筛选网站：\($0)" } ?? "筛选网站")
                 }
+                ToolbarItem(placement: .bottomBar) {
+                    Button("导出当前结果") {
+                        exportDocument = VisitedPagesTextDocument(text: exportText)
+                        isExporting = true
+                    }
+                    .disabled(filteredEntries.isEmpty)
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("完成") { dismiss() }
                 }
             }
         }
+        .fileExporter(
+            isPresented: $isExporting,
+            document: exportDocument,
+            contentType: .plainText,
+            defaultFilename: "Muse-Accounts-全部最近访问"
+        ) { _ in }
         .presentationDetents([.medium, .large])
     }
 }
