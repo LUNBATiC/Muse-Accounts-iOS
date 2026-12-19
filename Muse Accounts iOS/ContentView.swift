@@ -1839,6 +1839,15 @@ struct ContentView: View {
             .buttonStyle(.bordered)
             .disabled(selectedProfileIDs.isEmpty)
 
+            Button {
+                duplicateSelectedProfiles()
+            } label: {
+                Label("复制账号", systemImage: "plus.square.on.square")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .disabled(selectedProfileIDs.isEmpty)
+
             Button(role: .destructive) {
                 isShowingBatchClearConfirmation = true
             } label: {
@@ -1932,6 +1941,14 @@ struct ContentView: View {
         batchFavoriteMessage = hidden
             ? "已隐藏 \(selected.count) 个账号的消息预览"
             : "已显示 \(selected.count) 个账号的消息预览"
+    }
+
+    private func duplicateSelectedProfiles() {
+        let selected = store.profiles.filter { selectedProfileIDs.contains($0.id) }
+        guard !selected.isEmpty else { return }
+        store.duplicateAll(selectedProfileIDs)
+        endSelection()
+        batchFavoriteMessage = "已复制 \(selected.count) 个账号"
     }
 
     private func applyBatchPin() {

@@ -153,19 +153,33 @@ final class ProfileStore: ObservableObject {
 
     func duplicate(_ id: UUID) {
         guard let profile = profile(with: id) else { return }
-        profiles.append(
-            MuseProfile(
-                name: "\(profile.name) 副本",
-                note: profile.note,
-                group: profile.group,
-                isFavorite: profile.isFavorite,
-                hasBeenOpened: false,
-                lastOpenedAt: nil,
-                avatarData: profile.avatarData,
-                siteAddress: profile.siteAddress
-            )
-        )
+        profiles.append(Self.duplicateCopy(of: profile))
         saveProfiles()
+    }
+
+    /// Duplicates the given profiles in the order they appear in the list,
+    /// each copy starting with an empty independent session.
+    func duplicateAll(_ profileIDs: Set<UUID>) {
+        guard !profileIDs.isEmpty else { return }
+        let copies = profiles
+            .filter { profileIDs.contains($0.id) }
+            .map(Self.duplicateCopy(of:))
+        guard !copies.isEmpty else { return }
+        profiles.append(contentsOf: copies)
+        saveProfiles()
+    }
+
+    private static func duplicateCopy(of profile: MuseProfile) -> MuseProfile {
+        MuseProfile(
+            name: "\(profile.name) 副本",
+            note: profile.note,
+            group: profile.group,
+            isFavorite: profile.isFavorite,
+            hasBeenOpened: false,
+            lastOpenedAt: nil,
+            avatarData: profile.avatarData,
+            siteAddress: profile.siteAddress
+        )
     }
 
     func appendImportedProfiles(_ importedProfiles: [MuseProfile]) {
