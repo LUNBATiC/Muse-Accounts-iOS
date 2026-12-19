@@ -2052,6 +2052,13 @@ struct ContentView: View {
             .disabled(visibleAccountsWithNoteCount == 0)
             Button {
                 Haptics.buttonTap()
+                shareVisibleNotes()
+            } label: {
+                Label("分享当前列表备注", systemImage: "square.and.arrow.up")
+            }
+            .disabled(visibleAccountsWithNoteCount == 0)
+            Button {
+                Haptics.buttonTap()
                 shareVisibleList()
             } label: {
                 Label("分享当前列表", systemImage: "square.and.arrow.up.on.square")
@@ -2205,6 +2212,11 @@ struct ContentView: View {
                 Divider()
                 optionButton("导出当前列表备注", "square.and.arrow.up") {
                     runAfterOptionsDismiss { prepareVisibleNotesExport() }
+                }
+                .disabled(visibleAccountsWithNoteCount == 0)
+                Divider()
+                optionButton("分享当前列表备注", "square.and.arrow.up") {
+                    runAfterOptionsDismiss { shareVisibleNotes() }
                 }
                 .disabled(visibleAccountsWithNoteCount == 0)
                 Divider()
@@ -3354,6 +3366,14 @@ struct ContentView: View {
             return "\(profile.name)｜工作区：\(workspace.isEmpty ? "未分组" : workspace)｜网站：\(profile.siteHost)"
         }
         .joined(separator: "\n")
+    }
+
+    /// Shares the plain-text notes of only the shown accounts, one line each.
+    private func shareVisibleNotes() {
+        let text = visibleNotesText
+        guard !text.isEmpty else { return }
+        shareSummaryText = text
+        isShowingShareSheet = true
     }
 
     /// Shares a plain-text line for each profile currently shown after filters and search.
