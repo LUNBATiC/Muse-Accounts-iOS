@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -37,6 +38,10 @@ struct AccountListSettingsView: View {
     private var storedDefaultTemplateID = ""
 
     @ObservedObject private var noteTemplates = NoteTemplateStore.shared
+    @ObservedObject private var lockBackgroundStore = LockBackgroundStore.shared
+    @State private var lockBackgroundPhoto: PhotosPickerItem?
+    @State private var isLoadingLockBackground = false
+    @State private var isShowingLockBackgroundError = false
 
     @ObservedObject private var visitedPageStore = VisitedPageStore.shared
     @State private var isShowingClearVisitedPagesConfirmation = false
@@ -167,8 +172,24 @@ struct AccountListSettingsView: View {
                     Toggle(isOn: $isGroupingByWorkspace) {
                         Label("按工作区分组", systemImage: "folder")
                     }
+                    PhotosPicker(selection: $lockBackgroundPhoto, matching: .images) {
+                        Label(
+                            lockBackgroundStore.imageData == nil ? "选择锁定背景图片" : "更换锁定背景图片",
+                            systemImage: "photo"
+                        )
+                    }
+                    .disabled(isLoadingLockBackground)
+                    if lockBackgroundStore.imageData != nil {
+                        Button(role: .destructive) {
+                            lockBackgroundStore.removeImage()
+                        } label: {
+                            Label("移除锁定背景", systemImage: "trash")
+                        }
+                    }
                 } header: {
                     Text("外观")
+                } footer: {
+                    Text("「锁定背景」会显示在隐私锁界面和应用切换器里的遮挡画面上；未选择时保持默认的深色背景。它只改变背景显示，不会改动账号、资料、设置、预览、会话或解锁方式。")
                 }
 
                 Section {
@@ -292,6 +313,26 @@ struct AccountListSettingsView: View {
                         dismiss()
                     }
                 }
+            }
+            .onChange(of: lockBackgroundPhoto) { _, photo in
+                guard let photo else { return }
+                isLoadingLockBackground = true
+                Task {
+                    defer {
+                        isLoadingLockBackground = false
+                        lockBackgroundPhoto = nil
+                    }
+                    guard let data = try? await photo.loadTransferable(type: Data.self),
+                          lockBackgroundStore.setImage(from: data) else {
+                        isShowingLockBackgroundError = true
+                        return
+                    }
+                }
+            }
+            .alert("无法设置锁定背景", isPresented: $isShowingLockBackgroundError) {
+                Button("好", role: .cancel) {}
+            } message: {
+                Text("请尝试选择另一张图片。")
             }
         }
     }
