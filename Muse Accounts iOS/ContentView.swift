@@ -77,6 +77,7 @@ struct ContentView: View {
     @State private var isShowingTintSettings = false
     @AppStorage(AppTint.appToneKey) private var appTintName = AppTint.purple.rawValue
     @AppStorage(AppTint.customToneKey) private var customTintHex = "#FF9F0A"
+    @State private var isShowingInboxAccount = false
     @State private var batchFavoriteMessage: String?
     @State private var undoDeletedProfiles: [MuseProfile]?
     @State private var undoNoticeMessage: String?
@@ -1108,7 +1109,8 @@ struct ContentView: View {
                 onOpenInPlace: { profileID in
                     markInboxSeen()
                     store.markOpened(profileID)
-                }
+                },
+                isShowingAccount: $isShowingInboxAccount
             )
         case .rooms:
             RoomView(profiles: store.profiles.filter { !$0.isArchived }, isEmbedded: true)
@@ -1132,7 +1134,8 @@ struct ContentView: View {
             shellContent
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if !(shellTab == .accounts && !navigationPath.isEmpty) {
+            if !(shellTab == .accounts && !navigationPath.isEmpty),
+               !(shellTab == .messages && isShowingInboxAccount) {
                 AppBottomNavBar(
                     selection: shellTab,
                     messageBadge: newMessageAccountCount,
@@ -1147,6 +1150,7 @@ struct ContentView: View {
     private func switchShellTab(to tab: AppShellTab) {
         if shellTab == .messages, tab != .messages {
             markInboxSeen()
+            isShowingInboxAccount = false
         }
         storedShellTab = tab.rawValue
     }

@@ -12,6 +12,8 @@ struct MessageInboxView: View {
     let onOpenAccount: (UUID) -> Void
     /// 消息页自己打开账号时调用：记下已读并更新最近访问。
     var onOpenInPlace: (UUID) -> Void = { _ in }
+    /// 是否正停在某个账号的 Muse 页面里，外壳据此收起底部导航。
+    var isShowingAccount: Binding<Bool> = .constant(false)
 
     @State private var searchText = ""
     @State private var showsUnreadOnly = false
@@ -178,6 +180,9 @@ struct MessageInboxView: View {
                             MuseAccountView(profile: profile)
                                 .onAppear { onOpenInPlace(profileID) }
                         }
+                    }
+                    .onChange(of: openedProfileID) { _, newValue in
+                        isShowingAccount.wrappedValue = newValue != nil
                     }
                 }
             }
