@@ -15,7 +15,7 @@ struct ProfileRowContent: View {
     let onToggleNoteExpansion: () -> Void
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
+        HStack(alignment: .center, spacing: 12) {
             ProfileAvatarView(name: profile.name, imageData: profile.avatarData, size: 56)
                 .overlay(alignment: .topLeading) {
                     if profile.pinnedAt != nil {

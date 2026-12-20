@@ -2448,6 +2448,7 @@ struct ContentView: View {
         let isSelected = selectedProfileIDs.contains(profile.id)
         let isDragged = draggedProfileID == profile.id
         let card = profileRow(profile)
+            .padding(.horizontal, 14)
             .padding(.vertical, usesCompactCards ? 4 : 10)
             .glassSurface(
                 glow: isSelected ? Color.accentColor : nil
