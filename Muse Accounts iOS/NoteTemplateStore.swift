@@ -50,6 +50,13 @@ final class NoteTemplateStore: ObservableObject {
         save()
     }
 
+    /// Adds a copy of one template at the end of the list; the original stays as it is.
+    func duplicate(_ id: UUID) {
+        guard let template = templates.first(where: { $0.id == id }) else { return }
+        templates.append(NoteTemplate(text: template.text))
+        save()
+    }
+
     /// Merges templates carried by a backup: existing templates are kept and
     /// blank or duplicate texts are skipped.
     @discardableResult

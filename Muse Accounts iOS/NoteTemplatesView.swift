@@ -47,6 +47,13 @@ struct NoteTemplatesView: View {
                                 }
                                 .buttonStyle(.plain)
                                 Button {
+                                    store.duplicate(template.id)
+                                } label: {
+                                    Image(systemName: "doc.on.doc")
+                                }
+                                .buttonStyle(.borderless)
+                                .accessibilityLabel("复制这条模板")
+                                Button {
                                     templateForDetail = template
                                 } label: {
                                     Image(systemName: "eye")
