@@ -7,8 +7,14 @@ struct NoteTemplatesView: View {
     @ObservedObject var store = NoteTemplateStore.shared
     @Environment(\.dismiss) private var dismiss
 
+    /// Every saved account, so a template can show the accounts whose note matches it.
+    let profiles: [MuseProfile]
+    /// Opens one account from the template detail sheet.
+    let onOpenAccount: (UUID) -> Void
+
     @State private var isShowingNewTemplatePrompt = false
     @State private var templateToRename: NoteTemplate?
+    @State private var templateForDetail: NoteTemplate?
     @State private var draftText = ""
     @State private var exportDocument = VisitedPagesTextDocument()
     @State private var isExporting = false
@@ -27,16 +33,26 @@ struct NoteTemplatesView: View {
                             .foregroundStyle(.secondary)
                     } else {
                         ForEach(store.templates) { template in
-                            Button {
-                                Haptics.buttonTap()
-                                draftText = template.text
-                                templateToRename = template
-                            } label: {
-                                Text(template.text)
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(3)
+                            HStack(spacing: 8) {
+                                Button {
+                                    Haptics.buttonTap()
+                                    draftText = template.text
+                                    templateToRename = template
+                                } label: {
+                                    Text(template.text)
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(3)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                                .buttonStyle(.plain)
+                                Button {
+                                    templateForDetail = template
+                                } label: {
+                                    Image(systemName: "eye")
+                                }
+                                .buttonStyle(.borderless)
+                                .accessibilityLabel("查看使用该模板的账号")
                             }
-                            .buttonStyle(.plain)
                             .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                                 Button(role: .destructive) {
                                     store.delete(template.id)
@@ -147,7 +163,19 @@ struct NoteTemplatesView: View {
             } message: {
                 Text(importAlertMessage)
             }
+            .sheet(item: $templateForDetail) { template in
+                NoteTemplateDetailView(
+                    template: template,
+                    profiles: profiles.filter { matches(template, profile: $0) },
+                    onOpenAccount: onOpenAccount
+                )
+            }
         }
+    }
+
+    /// True when the account's private note equals the template's text exactly.
+    private func matches(_ template: NoteTemplate, profile: MuseProfile) -> Bool {
+        profile.note.trimmingCharacters(in: .whitespacesAndNewlines) == template.text
     }
 
     /// Reads one template per line from the chosen text file and merges only the

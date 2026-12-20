@@ -24,6 +24,8 @@ struct AccountListSettingsView: View {
     let onImportNotes: ([(name: String, note: String)]) -> (updated: Int, skipped: Int)
     /// Opens one saved page in its account from the overview sheet.
     let onOpenVisitedPage: (UUID, String) -> Void
+    /// Opens one account from the note template detail sheet.
+    let onOpenAccount: (UUID) -> Void
 
     @AppStorage("muse-accounts:ios:privacy-lock-delay:v1")
     private var storedAutoLockDelay = PrivacyAutoLockDelay.immediate.rawValue
@@ -312,7 +314,7 @@ struct AccountListSettingsView: View {
                 AllVisitedPagesSheet(profiles: accountProfiles, onOpen: onOpenVisitedPage)
             }
             .sheet(isPresented: $isShowingNoteTemplates) {
-                NoteTemplatesView()
+                NoteTemplatesView(profiles: accountProfiles, onOpenAccount: onOpenAccount)
             }
             .sheet(isPresented: $isShowingSiteAdapters) {
                 SiteAdapterSettingsView()

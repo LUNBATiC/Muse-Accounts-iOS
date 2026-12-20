@@ -1098,6 +1098,13 @@ struct ContentView: View {
                             navigationPath.append(profileID)
                         }
                     }
+                },
+                onOpenAccount: { profileID in
+                    isShowingSettings = false
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(350))
+                        openAccount(profileID)
+                    }
                 }
             )
         }
