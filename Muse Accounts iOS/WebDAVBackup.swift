@@ -152,6 +152,11 @@ enum WebDAVClient {
         WebDAVPinStore.hasSavedFingerprint()
     }
 
+    /// The hosts whose self-signed certificates are remembered on this device.
+    static var trustedHosts: [String] {
+        WebDAVPinStore.savedHosts()
+    }
+
     /// Forgets every remembered certificate, so the next connection asks again.
     static func forgetTrustedCertificates() {
         WebDAVPinStore.removeAll()
@@ -368,6 +373,23 @@ private enum WebDAVPinStore {
         ]
         var result: AnyObject?
         return SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess
+    }
+
+    /// Every host whose certificate is remembered, sorted for a stable list.
+    static func savedHosts() -> [String] {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecReturnAttributes as String: true,
+            kSecMatchLimit as String: kSecMatchLimitAll
+        ]
+        var result: AnyObject?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess else {
+            return []
+        }
+        let items = result as? [[String: Any]] ?? []
+        let hosts = items.compactMap { $0[kSecAttrAccount as String] as? String }
+        return hosts.sorted()
     }
 
     /// Removes every remembered fingerprint under this service.

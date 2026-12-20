@@ -22,6 +22,7 @@ struct WebDAVBackupView: View {
     @State private var lastAction: LastAction?
     @State private var lastSyncAt = WebDAVSettings.lastSyncAt
     @State private var hasPinnedCertificate = WebDAVClient.hasPinnedCertificate
+    @State private var trustedHosts = WebDAVClient.trustedHosts
     @State private var confirmForgetTrusted = false
 
     private enum LastAction {
@@ -63,6 +64,23 @@ struct WebDAVBackupView: View {
                     .disabled(isBusy || !hasPinnedCertificate)
                 } footer: {
                     Text("只信任你上面填的这个地址；证书变化时会重新确认。")
+                }
+
+                Section {
+                    if trustedHosts.isEmpty {
+                        Text("尚未信任任何服务器")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(trustedHosts, id: \.self) { host in
+                            Label(host, systemImage: "lock.shield")
+                                .font(.footnote)
+                        }
+                    }
+                } header: {
+                    Text("已信任证书的服务器")
+                } footer: {
+                    Text("这里列出本机已信任自签证书的服务器地址，只用于显示，不会改变 WebDAV 地址或其他设置。")
                 }
 
                 Section {
@@ -178,6 +196,7 @@ struct WebDAVBackupView: View {
         guard let change = pendingCertificateChange else { return }
         WebDAVClient.trustChangedCertificate(change)
         hasPinnedCertificate = WebDAVClient.hasPinnedCertificate
+        trustedHosts = WebDAVClient.trustedHosts
         pendingCertificateChange = nil
         switch lastAction {
         case .test:
@@ -202,6 +221,7 @@ struct WebDAVBackupView: View {
     private func forgetTrustedCertificates() {
         WebDAVClient.forgetTrustedCertificates()
         hasPinnedCertificate = WebDAVClient.hasPinnedCertificate
+        trustedHosts = WebDAVClient.trustedHosts
         pendingCertificateChange = nil
         statusMessage = "已忘记已信任的证书，下次连接会重新确认。"
     }
@@ -234,6 +254,7 @@ struct WebDAVBackupView: View {
             defer {
                 isBusy = false
                 hasPinnedCertificate = WebDAVClient.hasPinnedCertificate
+                trustedHosts = WebDAVClient.trustedHosts
             }
             do {
                 statusMessage = try await WebDAVClient.test(WebDAVSettings.config)
@@ -253,6 +274,7 @@ struct WebDAVBackupView: View {
             defer {
                 isBusy = false
                 hasPinnedCertificate = WebDAVClient.hasPinnedCertificate
+                trustedHosts = WebDAVClient.trustedHosts
             }
             do {
                 let data = try makeBackupData()
@@ -274,6 +296,7 @@ struct WebDAVBackupView: View {
             defer {
                 isBusy = false
                 hasPinnedCertificate = WebDAVClient.hasPinnedCertificate
+                trustedHosts = WebDAVClient.trustedHosts
             }
             do {
                 let data = try await WebDAVClient.download(WebDAVSettings.config)
