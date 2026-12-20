@@ -14,6 +14,8 @@ struct MessageInboxView: View {
     var onOpenInPlace: (UUID) -> Void = { _ in }
     /// 是否正停在某个账号的 Muse 页面里，外壳据此收起底部导航。
     var isShowingAccount: Binding<Bool> = .constant(false)
+    /// 打开账号时留在消息页里，不跳回账号列表。
+    var opensInPlace = false
 
     @State private var searchText = ""
     @State private var showsUnreadOnly = false
@@ -97,7 +99,7 @@ struct MessageInboxView: View {
                         if !inboxGroups.isEmpty {
                             Button("查看全部编组") { storedInboxGroups = "[]" }
                                 .buttonStyle(.bordered)
-                        } else if !isEmbedded {
+                        } else if !isEmbedded || opensInPlace {
                             Button("完成") { dismiss() }
                                 .buttonStyle(.bordered)
                         }
@@ -194,7 +196,7 @@ struct MessageInboxView: View {
                         .font(.footnote.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
-                if !isEmbedded {
+                if !isEmbedded || opensInPlace {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("完成") { dismiss() }
                     }
@@ -203,9 +205,9 @@ struct MessageInboxView: View {
         }
     }
 
-    /// 嵌在标签页里时直接在消息页内打开 Muse 页面，不再跳回首页。
+    /// 在消息页里直接打开 Muse 页面，不再跳回账号列表。
     private func open(_ profileID: UUID) {
-        if isEmbedded {
+        if isEmbedded || opensInPlace {
             openedProfileID = profileID
         } else {
             onOpenAccount(profileID)

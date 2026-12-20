@@ -19,12 +19,10 @@ enum AppDesignTokens {
     static let timestampSize: CGFloat = 11
 }
 
-/// The five destinations of the bottom navigation bar.
+/// The two destinations of the bottom navigation bar. 消息、群聊和笔记本从顶部
+/// 的更多功能菜单和「我的」页进入，所以底部只留账号和自己的入口。
 enum AppShellTab: String, CaseIterable, Identifiable {
     case accounts
-    case messages
-    case rooms
-    case notebook
     case me
 
     static let storageKey = "muse-accounts:ios:shell-tab:v1"
@@ -34,9 +32,6 @@ enum AppShellTab: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .accounts: return "账号"
-        case .messages: return "消息"
-        case .rooms: return "群聊"
-        case .notebook: return "笔记本"
         case .me: return "我的"
         }
     }
@@ -44,98 +39,84 @@ enum AppShellTab: String, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .accounts: return "person.2.fill"
-        case .messages: return "text.bubble.fill"
-        case .rooms: return "bubble.left.and.bubble.right.fill"
-        case .notebook: return "book.closed.fill"
         case .me: return "person.crop.circle.fill"
         }
     }
 }
 
-/// The floating glass bottom navigation bar: five entries with icon and title,
-/// the chosen one in the accent tint over a small glass pill, the rest grey.
+/// The floating glass bottom navigation bar: two entries with icon and title,
+/// the chosen one in the accent tint over a small glass pill, the other grey.
 struct AppBottomNavBar: View {
     let selection: AppShellTab
-    let messageBadge: Int
     let tint: Color
     let onSelect: (AppShellTab) -> Void
 
     var body: some View {
         HStack(spacing: 0) {
-            ForEach(AppShellTab.allCases) { tab in
-                Button {
-                    Haptics.selectionChanged()
-                    onSelect(tab)
-                } label: {
-                    VStack(spacing: 3) {
-                        ZStack(alignment: .topTrailing) {
+            Spacer(minLength: 0)
+            HStack(spacing: 0) {
+                ForEach(AppShellTab.allCases) { tab in
+                    Button {
+                        Haptics.selectionChanged()
+                        onSelect(tab)
+                    } label: {
+                        VStack(spacing: 3) {
                             Image(systemName: tab.icon)
                                 .font(.system(size: 20, weight: .semibold))
-                            if tab == .messages, messageBadge > 0 {
-                                Text(messageBadge > 99 ? "99+" : "\(messageBadge)")
-                                    .font(.system(size: 9, weight: .bold))
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 4)
-                                    .frame(minWidth: 16, minHeight: 16)
-                                    .background(Capsule().fill(.red))
-                                    .offset(x: 11, y: -7)
-                                    .accessibilityHidden(true)
+                            Text(tab.title)
+                                .font(.system(size: 10, weight: selection == tab ? .semibold : .medium))
+                                .lineLimit(1)
+                        }
+                        .foregroundStyle(selection == tab ? tint : Color.white.opacity(0.60))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                        .background {
+                            if selection == tab {
+                                Capsule()
+                                    .fill(tint.opacity(0.16))
+                                    .overlay {
+                                        Capsule()
+                                            .strokeBorder(tint.opacity(0.45), lineWidth: 0.5)
+                                    }
                             }
                         }
-                        Text(tab.title)
-                            .font(.system(size: 10, weight: selection == tab ? .semibold : .medium))
-                            .lineLimit(1)
+                        .contentShape(Rectangle())
                     }
-                    .foregroundStyle(selection == tab ? tint : Color.white.opacity(0.60))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
-                    .background {
-                        if selection == tab {
-                            Capsule()
-                                .fill(tint.opacity(0.16))
-                                .overlay {
-                                    Capsule()
-                                        .strokeBorder(tint.opacity(0.45), lineWidth: 0.5)
-                                }
-                        }
-                    }
-                    .contentShape(Rectangle())
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(tab.title)
+                    .accessibilityAddTraits(selection == tab ? .isSelected : [])
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(
-                    tab == .messages && messageBadge > 0
-                        ? "\(tab.title)，\(messageBadge) 条新消息"
-                        : tab.title
-                )
-                .accessibilityAddTraits(selection == tab ? .isSelected : [])
             }
-        }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 5)
-        .background {
-            if #available(iOS 26.0, *) {
-                Capsule()
-                    .fill(.clear)
-                    .glassEffect(.clear, in: Capsule())
-            } else {
-                Capsule()
-                    .fill(.ultraThinMaterial)
-                    .overlay(Capsule().fill(Color.black.opacity(0.28)))
+            .padding(.horizontal, 6)
+            .padding(.vertical, 5)
+            .background {
+                // 磨砂玻璃：底下的内容透过来被模糊，导航条本身不再透明。
+                if #available(iOS 26.0, *) {
+                    Capsule()
+                        .fill(.clear)
+                        .glassEffect(.regular, in: Capsule())
+                } else {
+                    Capsule()
+                        .fill(.ultraThinMaterial)
+                        .overlay(Capsule().fill(Color.black.opacity(0.28)))
+                }
             }
+            .overlay {
+                Capsule()
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [.white.opacity(0.55), .white.opacity(0.08), .black.opacity(0.22)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 1
+                    )
+                    .allowsHitTesting(false)
+            }
+            .shadow(color: .black.opacity(0.40), radius: 20, x: 0, y: 8)
+            .frame(maxWidth: 220)
+            Spacer(minLength: 0)
         }
-        .overlay {
-            Capsule()
-                .strokeBorder(
-                    LinearGradient(
-                        colors: [.white.opacity(0.55), .white.opacity(0.08), .black.opacity(0.22)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    lineWidth: 1
-                )
-                .allowsHitTesting(false)
-        }
-        .shadow(color: .black.opacity(0.40), radius: 20, x: 0, y: 8)
         .padding(.horizontal, 14)
         .padding(.top, 4)
         .padding(.bottom, 4)
@@ -419,6 +400,8 @@ struct ProfileHubActions {
     var openBrain: () -> Void = {}
     var openSessionCheck: () -> Void = {}
     var openMessages: () -> Void = {}
+    var openRooms: () -> Void = {}
+    var openNotebook: () -> Void = {}
     var openEncryptedBackup: () -> Void = {}
     var openICloudBackup: () -> Void = {}
     var openSync: () -> Void = {}
@@ -475,6 +458,10 @@ struct ProfileHubView: View {
                             hubRow("检查登录状态", icon: "checkmark.shield", detail: needsReLoginCount > 0 ? "\(needsReLoginCount) 个需登录" : "上次检查正常", action: actions.openSessionCheck)
                             hubDivider
                             hubRow("消息", icon: "text.bubble", detail: previewCount > 0 ? "\(previewCount) 条已缓存" : "暂无消息", action: actions.openMessages)
+                            hubDivider
+                            hubRow("AI 群聊", icon: "person.3", detail: "选几个账号轮流发言", action: actions.openRooms)
+                            hubDivider
+                            hubRow("笔记本", icon: "book.closed", detail: "只保存在这台手机上", action: actions.openNotebook)
                         }
                         .hubCardBackground()
                     }

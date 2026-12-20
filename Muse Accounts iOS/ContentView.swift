@@ -77,7 +77,6 @@ struct ContentView: View {
     @State private var isShowingTintSettings = false
     @AppStorage(AppTint.appToneKey) private var appTintName = AppTint.purple.rawValue
     @AppStorage(AppTint.customToneKey) private var customTintHex = "#FF9F0A"
-    @State private var isShowingInboxAccount = false
     @State private var batchFavoriteMessage: String?
     @State private var undoDeletedProfiles: [MuseProfile]?
     @State private var undoNoticeMessage: String?
@@ -1092,30 +1091,12 @@ struct ContentView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    /// 底部五个入口加统一的玻璃导航栏，账号页仍是原来的账号列表。
+    /// 底部两个入口：账号和「我的」，消息、群聊和笔记本从各自的入口弹出。
     @ViewBuilder
     private var shellContent: some View {
         switch shellTab {
         case .accounts:
             accountList
-        case .messages:
-            MessageInboxView(
-                profiles: store.profiles,
-                areMessagePreviewsRevealed: areMessagePreviewsRevealed,
-                isEmbedded: true,
-                onOpenAccount: { profileID in
-                    openAccountFromShell(profileID)
-                },
-                onOpenInPlace: { profileID in
-                    markInboxSeen()
-                    store.markOpened(profileID)
-                },
-                isShowingAccount: $isShowingInboxAccount
-            )
-        case .rooms:
-            RoomView(profiles: store.profiles.filter { !$0.isArchived }, isEmbedded: true)
-        case .notebook:
-            NotebookView(isEmbedded: true)
         case .me:
             profileHub
         }
@@ -1134,11 +1115,9 @@ struct ContentView: View {
             shellContent
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if !(shellTab == .accounts && !navigationPath.isEmpty),
-               !(shellTab == .messages && isShowingInboxAccount) {
+            if !(shellTab == .accounts && !navigationPath.isEmpty) {
                 AppBottomNavBar(
                     selection: shellTab,
-                    messageBadge: newMessageAccountCount,
                     tint: AppTint.activeColor
                 ) { tab in
                     switchShellTab(to: tab)
@@ -1159,10 +1138,6 @@ struct ContentView: View {
     }
 
     private func switchShellTab(to tab: AppShellTab) {
-        if shellTab == .messages, tab != .messages {
-            markInboxSeen()
-            isShowingInboxAccount = false
-        }
         storedShellTab = tab.rawValue
     }
 
@@ -1226,7 +1201,9 @@ struct ContentView: View {
         var actions = ProfileHubActions()
         actions.openBrain = { isShowingBrain = true }
         actions.openSessionCheck = { isShowingSessionCheck = true }
-        actions.openMessages = { storedShellTab = AppShellTab.messages.rawValue }
+        actions.openMessages = { isShowingInbox = true }
+        actions.openRooms = { isShowingRoom = true }
+        actions.openNotebook = { isShowingNotebook = true }
         actions.openEncryptedBackup = { beginEncryptedBackupExport() }
         actions.openICloudBackup = {
             saveToICloud()
@@ -1482,7 +1459,7 @@ struct ContentView: View {
                     },
                     onTapMessages: {
                         markInboxSeen()
-                        storedShellTab = AppShellTab.messages.rawValue
+                        isShowingInbox = true
                     },
                     onTapSync: { isShowingSyncSheet = true }
                 )
@@ -1807,7 +1784,7 @@ struct ContentView: View {
         .sheet(isPresented: $isShowingTintSettings) {
             AppTintSettingsView()
         }
-        .sheet(isPresented: $isShowingInbox) {
+        .fullScreenCover(isPresented: $isShowingInbox) {
             MessageInboxView(
                 profiles: store.profiles,
                 areMessagePreviewsRevealed: areMessagePreviewsRevealed,
@@ -1816,7 +1793,12 @@ struct ContentView: View {
                         try? await Task.sleep(for: .milliseconds(320))
                         openAccount(profileID)
                     }
-                }
+                },
+                onOpenInPlace: { profileID in
+                    markInboxSeen()
+                    store.markOpened(profileID)
+                },
+                opensInPlace: true
             )
         }
         .sheet(item: $profileForHistory) { profile in
@@ -1842,10 +1824,10 @@ struct ContentView: View {
         .sheet(isPresented: $isShowingSyncQRCode) {
             SyncQRCodeSheet()
         }
-        .sheet(isPresented: $isShowingNotebook) {
+        .fullScreenCover(isPresented: $isShowingNotebook) {
             NotebookView()
         }
-        .sheet(isPresented: $isShowingRoom) {
+        .fullScreenCover(isPresented: $isShowingRoom) {
             RoomView(profiles: store.profiles.filter { !$0.isArchived })
         }
         .sheet(isPresented: $isShowingBrain) {
