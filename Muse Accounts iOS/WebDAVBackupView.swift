@@ -35,10 +35,20 @@ struct WebDAVBackupView: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("https://dav.example.com/remote.php/dav/files/me/Muse/", text: $folder)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .keyboardType(.URL)
+                    HStack(spacing: 8) {
+                        TextField("https://dav.example.com/remote.php/dav/files/me/Muse/", text: $folder)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .keyboardType(.URL)
+                        Button {
+                            copyFolderAddress()
+                        } label: {
+                            Image(systemName: "doc.on.clipboard")
+                        }
+                        .buttonStyle(.borderless)
+                        .disabled(folder.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .accessibilityLabel("复制 WebDAV 地址")
+                    }
                     TextField("用户名", text: $username)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
@@ -181,6 +191,16 @@ struct WebDAVBackupView: View {
         formatter.locale = Locale(identifier: "zh_CN")
         formatter.unitsStyle = .full
         return formatter.localizedString(for: lastSyncAt, relativeTo: Date())
+    }
+
+    /// Copies the address typed above to the clipboard and shows a short notice.
+    /// Only the typed text is read; no setting or stored data changes.
+    private func copyFolderAddress() {
+        let address = folder.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !address.isEmpty else { return }
+        UIPasteboard.general.string = address
+        Haptics.buttonTap()
+        statusMessage = "已复制 WebDAV 地址到剪贴板。"
     }
 
     private func saveSettings() {
