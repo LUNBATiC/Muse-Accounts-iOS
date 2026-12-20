@@ -38,7 +38,7 @@ struct CustomTintPaletteView: View {
                 .padding(.bottom, 28)
             }
             .scrollIndicators(.hidden)
-            .background(AmbientBackdrop())
+            .background(.ultraThinMaterial)
             .navigationTitle("自定义调色板")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

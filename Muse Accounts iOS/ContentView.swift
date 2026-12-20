@@ -1092,22 +1092,30 @@ struct ContentView: View {
     }
 
     /// 底部两个入口：账号和「我的」，消息、群聊和笔记本从各自的入口弹出。
-    /// 账号与「我的」两页，左右滑动就能切换。
+    /// 账号与「我的」两页，左右滑动或点底部导航切换。
     private var shellPager: some View {
-        TabView(selection: Binding(
-            get: { shellTab },
-            set: { tab in
-                guard tab != shellTab else { return }
-                Haptics.selectionChanged()
-                switchShellTab(to: tab)
+        ZStack {
+            if shellTab == .accounts {
+                accountList
+            } else {
+                profileHub
             }
-        )) {
-            accountList
-                .tag(AppShellTab.accounts)
-            profileHub
-                .tag(AppShellTab.me)
         }
-        .tabViewStyle(.page(indexDisplayMode: .never))
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 40)
+                .onEnded { value in
+                    let dx = value.translation.width
+                    let dy = value.translation.height
+                    guard abs(dx) > 90, abs(dy) < 60, abs(dx) > abs(dy) * 2 else { return }
+                    if dx < 0, shellTab == .accounts {
+                        Haptics.selectionChanged()
+                        switchShellTab(to: .me)
+                    } else if dx > 0, shellTab == .me {
+                        Haptics.selectionChanged()
+                        switchShellTab(to: .accounts)
+                    }
+                }
+        )
     }
 
     private var appShell: some View {
@@ -1773,6 +1781,7 @@ struct ContentView: View {
         }
         .sheet(isPresented: $isShowingWorkspaceManager) {
             WorkspaceManagerView(store: store)
+                .presentationBackground(.ultraThinMaterial)
         }
         .sheet(isPresented: $isShowingSyncSheet) {
             SyncAccountView(
@@ -1783,9 +1792,11 @@ struct ContentView: View {
         }
         .sheet(isPresented: $isShowingBackgroundSettings) {
             AccountListBackgroundSettingsView(store: backgroundStore)
+                .presentationBackground(.ultraThinMaterial)
         }
         .sheet(isPresented: $isShowingTintSettings) {
             AppTintSettingsView()
+                .presentationBackground(.ultraThinMaterial)
         }
         .fullScreenCover(isPresented: $isShowingInbox) {
             MessageInboxView(
@@ -1823,9 +1834,11 @@ struct ContentView: View {
             SessionCheckView(profiles: store.profiles) { outcomes in
                 finishSessionCheck(outcomes)
             }
+            .presentationBackground(.ultraThinMaterial)
         }
         .sheet(isPresented: $isShowingSyncQRCode) {
             SyncQRCodeSheet()
+                .presentationBackground(.ultraThinMaterial)
         }
         .fullScreenCover(isPresented: $isShowingNotebook) {
             NotebookView()
@@ -1838,6 +1851,7 @@ struct ContentView: View {
         }
         .sheet(isPresented: $isShowingMCP) {
             MCPView()
+                .presentationBackground(.ultraThinMaterial)
         }
         .sheet(isPresented: $isShowingWebDAV) {
             WebDAVBackupView(
@@ -1892,6 +1906,7 @@ struct ContentView: View {
         }
         .sheet(isPresented: $isShowingCustomTintPalette) {
             CustomTintPaletteView()
+                .presentationBackground(.ultraThinMaterial)
         }
         .confirmationDialog(
             "清除全部消息记录？",
@@ -1930,6 +1945,7 @@ struct ContentView: View {
         }
         .sheet(isPresented: $isShowingSiteAdapters) {
             SiteAdapterSettingsView()
+                .presentationBackground(.ultraThinMaterial)
         }
         .sheet(isPresented: $isShowingCrashLog) {
             if let log = previousCrashLogForViewer {

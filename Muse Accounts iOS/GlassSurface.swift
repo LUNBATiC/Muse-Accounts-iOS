@@ -114,17 +114,17 @@ private struct CardAppearModifier: ViewModifier {
 }
 
 extension View {
-    /// 扁平模块卡片：半透明底加一条细描边，没有高光、反光和立体阴影。
+    /// 扁平模块卡片：深黑色底加一条细描边，没有高光、反光和立体阴影。
     /// 账号页的卡片仍是玻璃立体卡片，其它版面统一用这一套。
     func flatCardBackground(cornerRadius: CGFloat = AppDesignTokens.cardCornerRadius) -> some View {
         self
             .background {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(Color.white.opacity(0.055))
+                    .fill(Color(red: 0.027, green: 0.027, blue: 0.035).opacity(0.86))
             }
             .overlay {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.09), lineWidth: 0.5)
+                    .strokeBorder(Color.white.opacity(0.10), lineWidth: 0.5)
                     .allowsHitTesting(false)
             }
     }

@@ -407,6 +407,7 @@ struct AccountListSettingsView: View {
                 }
             }
             .navigationTitle("设置")
+            .presentationBackground(.ultraThinMaterial)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
