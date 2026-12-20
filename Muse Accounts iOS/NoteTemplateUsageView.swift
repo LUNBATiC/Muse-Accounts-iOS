@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The native “模板使用情况” sheet: how many accounts' private notes match each
 /// saved template, busiest first. Opening a row shows those accounts; templates,
@@ -10,6 +11,8 @@ struct NoteTemplateUsageView: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var templateForDetail: NoteTemplate?
+    @State private var exportDocument = VisitedPagesTextDocument()
+    @State private var isExporting = false
 
     /// Every template with how many accounts' note matches it, busiest first.
     private var usage: [(template: NoteTemplate, count: Int)] {
@@ -65,6 +68,16 @@ struct NoteTemplateUsageView: View {
             .navigationTitle("模板使用情况")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        exportDocument = VisitedPagesTextDocument(text: usageExportText)
+                        isExporting = true
+                    } label: {
+                        Image(systemName: "square.and.arrow.up")
+                    }
+                    .disabled(usage.isEmpty)
+                    .accessibilityLabel("导出模板使用情况")
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Done") {
                         dismiss()
@@ -80,7 +93,35 @@ struct NoteTemplateUsageView: View {
                     onOpenAccount: onOpenAccount
                 )
             }
+            .fileExporter(
+                isPresented: $isExporting,
+                document: exportDocument,
+                contentType: .plainText,
+                defaultFilename: "Muse-Accounts-模板使用情况"
+            ) { _ in }
         }
+    }
+
+    /// One line per template, busiest first: the template's text, how many
+    /// accounts use it and their names. Only the statistics are written.
+    private var usageExportText: String {
+        usage.map { entry in
+            let names = matchingProfiles(for: entry.template).map { flattened($0.name) }
+            let accounts = names.isEmpty ? "无" : names.joined(separator: "、")
+            return "\(flattened(entry.template.text))｜\(entry.count) 个账号｜\(accounts)"
+        }
+        .joined(separator: "\n")
+    }
+
+    private func matchingProfiles(for template: NoteTemplate) -> [MuseProfile] {
+        profiles.filter { $0.note.trimmingCharacters(in: .whitespacesAndNewlines) == template.text }
+    }
+
+    /// Keeps one exported line per account or template even with line breaks inside.
+    private func flattened(_ text: String) -> String {
+        text.replacingOccurrences(of: "\r\n", with: " ")
+            .replacingOccurrences(of: "\r", with: " ")
+            .replacingOccurrences(of: "\n", with: " ")
     }
 
     private func usageRow(template: NoteTemplate, count: Int) -> some View {
