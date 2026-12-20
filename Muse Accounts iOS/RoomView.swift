@@ -253,12 +253,7 @@ struct RoomView: View {
                                     .textSelection(.enabled)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                             }
-                            .glassSurface(
-                                cornerRadius: 18,
-                                shadowOpacity: 0.16,
-                                shadowRadius: 8,
-                                shadowOffsetY: 3
-                            )
+                            .flatCardBackground(cornerRadius: 18)
                             .id(turn.id)
                         }
                         Color.clear

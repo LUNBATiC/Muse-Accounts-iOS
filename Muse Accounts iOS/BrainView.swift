@@ -122,12 +122,7 @@ struct BrainView: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .glassSurface(
-                cornerRadius: AppDesignTokens.cardCornerRadius,
-                shadowOpacity: 0.18,
-                shadowRadius: 10,
-                shadowOffsetY: 4
-            )
+            .flatCardBackground()
         }
         .buttonStyle(SoftPressStyle())
         .padding(.horizontal, 16)
@@ -190,12 +185,7 @@ struct BrainView: View {
         }
         .padding(24)
         .frame(maxWidth: .infinity)
-        .glassSurface(
-            cornerRadius: AppDesignTokens.cardCornerRadius,
-            shadowOpacity: 0.18,
-            shadowRadius: 10,
-            shadowOffsetY: 4
-        )
+        .flatCardBackground()
         .padding(.horizontal, 16)
         .frame(maxHeight: .infinity)
     }
@@ -286,12 +276,7 @@ struct BrainView: View {
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 4)
-        .glassSurface(
-            cornerRadius: 26,
-            shadowOpacity: 0.20,
-            shadowRadius: 12,
-            shadowOffsetY: 4
-        )
+        .flatCardBackground(cornerRadius: 26)
         .padding(.horizontal, 16)
         .padding(.top, 6)
         .padding(.bottom, 10)

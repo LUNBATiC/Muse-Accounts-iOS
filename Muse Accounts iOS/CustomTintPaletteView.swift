@@ -87,7 +87,7 @@ struct CustomTintPaletteView: View {
             }
         }
         .padding(14)
-        .glassSurface(cornerRadius: AppDesignTokens.cardCornerRadius, shadowOpacity: 0.18, shadowRadius: 10, shadowOffsetY: 4)
+        .flatCardBackground()
     }
 
     private func previewDot(icon: String, title: String) -> some View {
@@ -120,7 +120,7 @@ struct CustomTintPaletteView: View {
                 .foregroundStyle(.primary)
         }
         .padding(14)
-        .glassSurface(cornerRadius: AppDesignTokens.cardCornerRadius, shadowOpacity: 0.18, shadowRadius: 10, shadowOffsetY: 4)
+        .flatCardBackground()
     }
 
     private var slidersCard: some View {
@@ -143,7 +143,7 @@ struct CustomTintPaletteView: View {
             ))
         }
         .padding(14)
-        .glassSurface(cornerRadius: AppDesignTokens.cardCornerRadius, shadowOpacity: 0.18, shadowRadius: 10, shadowOffsetY: 4)
+        .flatCardBackground()
     }
 
     private func channelSlider(title: String, value: Binding<Double>) -> some View {
@@ -184,7 +184,7 @@ struct CustomTintPaletteView: View {
             }
         }
         .padding(14)
-        .glassSurface(cornerRadius: AppDesignTokens.cardCornerRadius, shadowOpacity: 0.18, shadowRadius: 10, shadowOffsetY: 4)
+        .flatCardBackground()
         .alert("色值格式不对", isPresented: $isShowingHexError) {
             Button("好", role: .cancel) {}
         } message: {
@@ -225,7 +225,7 @@ struct CustomTintPaletteView: View {
             }
         }
         .padding(14)
-        .glassSurface(cornerRadius: AppDesignTokens.cardCornerRadius, shadowOpacity: 0.18, shadowRadius: 10, shadowOffsetY: 4)
+        .flatCardBackground()
     }
 
     // MARK: 存取

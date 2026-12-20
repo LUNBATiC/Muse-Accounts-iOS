@@ -751,19 +751,9 @@ struct ProfileHubView: View {
 }
 
 private extension View {
-    /// 「我的」页的卡片：扁平半透明底加一条细描边，没有高光、反光和立体阴影，
-    /// 和账号页的玻璃卡片区分开。
+    /// 「我的」页的卡片和别的版面一样用扁平卡片，不再有立体效果。
     func hubCardBackground() -> some View {
-        self
-            .background {
-                RoundedRectangle(cornerRadius: AppDesignTokens.cardCornerRadius, style: .continuous)
-                    .fill(Color.white.opacity(0.055))
-            }
-            .overlay {
-                RoundedRectangle(cornerRadius: AppDesignTokens.cardCornerRadius, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.09), lineWidth: 0.5)
-                    .allowsHitTesting(false)
-            }
+        flatCardBackground()
     }
 }
 

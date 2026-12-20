@@ -114,6 +114,21 @@ private struct CardAppearModifier: ViewModifier {
 }
 
 extension View {
+    /// 扁平模块卡片：半透明底加一条细描边，没有高光、反光和立体阴影。
+    /// 账号页的卡片仍是玻璃立体卡片，其它版面统一用这一套。
+    func flatCardBackground(cornerRadius: CGFloat = AppDesignTokens.cardCornerRadius) -> some View {
+        self
+            .background {
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(Color.white.opacity(0.055))
+            }
+            .overlay {
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.09), lineWidth: 0.5)
+                    .allowsHitTesting(false)
+            }
+    }
+
     func animatedCardAppear(delay: Double = 0) -> some View {
         modifier(CardAppearModifier(delay: delay))
     }
@@ -136,18 +151,13 @@ extension View {
         )
     }
 
-    /// 消息、群聊、笔记本页面里的玻璃面板卡片，和账号卡片、我的页一致。
+    /// 消息、群聊、笔记本页面里的面板卡片，和「我的」页一样用扁平卡片。
     func glassPanelCard() -> some View {
         self
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .glassSurface(
-                cornerRadius: AppDesignTokens.cardCornerRadius,
-                shadowOpacity: 0.18,
-                shadowRadius: 10,
-                shadowOffsetY: 4
-            )
+            .flatCardBackground()
     }
 
     /// 同上，但作为 List 的一行，自带留白与隐藏的系统行背景。
