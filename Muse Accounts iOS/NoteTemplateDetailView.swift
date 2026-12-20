@@ -19,6 +19,8 @@ struct NoteTemplateDetailView: View {
     @State private var isExporting = false
     @State private var isShowingShareSheet = false
     @State private var isShowingTemplateShareSheet = false
+    @State private var templateExportDocument = VisitedPagesTextDocument()
+    @State private var isExportingTemplate = false
     @State private var searchText = ""
 
     var body: some View {
@@ -131,6 +133,16 @@ struct NoteTemplateDetailView: View {
                     .disabled(filteredProfiles.isEmpty)
                     .accessibilityLabel("复制使用这条模板的账号")
                 }
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        templateExportDocument = VisitedPagesTextDocument(text: templateShareText)
+                        isExportingTemplate = true
+                    } label: {
+                        Image(systemName: "arrow.up.doc")
+                    }
+                    .disabled(profiles.isEmpty)
+                    .accessibilityLabel("导出模板文字")
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         isShowingShareSheet = true
@@ -167,7 +179,22 @@ struct NoteTemplateDetailView: View {
                 contentType: .plainText,
                 defaultFilename: "Muse-Accounts-模板详情账号"
             ) { _ in }
+            .fileExporter(
+                isPresented: $isExportingTemplate,
+                document: templateExportDocument,
+                contentType: .plainText,
+                defaultFilename: templateExportFilename
+            ) { _ in }
         }
+    }
+
+    /// A suggested file name that carries the opening words of the template.
+    private var templateExportFilename: String {
+        let prefix = flattened(String(template.text.prefix(12)))
+            .replacingOccurrences(of: "/", with: "-")
+            .replacingOccurrences(of: ":", with: "-")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return prefix.isEmpty ? "Muse-Accounts-模板文字" : "Muse-Accounts-模板-\(prefix)"
     }
 
     /// True while the search narrows the matched accounts.
