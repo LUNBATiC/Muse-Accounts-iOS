@@ -33,6 +33,12 @@ struct AppSettingsBackup: Codable {
     let noteTemplateUsageSort: String?
     /// The 模板详情 sheet's sort order, if one was saved.
     let noteTemplateDetailSort: String?
+    /// The 全部最近访问 sheet's search text, if one was saved.
+    let allVisitedSearch: String?
+    /// The 全部最近访问 sheet's site filter, if one was saved.
+    let allVisitedHost: String?
+    /// The 全部最近访问 sheet's time filter, if one was saved.
+    let allVisitedTimeRange: String?
     /// The WebDAV folder address, if one was configured.
     let webdavFolderURL: String?
     /// The WebDAV username, if one was configured.

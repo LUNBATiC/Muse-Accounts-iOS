@@ -3763,6 +3763,9 @@ struct ContentView: View {
             noteTemplateUsageScope: UserDefaults.standard.string(forKey: NoteTemplateUsageScope.storageKey),
             noteTemplateUsageSort: UserDefaults.standard.string(forKey: NoteTemplateUsageSort.storageKey),
             noteTemplateDetailSort: UserDefaults.standard.string(forKey: NoteTemplateDetailSort.storageKey),
+            allVisitedSearch: UserDefaults.standard.string(forKey: AllVisitedPagesMemory.searchKey),
+            allVisitedHost: UserDefaults.standard.string(forKey: AllVisitedPagesMemory.hostKey),
+            allVisitedTimeRange: UserDefaults.standard.string(forKey: AllVisitedPagesMemory.timeRangeKey),
             webdavFolderURL: webdavFolder.isEmpty ? nil : webdavFolder,
             webdavUsername: webdavUsername.isEmpty ? nil : webdavUsername,
             webdavFilename: webdavFolder.isEmpty ? nil : WebDAVSettings.filename,
@@ -3837,6 +3840,15 @@ struct ContentView: View {
         }
         if let value = settings.noteTemplateDetailSort, NoteTemplateDetailSort(rawValue: value) != nil {
             UserDefaults.standard.set(value, forKey: NoteTemplateDetailSort.storageKey)
+        }
+        if let value = settings.allVisitedSearch {
+            UserDefaults.standard.set(value, forKey: AllVisitedPagesMemory.searchKey)
+        }
+        if let value = settings.allVisitedHost {
+            UserDefaults.standard.set(value, forKey: AllVisitedPagesMemory.hostKey)
+        }
+        if let value = settings.allVisitedTimeRange, VisitedPageTimeRange(rawValue: value) != nil {
+            UserDefaults.standard.set(value, forKey: AllVisitedPagesMemory.timeRangeKey)
         }
         if let value = settings.webdavFolderURL {
             WebDAVSettings.folder = value

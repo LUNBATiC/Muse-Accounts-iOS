@@ -338,7 +338,7 @@ struct VisitedPagesTextDocument: FileDocument {
 }
 
 /// How recently a saved page was visited, or every saved page.
-private enum VisitedPageTimeRange: String, CaseIterable, Identifiable {
+enum VisitedPageTimeRange: String, CaseIterable, Identifiable {
     case all
     case last7Days
     case last30Days
@@ -415,7 +415,7 @@ private struct AllVisitedPageAccount: Identifiable {
 
 /// Remembers what the 全部最近访问 sheet was narrowed by, so it opens the
 /// same way next time and leaving it all behind shows every saved page again.
-private enum AllVisitedPagesMemory {
+enum AllVisitedPagesMemory {
     static let searchKey = "muse-accounts:ios:all-visited-search:v1"
     static let hostKey = "muse-accounts:ios:all-visited-host:v1"
     static let timeRangeKey = "muse-accounts:ios:all-visited-time-range:v1"
