@@ -460,6 +460,26 @@ enum AllVisitedPagesMemory {
     static let profileKey = "muse-accounts:ios:all-visited-account:v1"
 }
 
+/// Whether the 全部最近访问 sheet lists every saved page or only the pages
+/// pinned in their accounts.
+enum AllVisitedPagesPinnedFilter: String, CaseIterable, Identifiable {
+    case all
+    case pinned
+
+    static let storageKey = "muse-accounts:ios:all-visited-pinned-filter:v1"
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .all:
+            return "全部页面"
+        case .pinned:
+            return "已置顶"
+        }
+    }
+}
+
 /// Every account's saved pages, grouped by site and searchable, so one can be
 /// opened or copied without changing any account or its saved data.
 struct AllVisitedPagesSheet: View {
@@ -481,6 +501,9 @@ struct AllVisitedPagesSheet: View {
     @State private var isShowingShareSheet = false
     /// The account the list is narrowed to, or empty for all accounts.
     @AppStorage(AllVisitedPagesMemory.profileKey) private var storedProfileID = ""
+    /// Whether the list shows every page or only the pinned ones.
+    @AppStorage(AllVisitedPagesPinnedFilter.storageKey) private var storedPinnedFilter =
+        AllVisitedPagesPinnedFilter.all.rawValue
     /// The saved page about to be removed after confirmation.
     @State private var entryToRemove: AllVisitedPageEntry?
     @State private var isShowingRemoveConfirmation = false
@@ -525,6 +548,18 @@ struct AllVisitedPagesSheet: View {
         Binding(
             get: { grouping },
             set: { storedGrouping = $0.rawValue }
+        )
+    }
+
+    /// The pinned filter, restored to every page when nothing valid was saved.
+    private var pinnedFilter: AllVisitedPagesPinnedFilter {
+        AllVisitedPagesPinnedFilter(rawValue: storedPinnedFilter) ?? .all
+    }
+
+    private var pinnedFilterBinding: Binding<AllVisitedPagesPinnedFilter> {
+        Binding(
+            get: { pinnedFilter },
+            set: { storedPinnedFilter = $0.rawValue }
         )
     }
 
@@ -601,6 +636,7 @@ struct AllVisitedPagesSheet: View {
             guard activeSelectedProfileID == nil || entry.profileID == activeSelectedProfileID else { return false }
             guard activeSelectedHost == nil || entry.page.host == activeSelectedHost else { return false }
             guard selectedTimeRange.includes(entry.page.visitedAt) else { return false }
+            guard pinnedFilter == .all || entry.page.pinnedAt != nil else { return false }
             guard !query.isEmpty else { return true }
             return entry.accountName.range(of: query, options: options) != nil
                 || entry.page.displayTitle.range(of: query, options: options) != nil
@@ -716,8 +752,14 @@ struct AllVisitedPagesSheet: View {
                                 }
                             }
                             .pickerStyle(.segmented)
+                            Picker("置顶筛选", selection: pinnedFilterBinding) {
+                                ForEach(AllVisitedPagesPinnedFilter.allCases) { option in
+                                    Text(option.title).tag(option)
+                                }
+                            }
+                            .pickerStyle(.segmented)
                         } footer: {
-                            Text("按网站分组把页面列在各自网站下；最新优先把所有已保存页面按访问时间从新到旧排列，不分段显示。分组只影响列表显示，账号、资料、设置、预览和会话不会改变。")
+                            Text("按网站分组把页面列在各自网站下；最新优先把所有已保存页面按访问时间从新到旧排列，不分段显示。「已置顶」只显示在各账号里被置顶的页面。分组与筛选只影响列表显示，账号、资料、设置、预览和会话不会改变。")
                         }
 
                         Section {
