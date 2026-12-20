@@ -50,6 +50,10 @@ struct ContentView: View {
     @State private var notesExportDocument = VisitedPagesTextDocument()
     @State private var notesExportFilename = "Muse-Accounts-Selected-Notes"
     @State private var isExportingNotes = false
+    @State private var isShowingTemplateExportPicker = false
+    @State private var templateExportNoticeTitle = ""
+    @State private var templateExportNoticeMessage = ""
+    @State private var isShowingTemplateExportNotice = false
     @State private var isImportingBackup = false
     @State private var pendingImportProfiles: [MuseProfile] = []
     @State private var pendingImportSettings: AppSettingsBackup?
@@ -797,6 +801,25 @@ struct ContentView: View {
             Button("取消", role: .cancel) {}
         } message: {
             Text("这只会清除已缓存的最新消息和更新时间；账号名称、备注、工作区和收藏都会保留，Muse 登录会话也不会被清除。")
+        }
+        .confirmationDialog(
+            "按备注模板导出账号",
+            isPresented: $isShowingTemplateExportPicker,
+            titleVisibility: .visible
+        ) {
+            ForEach(noteTemplates.templates) { template in
+                Button(template.text) {
+                    prepareTemplateNotesExport(template)
+                }
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("会把备注文字与所选模板完全相同的账号写成纯文本文件，每行先账号名再备注；账号、资料和 Muse 会话都保持不变。")
+        }
+        .alert(templateExportNoticeTitle, isPresented: $isShowingTemplateExportNotice) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(templateExportNoticeMessage)
         }
         .sheet(isPresented: $isShowingShareSheet) {
             ActivityShareSheet(items: [shareSummaryText])
@@ -2426,6 +2449,7 @@ struct ContentView: View {
             canToggleWorkspaceSections: !workspaceSectionNames.isEmpty,
             visiblePreviewCount: visiblePreviewCount,
             visibleAccountsWithNoteCount: visibleAccountsWithNoteCount,
+            canExportTemplateNotes: !noteTemplates.templates.isEmpty,
             syncTitle: SyncClient.storedEmail().map { "云同步（\($0)）" } ?? "云同步",
             onAddAccount: {
                 Haptics.buttonTap()
@@ -2485,6 +2509,10 @@ struct ContentView: View {
             onExportVisibleNotes: {
                 Haptics.buttonTap()
                 prepareVisibleNotesExport()
+            },
+            onExportTemplateNotes: {
+                Haptics.buttonTap()
+                isShowingTemplateExportPicker = true
             },
             onShareVisibleNotes: {
                 Haptics.buttonTap()
@@ -2560,6 +2588,7 @@ struct ContentView: View {
             layoutToggleIcon: listLayout.toggleIcon,
             isGroupingByWorkspace: isGroupingByWorkspace,
             visibleAccountsWithNoteCount: visibleAccountsWithNoteCount,
+            canExportTemplateNotes: !noteTemplates.templates.isEmpty,
             syncTitle: SyncClient.storedEmail().map { "云同步（\($0)）" } ?? "云同步",
             onAddAccount: { runAfterOptionsDismiss { presentEditor(for: nil) } },
             onToggleLayout: {
@@ -2583,6 +2612,7 @@ struct ContentView: View {
             onExportBackup: { runAfterOptionsDismiss { prepareBackupExport() } },
             onExportVisibleList: { runAfterOptionsDismiss { prepareVisibleListExport() } },
             onExportVisibleNotes: { runAfterOptionsDismiss { prepareVisibleNotesExport() } },
+            onExportTemplateNotes: { runAfterOptionsDismiss { isShowingTemplateExportPicker = true } },
             onShareVisibleNotes: { runAfterOptionsDismiss { shareVisibleNotes() } },
             onShareVisibleList: { runAfterOptionsDismiss { shareVisibleList() } },
             onCopyVisibleList: {
@@ -3833,6 +3863,33 @@ struct ContentView: View {
     private func shareVisibleList() {
         shareSummaryText = visibleListText
         isShowingShareSheet = true
+    }
+
+    /// Saves the accounts whose private note equals one saved template exactly as
+    /// a plain-text file, one line per account with its name and note. When no
+    /// account matches, no file is written and a short notice says so.
+    private func prepareTemplateNotesExport(_ template: NoteTemplate) {
+        let matching = store.profiles.filter {
+            $0.note.trimmingCharacters(in: .whitespacesAndNewlines) == template.text
+        }
+        guard !matching.isEmpty else {
+            templateExportNoticeTitle = "没有匹配的账号"
+            templateExportNoticeMessage = "还没有账号的备注与「\(template.text)」完全相同，因此没有生成文件。账号、资料、设置和 Muse 会话都保持不变。"
+            isShowingTemplateExportNotice = true
+            return
+        }
+        let text = matching.map { profile in
+            let note = profile.note
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .replacingOccurrences(of: "\r\n", with: " ")
+                .replacingOccurrences(of: "\r", with: " ")
+                .replacingOccurrences(of: "\n", with: " ")
+            return "\(profile.name)｜\(note)"
+        }
+        .joined(separator: "\n")
+        notesExportDocument = VisitedPagesTextDocument(text: text)
+        notesExportFilename = "Muse-Accounts-Template-Notes"
+        isExportingNotes = true
     }
 
     private func sanitizedFilename(_ name: String) -> String {
