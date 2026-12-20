@@ -1520,54 +1520,17 @@ struct ContentView: View {
     private func workspaceSectionView(_ section: WorkspaceProfileSection) -> some View {
         let isExpanded = !collapsedWorkspaceGroups.contains(section.workspace)
         VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                Button {
+            WorkspaceSectionHeader(
+                title: section.title,
+                workspace: section.workspace,
+                count: section.profiles.count,
+                isExpanded: isExpanded,
+                onToggle: {
                     withAnimation(.spring(response: 0.38, dampingFraction: 0.80)) {
                         toggleWorkspaceExpansion(section.workspace)
                     }
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "chevron.right")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .rotationEffect(.degrees(isExpanded ? 90 : 0))
-                        Label(
-                            section.title,
-                            systemImage: section.workspace.isEmpty ? "tray" : "folder"
-                        )
-                        .foregroundStyle(.primary)
-                        Spacer(minLength: 8)
-                        Text("\(section.profiles.count)")
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2)
-                            .background(.white.opacity(0.08), in: Capsule())
-                    }
-                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-            }
-            .font(.headline)
-            .foregroundStyle(.primary)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background {
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(.ultraThinMaterial)
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .strokeBorder(
-                                LinearGradient(
-                                    colors: [.white.opacity(0.24), .white.opacity(0.05), .black.opacity(0.18)],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                ),
-                                lineWidth: 1
-                            )
-                    }
-                    .shadow(color: .black.opacity(0.24), radius: 12, x: 0, y: 5)
-            }
+            )
 
             if isExpanded {
                 profileCollection(section.profiles)
@@ -1671,9 +1634,18 @@ struct ContentView: View {
     }
 
     private func profileTileContent(_ profile: MuseProfile) -> some View {
-        let isSelected = selectedProfileIDs.contains(profile.id)
-        return ZStack(alignment: .topLeading) {
-            Button {
+        ProfileTileContent(
+            profile: profile,
+            seed: cardSeed(profile),
+            isSelectingProfiles: isSelectingProfiles,
+            isSelected: selectedProfileIDs.contains(profile.id),
+            isInUse: navigationPath.last == profile.id,
+            areMessagePreviewsRevealed: areMessagePreviewsRevealed,
+            isNoteExpanded: expandedNoteIDs.contains(profile.id),
+            isPreviewExpanded: expandedPreviewIDs.contains(profile.id),
+            hasVisitedPages: hasSavedVisitedPages(profile),
+            hasNote: hasSavedNote(profile),
+            onTap: {
                 if isSelectingProfiles {
                     toggleSelection(of: profile)
                 } else {
@@ -1681,168 +1653,24 @@ struct ContentView: View {
                     pendingVisitedAddress = nil
                     navigationPath.append(profile.id)
                 }
-            } label: {
-                VStack(spacing: 10) {
-                    ZStack(alignment: .topTrailing) {
-                        ProfileAvatarView(name: profile.name, imageData: profile.avatarData, size: 96)
-                        if !isSelectingProfiles {
-                            Button {
-                                store.toggleFavorite(profile.id)
-                                Haptics.accountOpened()
-                            } label: {
-                                Image(systemName: profile.isFavorite ? "star.fill" : "star")
-                                    .font(.caption)
-                                    .foregroundStyle(profile.isFavorite ? .yellow : .secondary)
-                                    .padding(4)
-                                    .floatingCircle(tint: profile.isFavorite ? .yellow : .white)
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(profile.isFavorite ? "取消收藏" : "收藏")
-                        }
-                    }
-                    .overlay(alignment: .bottomTrailing) {
-                        if navigationPath.last == profile.id {
-                            Circle()
-                                .fill(.green)
-                                .frame(width: 14, height: 14)
-                                .overlay(Circle().stroke(.white, lineWidth: 2))
-                                .shadow(color: .green.opacity(0.65), radius: 8, x: 0, y: 0)
-                                .padding(3)
-                                .accessibilityLabel("正在使用")
-                        }
-                    }
-                    .overlay(alignment: .topLeading) {
-                        if isSelectingProfiles {
-                            Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                                .font(.title3)
-                                .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
-                                .padding(4)
-                                .accessibilityHidden(true)
-                        } else if hasSavedVisitedPages(profile) {
-                            Image(systemName: "clock")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                                .padding(4)
-                                .floatingCircle()
-                                .accessibilityLabel("有最近访问页面")
-                        }
-                    }
-                    .overlay(alignment: .bottomLeading) {
-                        if !isSelectingProfiles, hasSavedNote(profile) {
-                            Image(systemName: "note.text")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                                .padding(4)
-                                .floatingCircle()
-                                .accessibilityLabel("有备注")
-                        }
-                    }
-                    .overlay(alignment: .bottomTrailing) {
-                        if !isSelectingProfiles, profile.needsReLogin {
-                            Image(systemName: "person.crop.circle.badge.exclamationmark")
-                                .font(.caption2)
-                                .foregroundStyle(.orange)
-                                .padding(4)
-                                .floatingCircle()
-                                .accessibilityLabel("需重新登录")
-                        }
-                    }
-
-                    Text(profile.name)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                        .multilineTextAlignment(.center)
-
-                    ProfileTileNoteLine(
-                        profile: profile,
-                        isExpanded: expandedNoteIDs.contains(profile.id),
-                        onToggleExpansion: { toggleNoteExpansion(profile) },
-                        alignment: .center
-                    )
-
-                    if !profile.isMuseSite {
-                        Label(profile.siteHost, systemImage: "globe")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .accessibilityLabel("网站：\(profile.siteHost)")
-                    }
-
-                    ProfilePreviewLine(
-                        profile: profile,
-                        areMessagePreviewsRevealed: areMessagePreviewsRevealed,
-                        isExpanded: expandedPreviewIDs.contains(profile.id),
-                        onToggleExpansion: { togglePreviewExpansion(profile) }
-                    )
-
-                    if let updatedAt = profile.latestMessagePreviewUpdatedAt {
-                        Text("预览更新时间：\(updatedAt, style: .relative)")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                    } else if profile.latestMessagePreview != nil {
-                        Text("预览更新时间未知")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                    }
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 14)
-                .padding(.horizontal, 8)
-                .glassSurface(
-                    shimmerSeed: cardSeed(profile),
-                    glow: isSelected ? Color.accentColor : nil
-                )
-            }
-            .buttonStyle(SoftPressStyle())
-            .accessibilityLabel("\(profile.name)，\(isSelected ? "已选择" : "未选择")")
-            .accessibilityHint(isSelectingProfiles ? "" : "在此账号独立的 Muse 会话中打开")
-            .accessibilityAddTraits(isSelected ? .isSelected : [])
-
-            // A tile's own pin, matching the list's actions menu: filling it pins
-            // the account to the top, tapping it again unpins.
-            if !isSelectingProfiles {
-                Button {
-                    store.togglePin(profile.id)
-                    Haptics.accountOpened()
-                } label: {
-                    Image(systemName: profile.pinnedAt != nil ? "pin.fill" : "pin")
-                        .font(.caption)
-                        .foregroundStyle(profile.pinnedAt != nil ? Color.orange : Color.secondary)
-                        .padding(7)
-                        .floatingCircle(tint: profile.pinnedAt != nil ? .orange : .white)
-                }
-                .buttonStyle(.plain)
-                .padding(8)
-                .accessibilityLabel(profile.pinnedAt != nil ? "取消置顶" : "置顶")
-            }
-
-            if !isSelectingProfiles {
-                HStack {
-                    Spacer()
-                    Button {
-                        Haptics.buttonTap()
-                        editNoteText = profile.note
-                        profileToEditNote = profile
-                    } label: {
-                        Image(systemName: "pencil")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .padding(7)
-                            .floatingCircle()
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("编辑备注")
-                }
-                .padding(8)
-            }
-        }
-        .contextMenu {
-            if !isSelectingProfiles {
-                profileActionMenuItems(profile)
-            }
+            },
+            onToggleFavorite: {
+                store.toggleFavorite(profile.id)
+                Haptics.accountOpened()
+            },
+            onTogglePin: {
+                store.togglePin(profile.id)
+                Haptics.accountOpened()
+            },
+            onEditNote: {
+                Haptics.buttonTap()
+                editNoteText = profile.note
+                profileToEditNote = profile
+            },
+            onToggleNoteExpansion: { toggleNoteExpansion(profile) },
+            onTogglePreviewExpansion: { togglePreviewExpansion(profile) }
+        ) {
+            profileActionMenuItems(profile)
         }
     }
 
