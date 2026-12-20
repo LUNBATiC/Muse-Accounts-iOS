@@ -337,6 +337,45 @@ struct VisitedPagesTextDocument: FileDocument {
     }
 }
 
+/// How recently a saved page was visited, or every saved page.
+private enum VisitedPageTimeRange: String, CaseIterable, Identifiable {
+    case all
+    case last7Days
+    case last30Days
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .all:
+            return "全部时间"
+        case .last7Days:
+            return "最近 7 天"
+        case .last30Days:
+            return "最近 30 天"
+        }
+    }
+
+    /// Days before now that still count, or nil when every page counts.
+    private var days: Int? {
+        switch self {
+        case .all:
+            return nil
+        case .last7Days:
+            return 7
+        case .last30Days:
+            return 30
+        }
+    }
+
+    /// Whether a page visited at this time is still listed.
+    func includes(_ visitedAt: Date) -> Bool {
+        guard let days else { return true }
+        guard let cutoff = Calendar.current.date(byAdding: .day, value: -days, to: Date()) else { return true }
+        return visitedAt >= cutoff
+    }
+}
+
 /// One site the saved pages use, with how many pages belong to it.
 private struct VisitedPageSite: Identifiable {
     let host: String
@@ -377,6 +416,8 @@ struct AllVisitedPagesSheet: View {
     @State private var searchText = ""
     /// The site the list is narrowed to, or nil for all sites.
     @State private var selectedHost: String?
+    /// How recently a page was visited, or all times.
+    @State private var selectedTimeRange = VisitedPageTimeRange.all
     @State private var exportDocument = VisitedPagesTextDocument()
     @State private var isExporting = false
     /// The saved page about to be removed after confirmation.
@@ -423,6 +464,7 @@ struct AllVisitedPagesSheet: View {
         let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]
         return allEntries.filter { entry in
             guard activeSelectedHost == nil || entry.page.host == activeSelectedHost else { return false }
+            guard selectedTimeRange.includes(entry.page.visitedAt) else { return false }
             guard !query.isEmpty else { return true }
             return entry.accountName.range(of: query, options: options) != nil
                 || entry.page.displayTitle.range(of: query, options: options) != nil
@@ -565,6 +607,25 @@ struct AllVisitedPagesSheet: View {
                     }
                     .disabled(allEntries.isEmpty)
                     .accessibilityLabel(activeSelectedHost.map { "筛选网站：\($0)" } ?? "筛选网站")
+                }
+                ToolbarItem(placement: .topBarLeading) {
+                    Menu {
+                        ForEach(VisitedPageTimeRange.allCases) { range in
+                            Button {
+                                selectedTimeRange = range
+                            } label: {
+                                Label(
+                                    range.title,
+                                    systemImage: selectedTimeRange == range ? "checkmark" : "hourglass"
+                                )
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "hourglass")
+                            .foregroundStyle(selectedTimeRange == .all ? Color.primary : Color.accentColor)
+                    }
+                    .disabled(allEntries.isEmpty)
+                    .accessibilityLabel("筛选访问时间：\(selectedTimeRange.title)")
                 }
                 ToolbarItem(placement: .bottomBar) {
                     Button("复制当前结果") {
