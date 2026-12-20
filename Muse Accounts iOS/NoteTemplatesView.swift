@@ -105,6 +105,15 @@ struct NoteTemplatesView: View {
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                 }
                                 .buttonStyle(.plain)
+                                let accountCount = profiles.filter { matches(template, profile: $0) }.count
+                                if accountCount > 0 {
+                                    Text("\(accountCount) 个账号")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                        .fixedSize()
+                                        .accessibilityLabel("有 \(accountCount) 个账号正在使用这条模板")
+                                }
                                 Button {
                                     store.duplicate(template.id)
                                 } label: {
