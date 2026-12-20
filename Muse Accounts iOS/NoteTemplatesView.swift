@@ -20,6 +20,7 @@ struct NoteTemplatesView: View {
     @State private var draggedTemplateID: UUID?
     @State private var draftText = ""
     @State private var searchText = ""
+    @State private var sortOrder = NoteTemplateSortOrder.custom
     @State private var exportDocument = VisitedPagesTextDocument()
     @State private var isExporting = false
     @State private var isImporting = false
@@ -34,6 +35,15 @@ struct NoteTemplatesView: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    Picker("排序方式", selection: $sortOrder) {
+                        ForEach(NoteTemplateSortOrder.allCases) { order in
+                            Text(order.title).tag(order)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                }
+
                 Section {
                     HStack(spacing: 8) {
                         Image(systemName: "magnifyingglass")
@@ -338,12 +348,30 @@ struct NoteTemplatesView: View {
     }
 
     /// The saved templates shown: everything while the search is empty, otherwise
-    /// only the templates whose text contains what was typed.
+    /// only the templates whose text contains what was typed. With 使用最多优先 they
+    /// sit busiest first, keeping the saved order when two counts are equal.
     private var filteredTemplates: [NoteTemplate] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return store.templates }
         let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]
-        return store.templates.filter { $0.text.range(of: query, options: options) != nil }
+        let matched = query.isEmpty
+            ? store.templates
+            : store.templates.filter { $0.text.range(of: query, options: options) != nil }
+        guard sortOrder == .mostUsed else { return matched }
+        var counts: [UUID: Int] = [:]
+        for template in matched {
+            counts[template.id] = profiles.filter { matches(template, profile: $0) }.count
+        }
+        return matched
+            .enumerated()
+            .sorted { first, second in
+                let firstCount = counts[first.element.id] ?? 0
+                let secondCount = counts[second.element.id] ?? 0
+                if firstCount != secondCount {
+                    return firstCount > secondCount
+                }
+                return first.offset < second.offset
+            }
+            .map(\.element)
     }
 
     /// True when the account's private note equals the template's text exactly.
@@ -377,6 +405,24 @@ struct NoteTemplatesView: View {
             isShowingImportAlert = true
         case .failure:
             break
+        }
+    }
+}
+
+/// How the template list is shown: the saved custom order, or the templates
+/// whose text the most accounts' notes match first.
+enum NoteTemplateSortOrder: String, CaseIterable, Identifiable {
+    case custom
+    case mostUsed
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .custom:
+            return "自定义顺序"
+        case .mostUsed:
+            return "使用最多优先"
         }
     }
 }
