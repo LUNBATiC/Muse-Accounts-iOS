@@ -141,10 +141,21 @@ enum WebDAVClient {
         }
     }
 
-    /// Trusts the new certificate the server now offers, for the next attempt.
+    /// Forgets the new certificate the server now offers, for the next attempt.
     static func trustChangedCertificate(_ change: CertificateChange) {
         WebDAVPinStore.save(change.fingerprint, for: change.key)
         WebDAVTrustState.shared.clearPending(for: change.key)
+    }
+
+    /// Whether any server's certificate is currently remembered on this device.
+    static var hasPinnedCertificate: Bool {
+        WebDAVPinStore.hasSavedFingerprint()
+    }
+
+    /// Forgets every remembered certificate, so the next connection asks again.
+    static func forgetTrustedCertificates() {
+        WebDAVPinStore.removeAll()
+        WebDAVTrustState.shared.clearPendingAll()
     }
 
     /// Keeps the old certificate pin when the user does not trust the new one.
@@ -301,6 +312,12 @@ private final class WebDAVTrustState {
         defer { lock.unlock() }
         pendingByKey[key] = nil
     }
+
+    func clearPendingAll() {
+        lock.lock()
+        defer { lock.unlock() }
+        pendingByKey.removeAll()
+    }
 }
 
 /// Keeps the SHA-256 fingerprint of each WebDAV host's certificate in the keychain.
@@ -339,6 +356,27 @@ private enum WebDAVPinStore {
         add[kSecValueData as String] = Data(fingerprint.utf8)
         add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         SecItemAdd(add as CFDictionary, nil)
+    }
+
+    /// Whether at least one host's certificate is remembered.
+    static func hasSavedFingerprint() -> Bool {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecReturnAttributes as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+        var result: AnyObject?
+        return SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess
+    }
+
+    /// Removes every remembered fingerprint under this service.
+    static func removeAll() {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service
+        ]
+        SecItemDelete(query as CFDictionary)
     }
 }
 
