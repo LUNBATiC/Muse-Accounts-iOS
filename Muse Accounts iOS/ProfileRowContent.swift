@@ -123,10 +123,29 @@ struct ProfileRowContent: View {
         return min(max(value, 0), 1)
     }
 
+    /// 用量颜色：0% 绿色，过半转黄，75% 转橙，满额深红，中间平滑过渡。
     private func quotaColor(_ percent: Double) -> Color {
-        if percent > 0.8 { return .red }
-        if percent >= 0.5 { return .yellow }
-        return .green
+        let value = min(max(percent, 0), 1)
+        let stops: [(position: Double, red: Double, green: Double, blue: Double)] = [
+            (0.00, 0.20, 0.78, 0.35),
+            (0.50, 0.98, 0.82, 0.20),
+            (0.75, 0.97, 0.55, 0.16),
+            (1.00, 0.78, 0.12, 0.12)
+        ]
+        for index in 0..<(stops.count - 1) {
+            let start = stops[index]
+            let end = stops[index + 1]
+            if value <= end.position {
+                let span = max(end.position - start.position, 0.001)
+                let progress = (value - start.position) / span
+                return Color(
+                    red: start.red + (end.red - start.red) * progress,
+                    green: start.green + (end.green - start.green) * progress,
+                    blue: start.blue + (end.blue - start.blue) * progress
+                )
+            }
+        }
+        return Color(red: 0.78, green: 0.12, blue: 0.12)
     }
 
     private func quotaRing(_ percent: Double) -> some View {
@@ -157,7 +176,8 @@ struct ProfileRowContent: View {
             Text(text)
                 .font(.system(size: AppDesignTokens.timestampSize))
                 .foregroundStyle(.secondary)
-                .lineLimit(1)
+                .lineLimit(2)
+                .minimumScaleFactor(0.85)
                 .accessibilityLabel("额度：\(text)")
         }
     }

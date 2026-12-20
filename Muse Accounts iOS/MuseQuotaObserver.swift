@@ -22,6 +22,8 @@ enum MuseQuotaObserver {
           const KEYWORDS = \#(keywords);
           const UNIT = /(%|\/|小时|分钟|次|条|天|积分|点|h\b|hr|m\b|min|hour|minute|message|credit|token)/i;
           const BAD_END = /[。！？?!，,；;]$/;
+          const PLAN = /(免费版|免费|试用|体验|会员|专业版|基础版|标准版|高级版|套餐|pro\b|plus\b|team|enterprise)/i;
+          const RESET = /(重置|刷新|恢复|到期|过期|周期|每日|每周|每月|下周|明天|今天|resets?|renews?|next)/i;
           let lastSent = "";
           let timer = null;
           let lastRun = 0;
@@ -47,23 +49,58 @@ enum MuseQuotaObserver {
             return true;
           }
 
+          // 「已使用」这样的标签自己不含数字，数字在下一行（常见于大号百分比）。
+          function labelWithNumber(lines, i) {
+            const line = lines[i] || "";
+            if (line.length > 12 || !hasKeyword(line) || /[0-9]/.test(line)) return null;
+            const next = lines[i + 1] || "";
+            if (!next || next.length > 10 || !/[0-9]/.test(next)) return null;
+            const merged = line + " " + next;
+            return merged.length <= 40 ? { text: merged, end: i + 1 } : null;
+          }
+
           function readQuota() {
             const raw = document.body.innerText || "";
             if (!raw) return "";
-            const lines = raw.split(/\r?\n/);
+            const lines = raw.split(/\r?\n/).map(normalize);
             const limit = Math.min(lines.length, 4000);
             for (let i = 0; i < limit; i++) {
-              const line = normalize(lines[i]);
+              const line = lines[i];
               if (!line) continue;
-              if (looksLikeLabel(line)) return line;
-              // 「已使用」这样的标签自己不含数字，数字在下一行（常见于大号百分比）。
-              if (line.length <= 12 && hasKeyword(line) && !/[0-9]/.test(line)) {
-                const next = normalize(lines[i + 1] || "");
-                if (next && next.length <= 10 && /[0-9]/.test(next)) {
-                  const merged = line + " " + next;
-                  if (merged.length <= 40) return merged;
+              let core = "";
+              let end = i;
+              if (looksLikeLabel(line)) {
+                core = line;
+              } else {
+                const paired = labelWithNumber(lines, i);
+                if (paired) {
+                  core = paired.text;
+                  end = paired.end;
                 }
               }
+              if (!core) continue;
+
+              // 把同一块用量信息拼成一行：套餐名、用量、重置时间。
+              const parts = [];
+              for (let p = i - 1; p >= Math.max(0, i - 2); p--) {
+                const prev = lines[p] || "";
+                if (PLAN.test(prev) && prev.length <= 14 && !/[0-9]/.test(prev)) {
+                  parts.unshift(prev);
+                } else {
+                  break;
+                }
+              }
+              parts.push(core);
+              for (let n = end + 1; n <= Math.min(limit - 1, end + 2); n++) {
+                const next = lines[n] || "";
+                if (RESET.test(next) && /[0-9]/.test(next) && next.length <= 30) {
+                  parts.push(next);
+                } else {
+                  break;
+                }
+              }
+              const text = parts.join("，");
+              if (text.length <= 90) return text;
             }
             return "";
           }
