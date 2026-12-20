@@ -32,6 +32,8 @@ struct NoteTemplatesView: View {
     @State private var cleanupAlertTitle = ""
     @State private var cleanupAlertMessage = ""
     @State private var isShowingCleanupAlert = false
+    @State private var isShowingCopiedNotice = false
+    @State private var copiedNoticeToken: UUID?
 
     var body: some View {
         NavigationStack {
@@ -151,7 +153,11 @@ struct NoteTemplatesView: View {
                         }
                     }
                 } footer: {
-                    Text("模板只保存在这台设备上，编辑备注时可从模板菜单填入。现在有 \(store.templates.count) 条模板。")
+                    if isShowingCopiedNotice {
+                        Text("已复制全部 \(store.templates.count) 条模板文字到剪贴板。")
+                    } else {
+                        Text("模板只保存在这台设备上，编辑备注时可从模板菜单填入。现在有 \(store.templates.count) 条模板。")
+                    }
                 }
             }
             .navigationTitle("备注模板")
@@ -173,6 +179,15 @@ struct NoteTemplatesView: View {
                         Image(systemName: "plus")
                     }
                     .accessibilityLabel("新建模板")
+                }
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        copyAllTemplates()
+                    } label: {
+                        Image(systemName: "doc.on.clipboard")
+                    }
+                    .disabled(store.templates.isEmpty)
+                    .accessibilityLabel("复制全部模板文字")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
@@ -363,6 +378,37 @@ struct NoteTemplatesView: View {
         }
         let remaining = store.templates.count - count
         return "有 \(count) 条模板没有任何账号的备注在使用。确认后只删除这些模板，仍被使用的 \(remaining) 条模板、账号备注、资料、设置和 Muse 会话都不会改变。"
+    }
+
+    /// Copies every saved template's text to the clipboard, one per line, and
+    /// shows a short confirmation. No template or account note changes.
+    private func copyAllTemplates() {
+        guard !store.templates.isEmpty else { return }
+        let text = store.templates
+            .map { flattened($0.text) }
+            .joined(separator: "\n")
+        UIPasteboard.general.string = text
+        Haptics.buttonTap()
+        let token = UUID()
+        copiedNoticeToken = token
+        withAnimation {
+            isShowingCopiedNotice = true
+        }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2))
+            guard copiedNoticeToken == token else { return }
+            copiedNoticeToken = nil
+            withAnimation {
+                isShowingCopiedNotice = false
+            }
+        }
+    }
+
+    /// Keeps each template on one copied line even with line breaks inside.
+    private func flattened(_ text: String) -> String {
+        text.replacingOccurrences(of: "\r\n", with: " ")
+            .replacingOccurrences(of: "\r", with: " ")
+            .replacingOccurrences(of: "\n", with: " ")
     }
 
     /// True while the search narrows the template list.
