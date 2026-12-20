@@ -20,7 +20,7 @@ struct NoteTemplatesView: View {
     @State private var isShowingUsage = false
     @State private var draggedTemplateID: UUID?
     @State private var draftText = ""
-    @State private var searchText = ""
+    @AppStorage(NoteTemplateSearchMemory.storageKey) private var searchText = ""
     @AppStorage(NoteTemplateSortOrder.storageKey) private var storedSortOrder = NoteTemplateSortOrder.custom.rawValue
     @AppStorage(NoteTemplateUsageFilter.storageKey) private var storedUsageFilter = NoteTemplateUsageFilter.all.rawValue
     @State private var exportDocument = VisitedPagesTextDocument()
@@ -613,6 +613,12 @@ enum NoteTemplateSortOrder: String, CaseIterable, Identifiable {
             return "使用最多优先"
         }
     }
+}
+
+/// Remembers the search text typed in the 备注模板 sheet, so the list opens
+/// narrowed the same way next time and clearing it shows every template again.
+enum NoteTemplateSearchMemory {
+    static let storageKey = "muse-accounts:ios:note-template-search:v1"
 }
 
 /// Reorders the saved note templates as one is dragged over another, saving the
