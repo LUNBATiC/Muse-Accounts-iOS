@@ -10,6 +10,8 @@ struct AccountListSettingsView: View {
     @Binding var isPrivacyLockEnabled: Bool
 
     let isPrivacyLockAvailable: Bool
+    let isICloudAvailable: Bool
+    let keychainBackupFailed: Bool
     /// Accounts that currently hold a cached latest message.
     let accountsWithPreviewCount: Int
     /// When the newest cached latest message arrived, across every account.
@@ -280,6 +282,14 @@ struct AccountListSettingsView: View {
                 }
 
                 Section {
+                    LabeledContent("iCloud 备份") {
+                        Text(isICloudAvailable ? "可用" : "当前不可用")
+                    }
+                    if keychainBackupFailed {
+                        Label("本机钥匙串备份失败，请检查设备钥匙串是否可用。", systemImage: "exclamationmark.triangle")
+                            .font(.footnote)
+                            .foregroundStyle(.orange)
+                    }
                     LabeledContent("版本") {
                         Text(appVersion)
                     }

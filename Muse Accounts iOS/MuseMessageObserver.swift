@@ -59,13 +59,15 @@ enum MuseMessageObserver {
 
       function scheduleUpdate() {
         clearTimeout(debounceTimer);
-        debounceTimer = setTimeout(reportLatestMessage, 350);
+        debounceTimer = setTimeout(reportLatestMessage, 800);
       }
 
       // The page is laid out below the status bar by the app itself, so Muse's own
       // top bar and avatar clear the Dynamic Island without any script-side shifting.
+      // Watch only the conversation area when one exists, falling back to the body.
       const observer = new MutationObserver(scheduleUpdate);
-      observer.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+      const root = document.querySelector("main") || document.body || document.documentElement;
+      observer.observe(root, { childList: true, subtree: true, characterData: true });
       scheduleUpdate();
     })();
     """#

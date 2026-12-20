@@ -8,6 +8,9 @@ final class ProfileStore: ObservableObject {
     /// Changes only when something other than a cached message preview changes,
     /// so a streaming reply no longer triggers a cloud upload for every message.
     @Published private(set) var contentVersion = 0
+    /// Set once at launch when the saved list file could not be decoded, so the
+    /// list can tell the user the bad file was kept aside.
+    @Published var loadNotice: String?
 
     private let storageKey = "muse-accounts:profiles:v1"
     private let storageURL = FileManager.default
@@ -575,10 +578,24 @@ final class ProfileStore: ObservableObject {
     }
 
     private func loadProfiles() {
-        if let data = try? Data(contentsOf: storageURL),
-           let storedProfiles = try? JSONDecoder().decode([MuseProfile].self, from: data) {
-            profiles = storedProfiles
-            loadAvatarFiles()
+        if let data = try? Data(contentsOf: storageURL) {
+            if let storedProfiles = try? JSONDecoder().decode([MuseProfile].self, from: data) {
+                profiles = storedProfiles
+                loadAvatarFiles()
+                return
+            }
+            // A file that exists but cannot be read is kept aside, never deleted,
+            // so the list starts empty instead of silently losing the broken copy.
+            let formatter = DateFormatter()
+            formatter.dateFormat = "yyyy-MM-dd-HHmmss"
+            let corruptName = "muse-accounts-profiles-v1-corrupt-\(formatter.string(from: Date())).json"
+            let destination = storageURL.deletingLastPathComponent().appendingPathComponent(corruptName)
+            do {
+                try FileManager.default.moveItem(at: storageURL, to: destination)
+                loadNotice = "本地资料文件已损坏，已改名保留为 \(corruptName)，并继续以空列表启动。"
+            } catch {
+                loadNotice = "本地资料文件已损坏，无法读取也无法改名保留。"
+            }
             return
         }
 

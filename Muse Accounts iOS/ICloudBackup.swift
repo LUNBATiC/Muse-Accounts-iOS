@@ -12,7 +12,31 @@ enum ICloudBackup {
         let visitedPages: [String: [VisitedPage]]?
     }
 
+    private static let availabilityLock = NSLock()
+    private static var cachedAvailability: Bool?
+
+    /// The last known answer to whether iCloud Drive is usable, so UI reads do
+    /// not wait on the network. `refreshAvailability()` updates it off the main thread.
     static var isAvailable: Bool {
+        if let cached = cachedAvailability {
+            return cached
+        }
+        let value = checkAvailability()
+        cachedAvailability = value
+        return value
+    }
+
+    /// Computes the iCloud availability off the main thread and caches it.
+    static func refreshAvailability() {
+        DispatchQueue.global(qos: .utility).async {
+            let value = checkAvailability()
+            availabilityLock.lock()
+            cachedAvailability = value
+            availabilityLock.unlock()
+        }
+    }
+
+    private static func checkAvailability() -> Bool {
         backupURL != nil
     }
 
@@ -49,10 +73,33 @@ enum ICloudBackup {
         }
     }
 
+    enum LoadOutcome {
+        case none
+        case decoded(Contents)
+        /// A backup file exists but could not be decoded.
+        case corrupt
+    }
+
     static func load() -> Contents? {
         guard let url = backupURL, let data = try? Data(contentsOf: url) else { return nil }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         return try? decoder.decode(Contents.self, from: data)
+    }
+
+    /// Tells "there is no backup" apart from "the backup file could not be read".
+    static func loadOutcome() -> LoadOutcome {
+        guard let url = backupURL, FileManager.default.fileExists(atPath: url.path) else {
+            return .none
+        }
+        guard let data = try? Data(contentsOf: url) else {
+            return .corrupt
+        }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        guard let contents = try? decoder.decode(Contents.self, from: data) else {
+            return .corrupt
+        }
+        return .decoded(contents)
     }
 }

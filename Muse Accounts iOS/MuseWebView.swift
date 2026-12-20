@@ -52,9 +52,11 @@ final class MuseWebViewControls: ObservableObject {
         return true
     }
 
-    /// Opens a page in this account's own page, keeping its session.
+    /// Opens a page in this account's own page, keeping its session. Only
+    /// validated https addresses are opened.
     func openAddress(_ address: String) {
-        guard let webView, let url = URL(string: address) else { return }
+        guard let webView, let validAddress = MuseSite.validated(address),
+              let url = URL(string: validAddress) else { return }
         loadError = nil
         progress = 0
         webView.load(URLRequest(url: url, cachePolicy: .useProtocolCachePolicy))
@@ -694,6 +696,7 @@ private struct MusePageStatusOverlay: View {
     @State private var findMatchCount = 0
     @State private var findMatchIndex = 0
     @FocusState private var isFindFieldFocused: Bool
+    @State private var findDebounceTask: Task<Void, Never>?
 
     init(controls: MuseWebViewControls, profile: MuseProfile, onExit: @escaping () -> Void) {
         self.controls = controls
@@ -986,9 +989,14 @@ private struct MusePageStatusOverlay: View {
 
     private func runFind() {
         let query = findQuery
-        Task {
+        // Debounce typing so a long conversation is not searched for every keystroke.
+        findDebounceTask?.cancel()
+        findDebounceTask = Task {
+            try? await Task.sleep(for: .milliseconds(200))
+            guard !Task.isCancelled else { return }
             guard !query.isEmpty else {
                 await controls.clearFindHighlights()
+                guard findQuery == query else { return }
                 findMatchCount = 0
                 findMatchIndex = 0
                 return

@@ -113,6 +113,7 @@ struct ContentView: View {
     @AppStorage("muse-accounts:ios:last-sync-date:v1") private var lastSyncTimestamp = 0.0
     @AppStorage("muse-accounts:ios:last-known-profile-count:v1") private var lastKnownProfileCount = 0
     @AppStorage("muse-accounts:ios:sync-message-previews:v1") private var syncsMessagePreviews = true
+    @AppStorage("muse-accounts:ios:keychain-backup-failed:v1") private var keychainBackupFailed = false
     @State private var isHidingInSwitcher = false
 
     private var selectedGroup: String? {
@@ -658,6 +659,11 @@ struct ContentView: View {
             }
             authenticateForLockIfNeeded()
             startSyncRetryMonitor()
+            ICloudBackup.refreshAvailability()
+            if let notice = store.loadNotice {
+                batchFavoriteMessage = notice
+                store.loadNotice = nil
+            }
             await automaticSyncOnLaunch()
         }
         .onChange(of: store.contentVersion) { _, _ in
@@ -981,6 +987,8 @@ struct ContentView: View {
                 storedMessagePreviewLength: $storedMessagePreviewLength,
                 isPrivacyLockEnabled: $isPrivacyLockEnabled,
                 isPrivacyLockAvailable: ProfilePrivacyLock.isAvailable,
+                isICloudAvailable: ICloudBackup.isAvailable,
+                keychainBackupFailed: keychainBackupFailed,
                 accountsWithPreviewCount: visiblePreviewCount,
                 newestPreviewAt: newestPreviewAt,
                 accountProfiles: store.profiles,
@@ -2924,15 +2932,31 @@ struct ContentView: View {
         guard store.profiles.isEmpty else { return }
         // Reading iCloud can wait on the network, so it stays off the main thread
         // and never holds up the first screen.
-        let contents = await Task.detached(priority: .utility) {
-            ICloudBackup.load() ?? KeychainBackup.load()
+        let outcome = await Task.detached(priority: .utility) {
+            ICloudBackup.loadOutcome()
         }.value
+        var contents: ICloudBackup.Contents?
+        switch outcome {
+        case .decoded(let decoded):
+            contents = decoded
+        case .corrupt:
+            // A backup exists but cannot be read; tell the user apart from "no backup".
+            syncStatusMessage = "iCloud 备份文件无法读取，已尝试本机钥匙串备份"
+        case .none:
+            break
+        }
+        if contents == nil {
+            contents = await Task.detached(priority: .utility) {
+                KeychainBackup.load()
+            }.value
+        }
         guard let contents, !contents.profiles.isEmpty else { return }
         store.restoreFromCloud(contents.profiles)
         if let settings = contents.settings {
             applyImportedSettings(settings)
         }
         restoreCloudVisitedPages(contents, profiles: contents.profiles)
+        batchFavoriteMessage = "已从备份恢复 \(contents.profiles.count) 个账号"
     }
 
     /// Gives a backup's saved pages back to the accounts it restored.
@@ -2956,11 +2980,14 @@ struct ContentView: View {
             visitedPages: visitedPages
         )
         if !savedToCloud {
-            _ = KeychainBackup.save(
+            let savedToKeychain = KeychainBackup.save(
                 profiles: store.profiles,
                 settings: currentAppSettingsBackup,
                 visitedPages: visitedPages
             )
+            keychainBackupFailed = !savedToKeychain
+        } else {
+            keychainBackupFailed = false
         }
     }
 
