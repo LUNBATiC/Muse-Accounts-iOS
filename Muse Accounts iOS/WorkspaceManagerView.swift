@@ -4,7 +4,7 @@ struct WorkspaceManagerView: View {
     @ObservedObject var store: ProfileStore
     @Environment(\.dismiss) private var dismiss
 
-    @AppStorage("muse-accounts:ios:group-order:v1") private var storedGroupOrder = "[]"
+    @AppStorage(WorkspaceOrdering.storageKey) private var storedGroupOrder = "[]"
     @State private var groupToRename: String?
     @State private var renamedGroupName = ""
     @State private var groupPendingDeletion: String?
@@ -12,22 +12,7 @@ struct WorkspaceManagerView: View {
     @State private var searchText = ""
 
     private var groups: [String] {
-        let all = Array(Set(store.profiles.map(\.group).filter { !$0.isEmpty }))
-        let saved = (try? JSONDecoder().decode([String].self, from: Data(storedGroupOrder.utf8))) ?? []
-        return all.sorted { first, second in
-            let firstIndex = saved.firstIndex(of: first)
-            let secondIndex = saved.firstIndex(of: second)
-            switch (firstIndex, secondIndex) {
-            case let (.some(a), .some(b)):
-                return a < b
-            case (.some, .none):
-                return true
-            case (.none, .some):
-                return false
-            case (.none, .none):
-                return first.localizedStandardCompare(second) == .orderedAscending
-            }
-        }
+        WorkspaceOrdering.names(from: store.profiles, storedOrder: storedGroupOrder)
     }
 
     /// The groups the search field lets through, in the same order.
@@ -39,8 +24,7 @@ struct WorkspaceManagerView: View {
     }
 
     private func saveOrder(_ names: [String]) {
-        guard let data = try? JSONEncoder().encode(names),
-              let text = String(data: data, encoding: .utf8) else { return }
+        guard let text = WorkspaceOrdering.encode(names) else { return }
         storedGroupOrder = text
     }
 
@@ -162,7 +146,7 @@ struct WorkspaceManagerView: View {
                     if let groupToRename {
                         let newName = renamedGroupName.trimmingCharacters(in: .whitespacesAndNewlines)
                         if !newName.isEmpty, newName != groupToRename {
-                            var saved = (try? JSONDecoder().decode([String].self, from: Data(storedGroupOrder.utf8))) ?? []
+                            var saved = WorkspaceOrdering.decode(storedGroupOrder)
                             if let index = saved.firstIndex(of: groupToRename) {
                                 saved[index] = newName
                                 saveOrder(saved)

@@ -224,8 +224,7 @@ struct ContentView: View {
     }
 
     private var groups: [String] {
-        Array(Set(store.profiles.map(\.group).filter { !$0.isEmpty }))
-            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        WorkspaceOrdering.names(from: store.profiles, storedOrder: storedGroupOrder)
     }
 
     private var siteHosts: [String] {
@@ -4278,12 +4277,11 @@ struct ContentView: View {
     }
 
     private var importWorkspaceOptions: [String] {
-        Array(Set(pendingImportProfiles.map(\.group)))
-            .sorted { first, second in
-                if first.isEmpty { return false }
-                if second.isEmpty { return true }
-                return first.localizedStandardCompare(second) == .orderedAscending
-            }
+        WorkspaceOrdering.sorted(
+            Array(Set(pendingImportProfiles.map(\.group))),
+            storedOrder: storedGroupOrder,
+            unnamedLast: true
+        )
     }
 
     private var importWorkspaceCounts: [String: Int] {
