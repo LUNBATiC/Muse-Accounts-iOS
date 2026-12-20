@@ -257,8 +257,7 @@ struct RoomView: View {
                                 cornerRadius: 18,
                                 shadowOpacity: 0.16,
                                 shadowRadius: 8,
-                                shadowOffsetY: 3,
-                                shimmerSeed: turn.round
+                                shadowOffsetY: 3
                             )
                             .id(turn.id)
                         }

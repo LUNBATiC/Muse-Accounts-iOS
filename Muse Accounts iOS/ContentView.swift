@@ -2468,7 +2468,6 @@ struct ContentView: View {
         let card = profileRow(profile)
             .padding(.vertical, usesCompactCards ? 4 : 10)
             .glassSurface(
-                shimmerSeed: seed,
                 glow: isSelected ? Color.accentColor : nil
             )
             .scaleEffect(isDragged ? 1.035 : 1)
@@ -2542,7 +2541,6 @@ struct ContentView: View {
     private func profileTileContent(_ profile: MuseProfile) -> some View {
         ProfileTileContent(
             profile: profile,
-            seed: cardSeed(profile),
             isSelectingProfiles: isSelectingProfiles,
             isSelected: selectedProfileIDs.contains(profile.id),
             isInUse: navigationPath.last == profile.id,

@@ -1,20 +1,16 @@
 import SwiftUI
 
 /// The single glass treatment used by anything that should look like an account
-/// card: clear glass over a deep tint, a lit top edge, a diagonal rim, a soft
-/// glint that drifts across on its own timing, and a layered shadow that lets
-/// the card float above the backdrop. Everything that tints the card sits behind
-/// its content, so the avatar, name and text on top stay fully sharp.
+/// card: clear glass over a deep tint, a lit top edge, a diagonal rim and a layered
+/// shadow that lets the card float above the backdrop. Everything that tints the card
+/// sits behind its content, so the avatar, name and text on top stay fully sharp.
+/// It has no moving parts, which keeps the cards cool and the battery quiet.
 struct GlassSurfaceModifier: ViewModifier {
     var cornerRadius: CGFloat = 24
     var shadowOpacity: Double = 0.42
     var shadowRadius: CGFloat = 22
     var shadowOffsetY: CGFloat = 12
-    var shimmerSeed: Int = 0
     var glow: Color? = nil
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var isShimmering = false
 
     func body(content: Content) -> some View {
         content
@@ -56,28 +52,6 @@ struct GlassSurfaceModifier: ViewModifier {
                                 endPoint: .center
                             )
                         )
-
-                    GeometryReader { geometry in
-                        LinearGradient(
-                            stops: [
-                                .init(color: .clear, location: 0),
-                                .init(color: .white.opacity(glintOpacity * 0.16), location: 0.34),
-                                .init(color: .white.opacity(glintOpacity), location: 0.5),
-                                .init(color: .white.opacity(glintOpacity * 0.16), location: 0.66),
-                                .init(color: .clear, location: 1)
-                            ],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        )
-                        .frame(
-                            width: geometry.size.width * glintWidthRatio,
-                            height: geometry.size.height * 2.2
-                        )
-                        .shadow(color: .white.opacity(glintOpacity * 0.75), radius: 16)
-                        .rotationEffect(.degrees(glintAngle))
-                        .offset(x: glintOffset(for: geometry.size.width))
-                        .blendMode(.plusLighter)
-                    }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
             }
@@ -104,20 +78,6 @@ struct GlassSurfaceModifier: ViewModifier {
                         .allowsHitTesting(false)
                 }
             }
-            .onAppear {
-                guard !reduceMotion, !isShimmering else { return }
-                // Each card gets its own phase, speed and direction, so the glints
-                // never sweep in perfect lockstep.
-                let phase = Double(seedValue % 100) / 100
-                let duration = 2.6 + phase * 1.8
-                withAnimation(
-                    .easeInOut(duration: duration)
-                    .repeatForever(autoreverses: false)
-                    .delay(phase * duration)
-                ) {
-                    isShimmering = true
-                }
-            }
             .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
             .shadow(color: .black.opacity(shadowOpacity), radius: shadowRadius, x: 0, y: shadowOffsetY)
             .shadow(color: .black.opacity(0.22), radius: 4, x: 0, y: 2)
@@ -127,32 +87,6 @@ struct GlassSurfaceModifier: ViewModifier {
                 x: 0,
                 y: glow == nil ? -1 : 3
             )
-    }
-
-    /// 扫光按卡片种子取自己的角度、宽度、亮度与方向，走向不整齐。
-    private var seedValue: Int { abs(shimmerSeed) }
-
-    private var glintAngle: Double {
-        let degrees = 22 + Double(seedValue % 7) * 9
-        return seedValue % 2 == 0 ? -degrees : degrees
-    }
-
-    private var glintWidthRatio: CGFloat {
-        0.20 + CGFloat(seedValue % 4) * 0.05
-    }
-
-    private var glintOpacity: Double {
-        0.62 + Double(seedValue % 4) * 0.10
-    }
-
-    private var glintSweepsRight: Bool {
-        (seedValue / 2) % 2 == 0
-    }
-
-    private func glintOffset(for width: CGFloat) -> CGFloat {
-        let distance = width * 1.1
-        let target = glintSweepsRight ? distance : -distance
-        return isShimmering ? target : -target
     }
 }
 
@@ -189,7 +123,6 @@ extension View {
         shadowOpacity: Double = 0.42,
         shadowRadius: CGFloat = 22,
         shadowOffsetY: CGFloat = 12,
-        shimmerSeed: Int = 0,
         glow: Color? = nil
     ) -> some View {
         modifier(
@@ -198,7 +131,6 @@ extension View {
                 shadowOpacity: shadowOpacity,
                 shadowRadius: shadowRadius,
                 shadowOffsetY: shadowOffsetY,
-                shimmerSeed: shimmerSeed,
                 glow: glow
             )
         )

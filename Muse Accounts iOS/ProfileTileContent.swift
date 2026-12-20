@@ -6,7 +6,6 @@ import SwiftUI
 /// and edit-note buttons and long-press actions menu.
 struct ProfileTileContent<MenuContent: View>: View {
     let profile: MuseProfile
-    let seed: Int
     let isSelectingProfiles: Bool
     let isSelected: Bool
     let isInUse: Bool
@@ -25,7 +24,6 @@ struct ProfileTileContent<MenuContent: View>: View {
 
     init(
         profile: MuseProfile,
-        seed: Int,
         isSelectingProfiles: Bool,
         isSelected: Bool,
         isInUse: Bool,
@@ -43,7 +41,6 @@ struct ProfileTileContent<MenuContent: View>: View {
         @ViewBuilder menuContent: @escaping () -> MenuContent
     ) {
         self.profile = profile
-        self.seed = seed
         self.isSelectingProfiles = isSelectingProfiles
         self.isSelected = isSelected
         self.isInUse = isInUse
@@ -180,7 +177,6 @@ struct ProfileTileContent<MenuContent: View>: View {
                 .padding(.vertical, 14)
                 .padding(.horizontal, 8)
                 .glassSurface(
-                    shimmerSeed: seed,
                     glow: isSelected ? Color.accentColor : nil
                 )
             }
