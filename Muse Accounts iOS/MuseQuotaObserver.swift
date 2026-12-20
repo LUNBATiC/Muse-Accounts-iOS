@@ -20,10 +20,11 @@ enum MuseQuotaObserver {
           if (!handler || !document.body) return;
 
           const KEYWORDS = \#(keywords);
-          const UNIT = /(%|\/|小时|分钟|次|条|天|积分|点|h\b|hr|m\b|min|hour|minute|message|credit|token)/i;
+          const UNIT = /(%|\/|小时|分钟|次|条|天|积分|点|h\b|hr|m\b|min|hour|minute|message|credit|token|词元)/i;
           const BAD_END = /[。！？?!，,；;]$/;
           const PLAN = /(免费版|免费|试用|体验|会员|专业版|基础版|标准版|高级版|套餐|pro\b|plus\b|team|enterprise)/i;
           const RESET = /(重置|刷新|恢复|到期|过期|周期|每日|每周|每月|下周|明天|今天|resets?|renews?|next)/i;
+          const BULLET = /^[\s\-•·*]+/;
           let lastSent = "";
           let timer = null;
           let lastRun = 0;
@@ -41,7 +42,7 @@ enum MuseQuotaObserver {
           }
 
           function looksLikeLabel(line) {
-            if (!line || line.length < 3 || line.length > 40) return false;
+            if (!line || line.length < 3 || line.length > 60) return false;
             if (!/[0-9]/.test(line)) return false;
             if (!hasKeyword(line)) return false;
             if (!UNIT.test(line)) return false;
@@ -49,14 +50,23 @@ enum MuseQuotaObserver {
             return true;
           }
 
+          // 用量这一块里的任意一行：带关键词的数字行，或只有套餐名的短行。
+          function isQuotaLine(line) {
+            if (!line || line.length > 80) return false;
+            if (BAD_END.test(line)) return false;
+            if (PLAN.test(line) && line.length <= 14) return true;
+            const hasNumber = /[0-9]/.test(line);
+            const hasWord = hasKeyword(line) || RESET.test(line);
+            if (!hasNumber || !hasWord) return false;
+            return UNIT.test(line) || hasKeyword(line);
+          }
+
           // 「已使用」这样的标签自己不含数字，数字在下一行（常见于大号百分比）。
-          function labelWithNumber(lines, i) {
-            const line = lines[i] || "";
-            if (line.length > 12 || !hasKeyword(line) || /[0-9]/.test(line)) return null;
-            const next = lines[i + 1] || "";
-            if (!next || next.length > 10 || !/[0-9]/.test(next)) return null;
-            const merged = line + " " + next;
-            return merged.length <= 40 ? { text: merged, end: i + 1 } : null;
+          function isLabelOnly(line, next) {
+            if (!line || line.length > 14) return false;
+            if (/[0-9]/.test(line)) return false;
+            if (!hasKeyword(line)) return false;
+            return !!next && next.length <= 12 && /[0-9]/.test(next);
           }
 
           function readQuota() {
@@ -64,45 +74,59 @@ enum MuseQuotaObserver {
             if (!raw) return "";
             const lines = raw.split(/\r?\n/).map(normalize);
             const limit = Math.min(lines.length, 4000);
+
+            // 页面上的用量往往拆成好几行（套餐、已使用、额外额度、重置时间），
+            // 所以把相邻的用量行拼成一块，再挑内容最全的一块，而不是拿第一行就走。
+            const blocks = [];
+            let current = [];
             for (let i = 0; i < limit; i++) {
               const line = lines[i];
-              if (!line) continue;
-              let core = "";
-              let end = i;
-              if (looksLikeLabel(line)) {
-                core = line;
-              } else {
-                const paired = labelWithNumber(lines, i);
-                if (paired) {
-                  core = paired.text;
-                  end = paired.end;
-                }
+              const next = lines[i + 1] || "";
+              if (isQuotaLine(line)) {
+                const cleaned = line.replace(BULLET, "").trim();
+                if (cleaned) current.push(cleaned);
+              } else if (isLabelOnly(line, next)) {
+                current.push((line + " " + next).trim());
+                i += 1;
+              } else if (current.length > 0) {
+                blocks.push(current);
+                current = [];
               }
-              if (!core) continue;
-
-              // 把同一块用量信息拼成一行：套餐名、用量、重置时间。
-              const parts = [];
-              for (let p = i - 1; p >= Math.max(0, i - 2); p--) {
-                const prev = lines[p] || "";
-                if (PLAN.test(prev) && prev.length <= 14 && !/[0-9]/.test(prev)) {
-                  parts.unshift(prev);
-                } else {
-                  break;
-                }
-              }
-              parts.push(core);
-              for (let n = end + 1; n <= Math.min(limit - 1, end + 2); n++) {
-                const next = lines[n] || "";
-                if (RESET.test(next) && /[0-9]/.test(next) && next.length <= 30) {
-                  parts.push(next);
-                } else {
-                  break;
-                }
-              }
-              const text = parts.join("，");
-              if (text.length <= 90) return text;
             }
-            return "";
+            if (current.length > 0) blocks.push(current);
+            if (blocks.length === 0) return "";
+
+            let best = "";
+            let bestScore = -1;
+            for (let b = 0; b < blocks.length; b++) {
+              const seen = {};
+              const parts = [];
+              for (let p = 0; p < blocks[b].length; p++) {
+                const part = blocks[b][p];
+                if (seen[part]) continue;
+                seen[part] = true;
+                parts.push(part);
+              }
+              if (parts.length === 0) continue;
+
+              let text = parts.join("，");
+              if (text.length > 160) {
+                text = text.slice(0, 160);
+                const cut = text.lastIndexOf("，");
+                if (cut > 40) text = text.slice(0, cut);
+              }
+
+              let score = text.length + parts.length * 8;
+              if (RESET.test(text)) score += 40;
+              if (PLAN.test(text)) score += 20;
+              if (/%/.test(text)) score += 15;
+              if (text.length > 12) score += 10;
+              if (score > bestScore) {
+                bestScore = score;
+                best = text;
+              }
+            }
+            return best;
           }
 
           function report() {
