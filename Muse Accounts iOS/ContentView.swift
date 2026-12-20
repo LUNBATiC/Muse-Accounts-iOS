@@ -431,6 +431,19 @@ struct ContentView: View {
         store.profiles.compactMap(\.latestMessagePreviewUpdatedAt).max()
     }
 
+    /// 外接键盘上 ⌘1…⌘9 直接打开列表里的第 1–9 个账号，iPad 上换号不用点。
+    private var accountSwitcherShortcuts: some View {
+        ForEach(Array(visibleProfiles.prefix(9).enumerated()), id: \.element.id) { index, profile in
+            Button(profile.name) {
+                openAccount(profile.id)
+            }
+            .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .command)
+            .frame(width: 0, height: 0)
+            .opacity(0)
+            .accessibilityHidden(true)
+        }
+    }
+
     private var visibleProfiles: [MuseProfile] {
         let manualPositions = Dictionary(
             uniqueKeysWithValues: store.profiles.enumerated().map { ($0.element.id, $0.offset) }
@@ -662,6 +675,7 @@ struct ContentView: View {
                 accountList
             }
         }
+        .background(accountSwitcherShortcuts)
         .task {
             Haptics.prepare()
             await restoreFromICloudIfNeeded()
