@@ -388,12 +388,16 @@ struct MuseWebView: UIViewRepresentable {
             didReceive message: WKScriptMessage
         ) {
             if message.name == "fileDownload" {
-                guard let body = message.body as? [String: Any],
-                      let base64 = body["base64"] as? String,
+                guard let body = message.body as? [String: Any] else { return }
+                let name = (body["name"] as? String) ?? "下载文件"
+                if body["error"] as? Bool == true {
+                    controls.recordDownloadNotice("下载失败：网页没有给出 \(name)")
+                    return
+                }
+                guard let base64 = body["base64"] as? String,
                       let data = Data(base64Encoded: base64) else {
                     return
                 }
-                let name = (body["name"] as? String) ?? "下载文件"
                 if let saved = MuseDownloadStore.save(data, named: name) {
                     controls.recordDownloadNotice("已下载 \(saved)，已存到“文件”App")
                 } else {
