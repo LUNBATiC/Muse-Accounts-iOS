@@ -206,6 +206,47 @@ enum MusePageSender {
     }
 }
 
+/// 群聊里给某位成员加的角色提示，让同一个模型在不同的位置说不同的话。
+struct RoomSkill: Identifiable, Equatable {
+    let id: String
+    let name: String
+    /// 追加在这位成员发言提示最前面的那段话。
+    let guidance: String
+
+    static let library: [RoomSkill] = [
+        RoomSkill(
+            id: "critic",
+            name: "批判者",
+            guidance: "你的角色是批判者：先指出前面说法里最薄弱的地方，再给出你的判断。不要客套。"
+        ),
+        RoomSkill(
+            id: "builder",
+            name: "补充者",
+            guidance: "你的角色是补充者：只补充别人还没提到的角度和细节，不要重复已经说过的结论。"
+        ),
+        RoomSkill(
+            id: "summarizer",
+            name: "总结者",
+            guidance: "你的角色是总结者：把到目前为止的发言压缩成几条结论，并指出还缺什么。"
+        ),
+        RoomSkill(
+            id: "questioner",
+            name: "提问者",
+            guidance: "你的角色是提问者：只提出关键问题，逼大家把没想清楚的地方说清楚。"
+        ),
+        RoomSkill(
+            id: "practical",
+            name: "执行者",
+            guidance: "你的角色是执行者：直接给出可执行的步骤或代码，不写空话。"
+        )
+    ]
+
+    static func skill(with id: String?) -> RoomSkill? {
+        guard let id else { return nil }
+        return library.first { $0.id == id }
+    }
+}
+
 /// 多 AI 群聊：几个账号各说一轮，后一轮能看到前面的发言。
 @MainActor
 final class MuseRoomRunner: ObservableObject {
@@ -222,9 +263,35 @@ final class MuseRoomRunner: ObservableObject {
 
     private var task: Task<Void, Never>?
 
+    /// 整场讨论的 Markdown，可以整段存进笔记本。
+    var transcriptMarkdown: String {
+        guard !turns.isEmpty else { return "" }
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd HH:mm"
+        var parts: [String] = []
+        if !lastTopic.isEmpty {
+            parts.append("# \(lastTopic)")
+            parts.append("")
+        }
+        parts.append("_\(formatter.string(from: Date())) · \(turns.count) 条发言_")
+        parts.append("")
+        for turn in turns {
+            parts.append("## \(turn.name)（第 \(turn.round) 轮）")
+            parts.append("")
+            parts.append(turn.text)
+            parts.append("")
+        }
+        return parts.joined(separator: "\n")
+    }
+
+    /// 本次的题目，存笔记时当标题。
+    private(set) var lastTopic = ""
+
     /// 指挥官派活：由一位成员拆任务，再分给别人做。
     private var dispatcher: MuseProfile?
     private var maxAssignments = 6
+    /// 每位成员的角色，没有就是普通发言。
+    private var skills: [UUID: RoomSkill] = [:]
 
     /// 每个成员每条消息最多等这么久，免得一个页面卡住把整场拖死。
     private let replyTimeout: TimeInterval = 180
@@ -236,7 +303,8 @@ final class MuseRoomRunner: ObservableObject {
         topic: String,
         maxRounds: Int,
         dispatcher: MuseProfile? = nil,
-        maxAssignments: Int = 6
+        maxAssignments: Int = 6,
+        skills: [UUID: RoomSkill] = [:]
     ) {
         guard participants.count >= 2 else {
             statusLine = "至少选两个账号"
@@ -249,6 +317,7 @@ final class MuseRoomRunner: ObservableObject {
         }
         stopTask()
         turns = []
+        lastTopic = trimmedTopic
         phase = .running
         statusLine = "正在准备页面…"
 
@@ -257,6 +326,7 @@ final class MuseRoomRunner: ObservableObject {
             participants.contains(where: { $0.id == candidate.id }) ? candidate : nil
         }
         self.maxAssignments = max(1, min(maxAssignments, 12))
+        self.skills = skills
         MusePagePool.shared.pin(Set(participants.map(\.id)))
 
         task = Task { [weak self] in
@@ -391,7 +461,7 @@ final class MuseRoomRunner: ObservableObject {
             guard !Task.isCancelled else { return }
             statusLine = "第 \(index + 1)/\(assignments.count) 个任务：\(assignment.member.name)"
             let taskPrompt = """
-            【派活】议题：\(topic)
+            \(skills[assignment.member.id].map { "\($0.guidance)\n\n" } ?? "")【派活】议题：\(topic)
 
             指挥官「\(dispatcher.name)」把这条任务交给你：
             \(assignment.task)
@@ -495,24 +565,38 @@ final class MuseRoomRunner: ObservableObject {
     }
 
     /// 给一位成员的发言提示：题目、已有的发言、以及这一轮该做什么。
+    ///
+    /// 共享上下文分两层：最近几条给完整的说法，更早的只给一句摘要，
+    /// 这样长一点的讨论也不会把提示撑爆，同时后来的成员仍然知道前因后果。
     private func prompt(topic: String, round: Int, speaker: MuseProfile) -> String {
-        let others = turns
-            .filter { $0.profileID != speaker.id }
-            .suffix(6)
+        let recentTurns = turns.suffix(4)
+        let recent = recentTurns
             .map { "\($0.name)：\($0.text.prefix(500))" }
             .joined(separator: "\n")
-        if others.isEmpty {
+        let earlier = turns.dropLast(recentTurns.count)
+            .suffix(12)
+            .map { "- \($0.name)：\($0.text.replacingOccurrences(of: "\n", with: " ").prefix(200))" }
+            .joined(separator: "\n")
+        let role = skills[speaker.id].map { "\($0.guidance)\n\n" } ?? ""
+
+        if turns.isEmpty {
             return """
-            【多 AI 群聊】议题：\(topic)
+            \(role)【多 AI 群聊】议题：\(topic)
 
             请你先就这个议题给出自己的看法，尽量具体，可以直接给结论。
             """
         }
+        var parts: [String] = []
+        if !earlier.isEmpty {
+            parts.append("更早的发言摘要：\n\(earlier)")
+        }
+        if !recent.isEmpty {
+            parts.append("最近的发言：\n\(recent)")
+        }
         return """
-        【多 AI 群聊】议题：\(topic)
+        \(role)【多 AI 群聊】议题：\(topic)
 
-        目前为止其他人的发言：
-        \(others)
+        \(parts.joined(separator: "\n\n"))
 
         请你继续这场讨论（第 \(round) 轮）：补充新的角度、指出上面说错的地方，或者给出更具体的做法。
         不要重复已经说过的内容，不要复述上面的发言。

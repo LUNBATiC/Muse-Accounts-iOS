@@ -11,6 +11,9 @@ struct RoomView: View {
     @State private var rounds = 3
     /// 选定的指挥官；选了它就走派活流程。
     @State private var dispatcherID: UUID?
+    /// 每位成员的角色（RoomSkill 的 id），没有就是普通发言。
+    @State private var roleIDs: [UUID: String] = [:]
+    @State private var savedNotice: String?
 
     private var selectedProfiles: [MuseProfile] {
         profiles.filter { selectedIDs.contains($0.id) }
@@ -73,9 +76,16 @@ struct RoomView: View {
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(profile.name)
-                                    Text(profile.siteHost)
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
+                                    if let skill = RoomSkill.skill(with: roleIDs[profile.id]),
+                                       selectedIDs.contains(profile.id) {
+                                        Text(skill.name)
+                                            .font(.caption2)
+                                            .foregroundStyle(Color.accentColor)
+                                    } else {
+                                        Text(profile.siteHost)
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                    }
                                 }
                                 Spacer()
                                 if selectedIDs.contains(profile.id) {
@@ -85,12 +95,22 @@ struct RoomView: View {
                             }
                         }
                         .foregroundStyle(.primary)
+                        .swipeActions(edge: .leading) {
+                            if selectedIDs.contains(profile.id) {
+                                Button {
+                                    cycleRole(profile.id)
+                                } label: {
+                                    Label("换角色", systemImage: "theatermasks")
+                                }
+                                .tint(.purple)
+                            }
+                        }
                     }
                 }
             } header: {
                 Text("参加群聊的账号（至少两个）")
             } footer: {
-                Text("每个账号都在自己已登录的页面里发言，账号之间不会互相登录。开始前它们各自打开的聊天页会被钉住，中途不会被回收。")
+                Text("每个账号都在自己已登录的页面里发言，账号之间不会互相登录。开始前它们各自打开的聊天页会被钉住，中途不会被回收。向左滑一个已选账号可以换它的角色。")
             }
 
             Section {
@@ -126,8 +146,10 @@ struct RoomView: View {
                         participants: selectedProfiles,
                         topic: topic,
                         maxRounds: rounds,
-                        dispatcher: selectedProfiles.first { $0.id == dispatcherID }
+                        dispatcher: selectedProfiles.first { $0.id == dispatcherID },
+                        skills: skillsForSelection()
                     )
+                    savedNotice = nil
                 } label: {
                     Label("开始群聊", systemImage: "person.3.fill")
                 }
@@ -193,20 +215,38 @@ struct RoomView: View {
             }
 
             if runner.phase != .running {
-                Button {
-                    runner.start(
-                        participants: selectedProfiles,
-                        topic: topic,
-                        maxRounds: rounds,
-                        dispatcher: selectedProfiles.first { $0.id == dispatcherID }
-                    )
-                } label: {
-                    Label("再来一局", systemImage: "arrow.clockwise")
-                        .frame(maxWidth: .infinity)
+                VStack(spacing: 10) {
+                    if let savedNotice {
+                        Text(savedNotice)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Button {
+                        saveToNotebook()
+                    } label: {
+                        Label("存进笔记本", systemImage: "book.closed")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(runner.turns.isEmpty)
+
+                    Button {
+                        runner.start(
+                            participants: selectedProfiles,
+                            topic: topic,
+                            maxRounds: rounds,
+                            dispatcher: selectedProfiles.first { $0.id == dispatcherID },
+                            skills: skillsForSelection()
+                        )
+                        savedNotice = nil
+                    } label: {
+                        Label("再来一局", systemImage: "arrow.clockwise")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(selectedProfiles.count < 2)
                 }
-                .buttonStyle(.bordered)
                 .padding(16)
-                .disabled(selectedProfiles.count < 2)
             }
         }
     }
@@ -214,8 +254,44 @@ struct RoomView: View {
     private func toggle(_ id: UUID) {
         if selectedIDs.contains(id) {
             selectedIDs.remove(id)
+            roleIDs[id] = nil
         } else {
             selectedIDs.insert(id)
         }
+    }
+
+    /// 依次切换这位成员的角色：无 → 批判者 → 补充者 → 总结者 → 提问者 → 执行者 → 无。
+    private func cycleRole(_ id: UUID) {
+        let order: [String?] = [nil] + RoomSkill.library.map(\.id)
+        let current = roleIDs[id]
+        let index = order.firstIndex { $0 == current } ?? 0
+        let next = order[(index + 1) % order.count]
+        if let next {
+            roleIDs[id] = next
+        } else {
+            roleIDs[id] = nil
+        }
+    }
+
+    private func skillsForSelection() -> [UUID: RoomSkill] {
+        var result: [UUID: RoomSkill] = [:]
+        for (id, roleID) in roleIDs {
+            guard selectedIDs.contains(id), let skill = RoomSkill.skill(with: roleID) else { continue }
+            result[id] = skill
+        }
+        return result
+    }
+
+    /// 把整场讨论存成一条笔记本记录，方便以后翻。
+    private func saveToNotebook() {
+        let markdown = runner.transcriptMarkdown
+        guard !markdown.isEmpty else { return }
+        let note = NotebookNote(
+            title: "AI 群聊：\(runner.lastTopic)",
+            body: markdown,
+            tags: ["群聊"]
+        )
+        NotebookStore.shared.insert(note)
+        savedNotice = "已存进笔记本"
     }
 }
