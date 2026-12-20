@@ -1,0 +1,12 @@
+{
+  "images" : [
+    {
+      "filename" : "IconLook-skyBlue.png",
+      "idiom" : "universal"
+    }
+  ],
+  "info" : {
+    "author" : "xcode",
+    "version" : 1
+  }
+}
