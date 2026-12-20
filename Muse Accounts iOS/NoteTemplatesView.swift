@@ -32,7 +32,7 @@ struct NoteTemplatesView: View {
     @State private var cleanupAlertTitle = ""
     @State private var cleanupAlertMessage = ""
     @State private var isShowingCleanupAlert = false
-    @State private var isShowingCopiedNotice = false
+    @State private var copiedNoticeMessage = ""
     @State private var copiedNoticeToken: UUID?
 
     var body: some View {
@@ -124,6 +124,13 @@ struct NoteTemplatesView: View {
                                 .buttonStyle(.borderless)
                                 .accessibilityLabel("复制这条模板")
                                 Button {
+                                    copyTemplate(template)
+                                } label: {
+                                    Image(systemName: "doc.on.clipboard")
+                                }
+                                .buttonStyle(.borderless)
+                                .accessibilityLabel("复制模板文字")
+                                Button {
                                     templateForDetail = template
                                 } label: {
                                     Image(systemName: "eye")
@@ -153,8 +160,8 @@ struct NoteTemplatesView: View {
                         }
                     }
                 } footer: {
-                    if isShowingCopiedNotice {
-                        Text("已复制全部 \(store.templates.count) 条模板文字到剪贴板。")
+                    if !copiedNoticeMessage.isEmpty {
+                        Text(copiedNoticeMessage)
                     } else {
                         Text("模板只保存在这台设备上，编辑备注时可从模板菜单填入。现在有 \(store.templates.count) 条模板。")
                     }
@@ -388,18 +395,30 @@ struct NoteTemplatesView: View {
             .map { flattened($0.text) }
             .joined(separator: "\n")
         UIPasteboard.general.string = text
+        showCopiedNotice("已复制全部 \(store.templates.count) 条模板文字到剪贴板。")
+    }
+
+    /// Copies one template's text to the clipboard and shows a short
+    /// confirmation. The template and account notes stay as they are.
+    private func copyTemplate(_ template: NoteTemplate) {
+        UIPasteboard.general.string = template.text
+        showCopiedNotice("已复制这条模板文字到剪贴板。")
+    }
+
+    /// Shows the copied confirmation for a moment, then returns the footer.
+    private func showCopiedNotice(_ message: String) {
         Haptics.buttonTap()
         let token = UUID()
         copiedNoticeToken = token
         withAnimation {
-            isShowingCopiedNotice = true
+            copiedNoticeMessage = message
         }
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(2))
             guard copiedNoticeToken == token else { return }
             copiedNoticeToken = nil
             withAnimation {
-                isShowingCopiedNotice = false
+                copiedNoticeMessage = ""
             }
         }
     }
