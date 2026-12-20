@@ -33,11 +33,7 @@ enum MusePageSender {
     static func send(_ text: String, in page: MusePage) async -> Outcome {
         let adapter = SiteAdapter.forAddress(page.siteAddress)
         let script = #"""
-        const text = arguments.text;
-        const inputSelectors = arguments.inputSelectors;
-        const sendSelectors = arguments.sendSelectors;
-        const assistantSelectors = arguments.assistantSelectors;
-        const messageSelectors = arguments.messageSelectors;
+        const { text, inputSelectors, sendSelectors, assistantSelectors, messageSelectors } = args;
 
         function visible(el) {
           const r = el.getBoundingClientRect();
@@ -129,11 +125,13 @@ enum MusePageSender {
         let raw = try? await page.webView.callAsyncJavaScript(
             script,
             arguments: [
-                "text": text,
-                "inputSelectors": adapter.inputSelectors,
-                "sendSelectors": adapter.sendSelectors,
-                "assistantSelectors": adapter.assistantSelectors,
-                "messageSelectors": adapter.messageSelectors
+                "args": [
+                    "text": text,
+                    "inputSelectors": adapter.inputSelectors,
+                    "sendSelectors": adapter.sendSelectors,
+                    "assistantSelectors": adapter.assistantSelectors,
+                    "messageSelectors": adapter.messageSelectors
+                ]
             ],
             contentWorld: .page
         )
@@ -150,9 +148,7 @@ enum MusePageSender {
     /// 多数聊天的上传组件都是这样收到图的。页面没有文件输入框时返回 false。
     static func attach(_ file: RoomAttachment, in page: MusePage) async -> Bool {
         let script = #"""
-        const base64 = arguments.base64;
-        const name = arguments.name;
-        const type = arguments.mimeType;
+        const { base64, name, type } = args;
 
         const inputs = Array.from(document.querySelectorAll("input[type='file']"));
         if (!inputs.length) return false;
@@ -177,9 +173,11 @@ enum MusePageSender {
         let raw = try? await page.webView.callAsyncJavaScript(
             script,
             arguments: [
-                "base64": file.data.base64EncodedString(),
-                "name": file.filename,
-                "mimeType": file.mimeType
+                "args": [
+                    "base64": file.data.base64EncodedString(),
+                    "name": file.filename,
+                    "type": file.mimeType
+                ]
             ],
             contentWorld: .page
         )
@@ -190,10 +188,8 @@ enum MusePageSender {
     static func waitForReply(in page: MusePage, baseline: String?, timeout: TimeInterval) async -> String? {
         let adapter = SiteAdapter.forAddress(page.siteAddress)
         let script = #"""
-        const assistantSelectors = arguments.assistantSelectors;
-        const messageSelectors = arguments.messageSelectors;
-        const baseline = arguments.baseline || "";
-        const deadline = Date.now() + arguments.timeoutMs;
+        const { assistantSelectors, messageSelectors, baseline, timeoutMs } = args;
+        const deadline = Date.now() + timeoutMs;
 
         function visible(el) {
           const r = el.getBoundingClientRect();
@@ -222,8 +218,8 @@ enum MusePageSender {
           return newest(assistantSelectors) || newest(messageSelectors);
         }
 
-        let last = "";
-        let stableFor = 0;
+        var last = "";
+        var stableFor = 0;
         while (Date.now() < deadline) {
           await new Promise(r => setTimeout(r, 800));
           const now = latestReply();
@@ -241,10 +237,12 @@ enum MusePageSender {
         let raw = try? await page.webView.callAsyncJavaScript(
             script,
             arguments: [
-                "assistantSelectors": adapter.assistantSelectors,
-                "messageSelectors": adapter.messageSelectors,
-                "baseline": baseline ?? "",
-                "timeoutMs": Int(timeout * 1000)
+                "args": [
+                    "assistantSelectors": adapter.assistantSelectors,
+                    "messageSelectors": adapter.messageSelectors,
+                    "baseline": baseline ?? "",
+                    "timeoutMs": Int(timeout * 1000)
+                ]
             ],
             contentWorld: .page
         )
