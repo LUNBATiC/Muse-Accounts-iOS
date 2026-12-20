@@ -428,6 +428,8 @@ struct AllVisitedPagesSheet: View {
     @AppStorage(AllVisitedPagesMemory.timeRangeKey) private var storedTimeRange = VisitedPageTimeRange.all.rawValue
     @State private var exportDocument = VisitedPagesTextDocument()
     @State private var isExporting = false
+    @State private var shareText = ""
+    @State private var isShowingShareSheet = false
     /// The saved page about to be removed after confirmation.
     @State private var entryToRemove: AllVisitedPageEntry?
     @State private var isShowingRemoveConfirmation = false
@@ -647,6 +649,16 @@ struct AllVisitedPagesSheet: View {
                     .disabled(allEntries.isEmpty)
                     .accessibilityLabel("筛选访问时间：\(selectedTimeRange.title)")
                 }
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        shareText = exportText
+                        isShowingShareSheet = true
+                    } label: {
+                        Image(systemName: "square.and.arrow.up")
+                    }
+                    .disabled(filteredEntries.isEmpty)
+                    .accessibilityLabel("分享当前显示的页面")
+                }
                 ToolbarItem(placement: .bottomBar) {
                     Button("复制当前结果") {
                         UIPasteboard.general.string = filteredEntries
@@ -666,6 +678,9 @@ struct AllVisitedPagesSheet: View {
                     Button("完成") { dismiss() }
                 }
             }
+        }
+        .sheet(isPresented: $isShowingShareSheet) {
+            ActivityShareSheet(items: [shareText])
         }
         .fileExporter(
             isPresented: $isExporting,
