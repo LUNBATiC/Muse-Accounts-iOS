@@ -130,4 +130,16 @@ enum DefaultNoteTemplate {
               let id = UUID(uuidString: raw) else { return nil }
         return NoteTemplateStore.shared.templates.first { $0.id == id }
     }
+
+    /// Restores a backed-up choice by its template text; when the backup has
+    /// none or the template is missing, 不套用 stays chosen.
+    @MainActor
+    static func restore(text: String?) {
+        guard let text,
+              let template = NoteTemplateStore.shared.templates.first(where: { $0.text == text }) else {
+            UserDefaults.standard.removeObject(forKey: storageKey)
+            return
+        }
+        UserDefaults.standard.set(template.id.uuidString, forKey: storageKey)
+    }
 }

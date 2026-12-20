@@ -3754,7 +3754,8 @@ struct ContentView: View {
             collapsedWorkspaceGroups: collapsedWorkspaceGroups.sorted(),
             visitedPagesFilter: visitedPagesFilter.rawValue,
             lastVisitedFilter: lastVisitedFilter.rawValue,
-            noteTemplates: noteTemplates.isEmpty ? nil : noteTemplates
+            noteTemplates: noteTemplates.isEmpty ? nil : noteTemplates,
+            defaultNoteTemplate: DefaultNoteTemplate.current?.text
         )
     }
 
@@ -3809,6 +3810,7 @@ struct ContentView: View {
         if let templates = settings.noteTemplates {
             NoteTemplateStore.shared.merge(templates)
         }
+        DefaultNoteTemplate.restore(text: settings.defaultNoteTemplate)
         normalizeSelectedGroup()
         normalizeArchivedFilter()
     }

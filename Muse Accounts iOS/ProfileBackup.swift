@@ -21,6 +21,8 @@ struct AppSettingsBackup: Codable {
     let lastVisitedFilter: String?
     /// The reusable private note templates saved on this device, if any.
     let noteTemplates: [String]?
+    /// The text of the template new accounts use by default, if one was chosen.
+    let defaultNoteTemplate: String?
 }
 
 struct ProfileBackupContents {
