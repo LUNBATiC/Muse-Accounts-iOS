@@ -730,18 +730,14 @@ struct ContentView: View {
         } message: {
             Text("将所选的 \(selectedProfileIDs.count) 个账号设为 Muse 或同一个自定义 https 地址；名称、备注、工作区、收藏、头像、置顶状态、消息预览和 Muse 会话都会保留，留空或无效的地址不会改动任何账号。")
         }
-        .alert("设置所选账号的备注", isPresented: $isShowingBatchNotePrompt) {
-            TextField("私有备注", text: $batchNoteText)
-            Button("取消", role: .cancel) {
-                batchNoteText = ""
-            }
-            Button("设置") {
-                applyBatchNote()
-            }
-            .disabled(batchNoteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        } message: {
-            Text("将所选的 \(selectedProfileIDs.count) 个账号设为同一条私有备注；名称、工作区、收藏、头像、置顶状态、归档状态、消息预览、最近访问页面、最近打开时间和 Muse 会话都会保留。")
-        }
+        .modifier(
+            BatchNoteAlert(
+                isPresented: $isShowingBatchNotePrompt,
+                noteText: $batchNoteText,
+                selectionCount: selectedProfileIDs.count,
+                onApply: { applyBatchNote() }
+            )
+        )
     }
 
     private var autoLockDelay: PrivacyAutoLockDelay {
@@ -1131,34 +1127,15 @@ struct ContentView: View {
         } message: {
             Text("只会清除该账号保存的最近访问页面；名称、备注、工作区、收藏、置顶状态、消息预览、最近打开时间和 Muse 会话都会保留。")
         }
-        .alert(
-            "编辑 \(profileToEditNote?.name ?? "") 的备注",
-            isPresented: Binding(
-                get: { profileToEditNote != nil },
-                set: { isPresented in
-                    if !isPresented {
-                        profileToEditNote = nil
-                        editNoteText = ""
-                    }
+        .modifier(
+            EditNoteAlert(
+                profile: $profileToEditNote,
+                noteText: $editNoteText,
+                onSave: { profile, text in
+                    store.setNote([profile.id], note: text)
                 }
             )
-        ) {
-            TextField("私有备注", text: $editNoteText)
-            Button("取消", role: .cancel) {
-                profileToEditNote = nil
-                editNoteText = ""
-            }
-            Button("保存") {
-                if let profile = profileToEditNote {
-                    store.setNote([profile.id], note: editNoteText)
-                }
-                profileToEditNote = nil
-                editNoteText = ""
-            }
-            .disabled(editNoteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        } message: {
-            Text("只会修改该账号保存的私有备注；名称、工作区、收藏、头像、置顶状态、归档状态、消息预览、最近访问页面、最近打开时间和 Muse 会话都会保留，留空不会改动备注。")
-        }
+        )
         .confirmationDialog(
             "清除 \(profileToClearNote?.name ?? "") 的备注？",
             isPresented: Binding(
