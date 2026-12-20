@@ -523,6 +523,10 @@ struct AllVisitedPagesSheet: View {
     @State private var accountExportDocument = VisitedPagesTextDocument()
     @State private var isExportingAccountPages = false
     @State private var accountExportProfileID: UUID?
+    /// The plain-text pages of one site being exported.
+    @State private var siteExportDocument = VisitedPagesTextDocument()
+    @State private var isExportingSitePages = false
+    @State private var siteExportHost: String?
 
     /// The site the list is narrowed to, or nil for all sites.
     private var selectedHost: String? {
@@ -919,6 +923,19 @@ struct AllVisitedPagesSheet: View {
                                 )
                             }
                             .disabled(displayedSiteEntries(activeSelectedHost).isEmpty)
+                            Button {
+                                siteExportHost = activeSelectedHost
+                                siteExportDocument = VisitedPagesTextDocument(
+                                    text: displayedSiteText(activeSelectedHost)
+                                )
+                                isExportingSitePages = true
+                            } label: {
+                                Label(
+                                    "导出此网站的 \(displayedSiteEntries(activeSelectedHost).count) 个页面",
+                                    systemImage: "square.and.arrow.down"
+                                )
+                            }
+                            .disabled(displayedSiteEntries(activeSelectedHost).isEmpty)
                             Button(role: .destructive) {
                                 siteToClear = activeSelectedHost
                                 isShowingClearSiteConfirmation = true
@@ -1008,6 +1025,12 @@ struct AllVisitedPagesSheet: View {
             document: accountExportDocument,
             contentType: .plainText,
             defaultFilename: accountExportFilename(accountExportProfileID)
+        ) { _ in }
+        .fileExporter(
+            isPresented: $isExportingSitePages,
+            document: siteExportDocument,
+            contentType: .plainText,
+            defaultFilename: siteExportFilename(siteExportHost)
         ) { _ in }
         .fileExporter(
             isPresented: $isExporting,
@@ -1128,6 +1151,22 @@ struct AllVisitedPagesSheet: View {
         displayedAccountEntries(profileID)
             .map { "\($0.page.displayTitle)｜\($0.page.address)" }
             .joined(separator: "\n")
+    }
+
+    /// One plain-text line per shown page of this site: account, title and address.
+    private func displayedSiteText(_ host: String) -> String {
+        displayedSiteEntries(host)
+            .map { "\($0.accountName)｜\($0.page.displayTitle)｜\($0.page.address)" }
+            .joined(separator: "\n")
+    }
+
+    /// The site name, kept safe as a suggested file name.
+    private func siteExportFilename(_ host: String?) -> String {
+        let cleaned = (host ?? "")
+            .replacingOccurrences(of: "/", with: "-")
+            .replacingOccurrences(of: ":", with: "-")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return "\(cleaned.isEmpty ? "Muse-Accounts" : cleaned)-最近访问"
     }
 
     /// The account name, kept safe as a suggested file name.
