@@ -50,6 +50,23 @@ final class NoteTemplateStore: ObservableObject {
         save()
     }
 
+    /// Moves one template beside another and saves the new order locally.
+    func move(_ id: UUID, relativeTo targetID: UUID, after: Bool) {
+        guard id != targetID,
+              let sourceIndex = templates.firstIndex(where: { $0.id == id }),
+              let targetIndex = templates.firstIndex(where: { $0.id == targetID }),
+              sourceIndex != targetIndex else { return }
+        let moving = templates.remove(at: sourceIndex)
+        guard let newTargetIndex = templates.firstIndex(where: { $0.id == targetID }) else {
+            templates.append(moving)
+            save()
+            return
+        }
+        let insertIndex = after ? newTargetIndex + 1 : newTargetIndex
+        templates.insert(moving, at: min(insertIndex, templates.count))
+        save()
+    }
+
     /// Adds a copy of one template at the end of the list; the original stays as it is.
     func duplicate(_ id: UUID) {
         guard let template = templates.first(where: { $0.id == id }) else { return }

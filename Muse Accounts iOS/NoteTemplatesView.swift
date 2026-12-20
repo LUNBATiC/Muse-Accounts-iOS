@@ -17,6 +17,7 @@ struct NoteTemplatesView: View {
     @State private var templateForDetail: NoteTemplate?
     @State private var templateToDelete: NoteTemplate?
     @State private var isShowingUsage = false
+    @State private var draggedTemplateID: UUID?
     @State private var draftText = ""
     @State private var exportDocument = VisitedPagesTextDocument()
     @State private var isExporting = false
@@ -69,6 +70,18 @@ struct NoteTemplatesView: View {
                                     Label("删除", systemImage: "trash")
                                 }
                             }
+                            .onDrag {
+                                draggedTemplateID = template.id
+                                return NSItemProvider(object: template.text as NSString)
+                            }
+                            .onDrop(
+                                of: [UTType.text.identifier],
+                                delegate: NoteTemplateReorderDropDelegate(
+                                    targetID: template.id,
+                                    store: store,
+                                    draggedTemplateID: $draggedTemplateID
+                                )
+                            )
                         }
                     }
                 } footer: {
@@ -263,5 +276,33 @@ struct NoteTemplatesView: View {
         case .failure:
             break
         }
+    }
+}
+
+/// Reorders the saved note templates as one is dragged over another, saving the
+/// new order locally so exports and imports follow it too.
+@MainActor
+struct NoteTemplateReorderDropDelegate: DropDelegate {
+    let targetID: UUID
+    let store: NoteTemplateStore
+    @Binding var draggedTemplateID: UUID?
+
+    func dropEntered(info: DropInfo) {
+        guard let draggedTemplateID,
+              draggedTemplateID != targetID,
+              let sourceIndex = store.templates.firstIndex(where: { $0.id == draggedTemplateID }),
+              let targetIndex = store.templates.firstIndex(where: { $0.id == targetID }) else {
+            return
+        }
+        store.move(draggedTemplateID, relativeTo: targetID, after: sourceIndex < targetIndex)
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: draggedTemplateID == nil ? .forbidden : .move)
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        draggedTemplateID = nil
+        return true
     }
 }
