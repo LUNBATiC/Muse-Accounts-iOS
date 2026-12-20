@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 /// The native “模板详情” sheet: the accounts whose private note matches one
 /// saved template exactly. Opening a row only opens that account; templates,
@@ -12,6 +13,8 @@ struct NoteTemplateDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var isShowingCopiedNotice = false
     @State private var copiedNoticeToken: UUID?
+    @State private var exportDocument = VisitedPagesTextDocument()
+    @State private var isExporting = false
 
     var body: some View {
         NavigationStack {
@@ -72,13 +75,46 @@ struct NoteTemplateDetailView: View {
             .navigationTitle("模板详情")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        exportDocument = VisitedPagesTextDocument(text: accountsExportText)
+                        isExporting = true
+                    } label: {
+                        Image(systemName: "square.and.arrow.up")
+                    }
+                    .disabled(profiles.isEmpty)
+                    .accessibilityLabel("导出使用这条模板的账号")
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Done") {
                         dismiss()
                     }
                 }
             }
+            .fileExporter(
+                isPresented: $isExporting,
+                document: exportDocument,
+                contentType: .plainText,
+                defaultFilename: "Muse-Accounts-模板详情账号"
+            ) { _ in }
         }
+    }
+
+    /// One line per matched account: its name and the note matching the template.
+    private var accountsExportText: String {
+        profiles.map { profile in
+            let name = flattened(profile.name)
+            let note = flattened(profile.note.trimmingCharacters(in: .whitespacesAndNewlines))
+            return "\(name)｜\(note)"
+        }
+        .joined(separator: "\n")
+    }
+
+    /// Keeps one exported line per account even with line breaks inside.
+    private func flattened(_ text: String) -> String {
+        text.replacingOccurrences(of: "\r\n", with: " ")
+            .replacingOccurrences(of: "\r", with: " ")
+            .replacingOccurrences(of: "\n", with: " ")
     }
 
     /// Copies the template's text to the clipboard and shows a short notice.
