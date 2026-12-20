@@ -203,6 +203,12 @@ struct AccountListSettingsView: View {
         .joined(separator: "\n")
     }
 
+    /// How many saved note templates at least one account's note uses.
+    private var inUseNoteTemplateCount: Int {
+        let used = Set(accountProfiles.map { $0.note.trimmingCharacters(in: .whitespacesAndNewlines) })
+        return noteTemplates.templates.filter { used.contains($0.text) }.count
+    }
+
     /// Accounts that currently have saved visited pages.
     private var visitedPagesAccountCount: Int {
         visitedPageStore.accountsWithPagesCount
@@ -308,6 +314,7 @@ struct AccountListSettingsView: View {
                     Text("账号")
                 } footer: {
                     Text("现在有 \(accountsWithNoteCount) 个账号保存了备注。")
+                    Text("已保存 \(noteTemplates.templates.count) 条备注模板，其中 \(inUseNoteTemplateCount) 条正被账号备注使用。")
                     Text("「新建账号默认模板」会在新建账号时把所选模板的文字预填到备注输入框；确认保存前不会写入任何账号，模板和已有账号的备注都不会改变。")
                 }
 
