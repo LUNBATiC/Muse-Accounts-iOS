@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 
 /// 多 AI 群聊：选几个账号，各自在自己的会话里围绕一个题目轮流发言。
@@ -14,6 +15,8 @@ struct RoomView: View {
     /// 每位成员的角色（RoomSkill 的 id），没有就是普通发言。
     @State private var roleIDs: [UUID: String] = [:]
     @State private var savedNotice: String?
+    @State private var photoItem: PhotosPickerItem?
+    @State private var attachment: RoomAttachment?
 
     private var selectedProfiles: [MuseProfile] {
         profiles.filter { selectedIDs.contains($0.id) }
@@ -120,6 +123,41 @@ struct RoomView: View {
             }
 
             Section {
+                PhotosPicker(selection: $photoItem, matching: .images) {
+                    Label(attachment == nil ? "附一张图（可选）" : "换一张图", systemImage: "photo")
+                }
+                if let attachment, let image = UIImage(data: attachment.data) {
+                    HStack(spacing: 10) {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: 56, height: 56)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                        Text(attachment.filename)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                        Spacer()
+                        Button(role: .destructive) {
+                            self.attachment = nil
+                            photoItem = nil
+                        } label: {
+                            Image(systemName: "xmark.circle")
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("去掉图片")
+                    }
+                }
+            } header: {
+                Text("附件")
+            } footer: {
+                Text("图会在第一轮送进每个成员的页面；页面没有文件输入框时会明确标出来，不会假装已经发送。")
+            }
+            .onChange(of: photoItem) { _, item in
+                loadPhoto(item)
+            }
+
+            Section {
                 Picker("指挥官", selection: $dispatcherID) {
                     Text("不派活，轮流发言").tag(UUID?.none)
                     ForEach(selectedProfiles) { profile in
@@ -147,7 +185,8 @@ struct RoomView: View {
                         topic: topic,
                         maxRounds: rounds,
                         dispatcher: selectedProfiles.first { $0.id == dispatcherID },
-                        skills: skillsForSelection()
+                        skills: skillsForSelection(),
+                        attachment: attachment
                     )
                     savedNotice = nil
                 } label: {
@@ -236,7 +275,8 @@ struct RoomView: View {
                             topic: topic,
                             maxRounds: rounds,
                             dispatcher: selectedProfiles.first { $0.id == dispatcherID },
-                            skills: skillsForSelection()
+                            skills: skillsForSelection(),
+                            attachment: attachment
                         )
                         savedNotice = nil
                     } label: {
@@ -280,6 +320,23 @@ struct RoomView: View {
             result[id] = skill
         }
         return result
+    }
+
+    /// 选好的图缩成 JPEG，体积小一点，塞进页面也快。
+    private func loadPhoto(_ item: PhotosPickerItem?) {
+        guard let item else { return }
+        Task {
+            guard let data = try? await item.loadTransferable(type: Data.self),
+                  let image = UIImage(data: data),
+                  let jpeg = image.jpegData(compressionQuality: 0.8) else {
+                return
+            }
+            attachment = RoomAttachment(
+                data: jpeg,
+                filename: "muse-room.jpg",
+                mimeType: "image/jpeg"
+            )
+        }
     }
 
     /// 把整场讨论存成一条笔记本记录，方便以后翻。

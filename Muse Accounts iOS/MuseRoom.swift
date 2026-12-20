@@ -11,6 +11,13 @@ struct RoomTurn: Identifiable, Equatable {
     let at: Date
 }
 
+/// 群聊里可以附的一张图，成员收到同一个文件后再回答。
+struct RoomAttachment: Equatable {
+    let data: Data
+    let filename: String
+    let mimeType: String
+}
+
 /// 在成员账号自己的页面里打字、按发送，并等回复说完。
 ///
 /// 各站输入框写法不同，这里按适配器给的顺序找：先找可见、可编辑的输入框，
@@ -137,6 +144,46 @@ enum MusePageSender {
             return Outcome(status: "unknown", baseline: nil)
         }
         return Outcome(status: status, baseline: object["baseline"] as? String)
+    }
+
+    /// 把一张图塞进页面的文件输入框：构造 File 和 DataTransfer，再触发 change，
+    /// 多数聊天的上传组件都是这样收到图的。页面没有文件输入框时返回 false。
+    static func attach(_ file: RoomAttachment, in page: MusePage) async -> Bool {
+        let script = #"""
+        const base64 = arguments.base64;
+        const name = arguments.name;
+        const type = arguments.mimeType;
+
+        const inputs = Array.from(document.querySelectorAll("input[type='file']"));
+        if (!inputs.length) return false;
+        const input = inputs[inputs.length - 1];
+
+        const binary = atob(base64);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+        const file = new File([bytes], name, { type: type });
+
+        try {
+          const transfer = new DataTransfer();
+          transfer.items.add(file);
+          input.files = transfer.files;
+        } catch (_) {
+          return false;
+        }
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+        return true;
+        """#
+        let raw = try? await page.webView.callAsyncJavaScript(
+            script,
+            arguments: [
+                "base64": file.data.base64EncodedString(),
+                "name": file.filename,
+                "mimeType": file.mimeType
+            ],
+            contentWorld: .page
+        )
+        return (raw as? Bool) ?? false
     }
 
     /// 等这一轮回复说完：回复文字和发送前不一样，并且连续 2.5 秒没有变化。
@@ -292,6 +339,8 @@ final class MuseRoomRunner: ObservableObject {
     private var maxAssignments = 6
     /// 每位成员的角色，没有就是普通发言。
     private var skills: [UUID: RoomSkill] = [:]
+    /// 这一局附的图，只在第一轮送给每个成员。
+    private var attachment: RoomAttachment?
 
     /// 每个成员每条消息最多等这么久，免得一个页面卡住把整场拖死。
     private let replyTimeout: TimeInterval = 180
@@ -304,7 +353,8 @@ final class MuseRoomRunner: ObservableObject {
         maxRounds: Int,
         dispatcher: MuseProfile? = nil,
         maxAssignments: Int = 6,
-        skills: [UUID: RoomSkill] = [:]
+        skills: [UUID: RoomSkill] = [:],
+        attachment: RoomAttachment? = nil
     ) {
         guard participants.count >= 2 else {
             statusLine = "至少选两个账号"
@@ -327,6 +377,7 @@ final class MuseRoomRunner: ObservableObject {
         }
         self.maxAssignments = max(1, min(maxAssignments, 12))
         self.skills = skills
+        self.attachment = attachment
         MusePagePool.shared.pin(Set(participants.map(\.id)))
 
         task = Task { [weak self] in
@@ -540,7 +591,19 @@ final class MuseRoomRunner: ObservableObject {
     private func speak(participant: MuseProfile, prompt: String, round: Int) async -> String? {
         statusLine = "等「\(participant.name)」开口…"
         let page = MusePagePool.shared.page(for: participant)
-        let sent = await MusePageSender.send(prompt, in: page)
+        var text = prompt
+        if round <= 1, let attachment {
+            // 图先放进页面，等它上传完再打字，免得被当成两条消息。
+            let attached = await MusePageSender.attach(attachment, in: page)
+            guard !Task.isCancelled else { return nil }
+            if attached {
+                try? await Task.sleep(for: .milliseconds(1500))
+                text = "（这条消息附了一张图，请看图回答）\n\n" + prompt
+            } else {
+                appendTurn(participant: participant, text: "（这个页面上没有文件输入框，这次只发了文字）", round: round)
+            }
+        }
+        let sent = await MusePageSender.send(text, in: page)
         guard !Task.isCancelled else { return nil }
         guard sent.didSend else {
             appendTurn(
