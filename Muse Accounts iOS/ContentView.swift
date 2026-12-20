@@ -125,6 +125,7 @@ struct ContentView: View {
     @State private var isShowingRoom = false
     @State private var isShowingLocalTransfer = false
     @State private var isShowingBrain = false
+    @State private var isShowingMCP = false
     @State private var isShowingWebDAV = false
     @State private var profileForHistory: MuseProfile?
     @State private var profileForCookieImport: MuseProfile?
@@ -1118,6 +1119,9 @@ struct ContentView: View {
         }
         .sheet(isPresented: $isShowingBrain) {
             BrainView()
+        }
+        .sheet(isPresented: $isShowingMCP) {
+            MCPView()
         }
         .sheet(isPresented: $isShowingWebDAV) {
             WebDAVBackupView(
@@ -4044,6 +4048,12 @@ extension ContentView {
                 isShowingBrain = true
             } label: {
                 Label("内置大脑", systemImage: "brain")
+            }
+            Button {
+                Haptics.buttonTap()
+                isShowingMCP = true
+            } label: {
+                Label("MCP 工具", systemImage: "wrench.and.screwdriver")
             }
             Button {
                 Haptics.buttonTap()
