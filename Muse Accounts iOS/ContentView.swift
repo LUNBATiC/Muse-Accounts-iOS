@@ -123,6 +123,7 @@ struct ContentView: View {
     @State private var isShowingSyncQRCode = false
     @State private var isShowingNotebook = false
     @State private var isShowingRoom = false
+    @State private var isShowingLocalTransfer = false
     @State private var isShowingWebDAV = false
     @State private var profileForHistory: MuseProfile?
     @State private var profileForCookieImport: MuseProfile?
@@ -1126,6 +1127,29 @@ struct ContentView: View {
                 onDownload: { data in
                     // The same path a chosen file takes: an encrypted file asks for its
                     // password, anything else opens the workspace picker.
+                    if EncryptedBackup.isEncrypted(data) {
+                        pendingEncryptedImportData = data
+                        isShowingEncryptedImportPassword = true
+                    } else {
+                        do {
+                            try applyImportedBackupData(data)
+                        } catch {
+                            presentBackupError(error)
+                        }
+                    }
+                }
+            )
+        }
+        .sheet(isPresented: $isShowingLocalTransfer) {
+            LocalTransferView(
+                makeBackupData: {
+                    try ProfileBackupDocument(
+                        profiles: store.profiles,
+                        settings: currentAppSettingsBackup,
+                        visitedPages: VisitedPageStore.shared.pagesByProfileID(for: store.profiles)
+                    ).data
+                },
+                onDownload: { data in
                     if EncryptedBackup.isEncrypted(data) {
                         pendingEncryptedImportData = data
                         isShowingEncryptedImportPassword = true
@@ -4028,6 +4052,12 @@ extension ContentView {
                 isShowingWebDAV = true
             } label: {
                 Label("WebDAV 备份", systemImage: "externaldrive")
+            }
+            Button {
+                Haptics.buttonTap()
+                isShowingLocalTransfer = true
+            } label: {
+                Label("局域网直传", systemImage: "wifi.router")
             }
         } label: {
             Image(systemName: "sparkles")
