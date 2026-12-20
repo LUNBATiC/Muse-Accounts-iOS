@@ -20,8 +20,8 @@ struct NoteTemplatesView: View {
     @State private var draggedTemplateID: UUID?
     @State private var draftText = ""
     @State private var searchText = ""
-    @State private var sortOrder = NoteTemplateSortOrder.custom
-    @State private var usageFilter = NoteTemplateUsageFilter.all
+    @AppStorage(NoteTemplateSortOrder.storageKey) private var storedSortOrder = NoteTemplateSortOrder.custom.rawValue
+    @AppStorage(NoteTemplateUsageFilter.storageKey) private var storedUsageFilter = NoteTemplateUsageFilter.all.rawValue
     @State private var exportDocument = VisitedPagesTextDocument()
     @State private var isExporting = false
     @State private var isImporting = false
@@ -37,7 +37,7 @@ struct NoteTemplatesView: View {
         NavigationStack {
             Form {
                 Section {
-                    Picker("筛选模板", selection: $usageFilter) {
+                    Picker("筛选模板", selection: usageFilterBinding) {
                         ForEach(NoteTemplateUsageFilter.allCases) { filter in
                             Text(filter.title).tag(filter)
                         }
@@ -50,7 +50,7 @@ struct NoteTemplatesView: View {
                 }
 
                 Section {
-                    Picker("排序方式", selection: $sortOrder) {
+                    Picker("排序方式", selection: sortOrderBinding) {
                         ForEach(NoteTemplateSortOrder.allCases) { order in
                             Text(order.title).tag(order)
                         }
@@ -361,6 +361,30 @@ struct NoteTemplatesView: View {
         !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    /// The saved filter, restored when the sheet opens again.
+    private var usageFilter: NoteTemplateUsageFilter {
+        NoteTemplateUsageFilter(rawValue: storedUsageFilter) ?? .all
+    }
+
+    private var usageFilterBinding: Binding<NoteTemplateUsageFilter> {
+        Binding(
+            get: { usageFilter },
+            set: { storedUsageFilter = $0.rawValue }
+        )
+    }
+
+    /// The saved sort order, restored when the sheet opens again.
+    private var sortOrder: NoteTemplateSortOrder {
+        NoteTemplateSortOrder(rawValue: storedSortOrder) ?? .custom
+    }
+
+    private var sortOrderBinding: Binding<NoteTemplateSortOrder> {
+        Binding(
+            get: { sortOrder },
+            set: { storedSortOrder = $0.rawValue }
+        )
+    }
+
     /// The saved templates shown: narrowed to 正在使用 or 未使用 accounts' notes
     /// when a filter is chosen, then by the search, and with 使用最多优先 they sit
     /// busiest first, keeping the saved order when two counts are equal.
@@ -437,6 +461,8 @@ enum NoteTemplateUsageFilter: String, CaseIterable, Identifiable {
     case inUse
     case unused
 
+    static let storageKey = "muse-accounts:ios:note-template-filter:v1"
+
     var id: String { rawValue }
 
     var title: String {
@@ -456,6 +482,8 @@ enum NoteTemplateUsageFilter: String, CaseIterable, Identifiable {
 enum NoteTemplateSortOrder: String, CaseIterable, Identifiable {
     case custom
     case mostUsed
+
+    static let storageKey = "muse-accounts:ios:note-template-sort:v1"
 
     var id: String { rawValue }
 
