@@ -59,10 +59,12 @@ struct GlassSurfaceModifier: ViewModifier {
 
                     GeometryReader { geometry in
                         LinearGradient(
-                            colors: [
-                                .clear,
-                                .white.opacity(glintOpacity),
-                                .clear
+                            stops: [
+                                .init(color: .clear, location: 0),
+                                .init(color: .white.opacity(glintOpacity * 0.16), location: 0.34),
+                                .init(color: .white.opacity(glintOpacity), location: 0.5),
+                                .init(color: .white.opacity(glintOpacity * 0.16), location: 0.66),
+                                .init(color: .clear, location: 1)
                             ],
                             startPoint: .leading,
                             endPoint: .trailing
@@ -71,8 +73,10 @@ struct GlassSurfaceModifier: ViewModifier {
                             width: geometry.size.width * glintWidthRatio,
                             height: geometry.size.height * 2.2
                         )
+                        .shadow(color: .white.opacity(glintOpacity * 0.75), radius: 16)
                         .rotationEffect(.degrees(glintAngle))
                         .offset(x: glintOffset(for: geometry.size.width))
+                        .blendMode(.plusLighter)
                     }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
@@ -105,7 +109,7 @@ struct GlassSurfaceModifier: ViewModifier {
                 // Each card gets its own phase, speed and direction, so the glints
                 // never sweep in perfect lockstep.
                 let phase = Double(seedValue % 100) / 100
-                let duration = 4.0 + phase * 3.2
+                let duration = 2.6 + phase * 1.8
                 withAnimation(
                     .easeInOut(duration: duration)
                     .repeatForever(autoreverses: false)
@@ -134,11 +138,11 @@ struct GlassSurfaceModifier: ViewModifier {
     }
 
     private var glintWidthRatio: CGFloat {
-        0.45 + CGFloat(seedValue % 5) * 0.14
+        0.20 + CGFloat(seedValue % 4) * 0.05
     }
 
     private var glintOpacity: Double {
-        0.09 + Double(seedValue % 4) * 0.025
+        0.62 + Double(seedValue % 4) * 0.10
     }
 
     private var glintSweepsRight: Bool {
