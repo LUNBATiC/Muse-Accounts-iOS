@@ -21,6 +21,7 @@ struct NoteTemplatesView: View {
     @State private var draftText = ""
     @State private var searchText = ""
     @State private var sortOrder = NoteTemplateSortOrder.custom
+    @State private var usageFilter = NoteTemplateUsageFilter.all
     @State private var exportDocument = VisitedPagesTextDocument()
     @State private var isExporting = false
     @State private var isImporting = false
@@ -35,6 +36,19 @@ struct NoteTemplatesView: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    Picker("筛选模板", selection: $usageFilter) {
+                        ForEach(NoteTemplateUsageFilter.allCases) { filter in
+                            Text(filter.title).tag(filter)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                } footer: {
+                    if usageFilter != .all {
+                        Text("当前显示 \(filteredTemplates.count) 条模板（共 \(store.templates.count) 条）。筛选只影响列表显示，模板本身和账号备注不会改变。")
+                    }
+                }
+
                 Section {
                     Picker("排序方式", selection: $sortOrder) {
                         ForEach(NoteTemplateSortOrder.allCases) { order in
@@ -347,15 +361,22 @@ struct NoteTemplatesView: View {
         !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    /// The saved templates shown: everything while the search is empty, otherwise
-    /// only the templates whose text contains what was typed. With 使用最多优先 they
-    /// sit busiest first, keeping the saved order when two counts are equal.
+    /// The saved templates shown: narrowed to 正在使用 or 未使用 accounts' notes
+    /// when a filter is chosen, then by the search, and with 使用最多优先 they sit
+    /// busiest first, keeping the saved order when two counts are equal.
     private var filteredTemplates: [NoteTemplate] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]
-        let matched = query.isEmpty
-            ? store.templates
-            : store.templates.filter { $0.text.range(of: query, options: options) != nil }
+        var matched = store.templates
+        if usageFilter != .all {
+            matched = matched.filter { template in
+                let isUsed = profiles.contains { matches(template, profile: $0) }
+                return usageFilter == .inUse ? isUsed : !isUsed
+            }
+        }
+        if !query.isEmpty {
+            matched = matched.filter { $0.text.range(of: query, options: options) != nil }
+        }
         guard sortOrder == .mostUsed else { return matched }
         var counts: [UUID: Int] = [:]
         for template in matched {
@@ -405,6 +426,27 @@ struct NoteTemplatesView: View {
             isShowingImportAlert = true
         case .failure:
             break
+        }
+    }
+}
+
+/// Which saved templates the list shows: every one, only those an account's note
+/// uses, or only those no account's note uses.
+enum NoteTemplateUsageFilter: String, CaseIterable, Identifiable {
+    case all
+    case inUse
+    case unused
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .all:
+            return "全部模板"
+        case .inUse:
+            return "正在使用"
+        case .unused:
+            return "未使用"
         }
     }
 }
