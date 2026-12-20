@@ -20,11 +20,16 @@ enum MuseQuotaObserver {
           if (!handler || !document.body) return;
 
           const KEYWORDS = \#(keywords);
-          const UNIT = /(%|\/|小时|分钟|次|条|天|积分|点|h\b|hr|m\b|min|hour|minute|message|credit|token|词元)/i;
+          const UNIT = /(%|％|\/|小时|分钟|次|条|天|积分|点|词元|token|hour|minute|message|credit)/i;
           const BAD_END = /[。！？?!，,；;]$/;
           const PLAN = /(免费版|免费|试用|体验|会员|专业版|基础版|标准版|高级版|套餐|pro\b|plus\b|team|enterprise)/i;
           const RESET = /(重置|刷新|恢复|到期|过期|周期|每日|每周|每月|下周|明天|今天|resets?|renews?|next)/i;
           const BULLET = /^[\s\-•·*]+/;
+          // 聊天正文里也会出现「每日」「恢复」和数字，所以用量行只认用量自己的关键词，
+          // 并且必须带数字和单位（或明确的「重置时间」）。
+          const QUOTA_WORD = /(已使用|已用|剩余|用量|使用情况|使用量|额度|配额|限额|套餐|积分)/;
+          const QUOTA_UNIT = /(%|％|词元|token|条|次|天|小时|分钟|积分|credit|message)/i;
+          const QUOTA_RESET = /(重置时间|重置日期|刷新时间|到期|过期|resets?|renews?)/i;
           let lastSent = "";
           let timer = null;
           let lastRun = 0;
@@ -50,15 +55,21 @@ enum MuseQuotaObserver {
             return true;
           }
 
-          // 用量这一块里的任意一行：带关键词的数字行，或只有套餐名的短行。
+          // 用量这一块里的任意一行：带用量关键词和数字，并且有单位或重置时间。
           function isQuotaLine(line) {
             if (!line || line.length > 80) return false;
             if (BAD_END.test(line)) return false;
-            if (PLAN.test(line) && line.length <= 14) return true;
-            const hasNumber = /[0-9]/.test(line);
-            const hasWord = hasKeyword(line) || RESET.test(line);
-            if (!hasNumber || !hasWord) return false;
-            return UNIT.test(line) || hasKeyword(line);
+            if (!/[0-9]/.test(line)) return false;
+            if (!QUOTA_WORD.test(line)) return false;
+            if (QUOTA_UNIT.test(line)) return true;
+            return QUOTA_RESET.test(line);
+          }
+
+          // 只有套餐名的一行（如「免费版」），紧挨着用量行时才收进来。
+          function isPlanLine(line) {
+            if (!line || line.length > 14) return false;
+            if (/[0-9]/.test(line)) return false;
+            return PLAN.test(line);
           }
 
           // 「已使用」这样的标签自己不含数字，数字在下一行（常见于大号百分比）。
@@ -85,6 +96,8 @@ enum MuseQuotaObserver {
               if (isQuotaLine(line)) {
                 const cleaned = line.replace(BULLET, "").trim();
                 if (cleaned) current.push(cleaned);
+              } else if (isPlanLine(line) && isQuotaLine(next)) {
+                current.push(line);
               } else if (isLabelOnly(line, next)) {
                 current.push((line + " " + next).trim());
                 i += 1;

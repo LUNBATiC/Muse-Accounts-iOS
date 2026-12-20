@@ -24,6 +24,7 @@ final class ProfileStore: ObservableObject {
 
     init() {
         loadProfiles()
+        dropChatLikeQuotaText()
         expireStaleMessagePreviews()
     }
 
@@ -526,10 +527,24 @@ final class ProfileStore: ObservableObject {
         saveProfiles(countsAsContentChange: false)
     }
 
+    /// 旧版本会把聊天正文误当成用量抓下来，这里把那种明显不是用量的旧值清掉。
+    func dropChatLikeQuotaText() {
+        var didChange = false
+        for index in profiles.indices {
+            guard let text = profiles[index].quotaText else { continue }
+            if text.contains("：") || text.contains("**") || text.contains("…") {
+                profiles[index].quotaText = nil
+                profiles[index].quotaUpdatedAt = nil
+                didChange = true
+            }
+        }
+        guard didChange else { return }
+        saveProfiles(countsAsContentChange: false)
+    }
+
     /// Marks an account whose Muse page went back to its sign-in page, so the card
     /// can show that it needs signing in again.
-    func setNeedsReLogin(_ id: UUID, _ needsReLogin: Bool) {
-        guard let index = profiles.firstIndex(where: { $0.id == id }),
+    func setNeedsReLogin(_ id: UUID, _ needsReLogin: Bool) {        guard let index = profiles.firstIndex(where: { $0.id == id }),
               profiles[index].needsReLogin != needsReLogin else { return }
         profiles[index].needsReLogin = needsReLogin
         saveProfiles(countsAsContentChange: false)
