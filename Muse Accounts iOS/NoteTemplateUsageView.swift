@@ -11,6 +11,7 @@ struct NoteTemplateUsageView: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var templateForDetail: NoteTemplate?
+    @State private var searchText = ""
     @State private var exportDocument = VisitedPagesTextDocument()
     @State private var isExporting = false
 
@@ -37,9 +38,47 @@ struct NoteTemplateUsageView: View {
         usage.filter { $0.count > 0 }.count
     }
 
+    /// True while the search narrows the list.
+    private var isSearching: Bool {
+        !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// The rows shown: everything while the search is empty, otherwise only the
+    /// templates whose text contains what was typed, busiest first as before.
+    private var shownUsage: [(template: NoteTemplate, count: Int)] {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return usage }
+        let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]
+        return usage.filter { $0.template.text.range(of: query, options: options) != nil }
+    }
+
     var body: some View {
         NavigationStack {
             List {
+                Section {
+                    HStack(spacing: 8) {
+                        Image(systemName: "magnifyingglass")
+                            .foregroundStyle(.secondary)
+                        TextField("搜索模板文字", text: $searchText)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        if !searchText.isEmpty {
+                            Button {
+                                searchText = ""
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                            }
+                            .buttonStyle(.borderless)
+                            .foregroundStyle(.secondary)
+                            .accessibilityLabel("清空搜索")
+                        }
+                    }
+                } footer: {
+                    if isSearching {
+                        Text("匹配 \(shownUsage.count) 条模板（共 \(store.templates.count) 条）。搜索只影响列表显示，模板本身和账号备注不会改变。")
+                    }
+                }
+
                 Section {
                     Text("共有 \(store.templates.count) 条模板，其中 \(inUseCount) 条正被账号的备注使用。")
                         .font(.footnote)
@@ -51,8 +90,12 @@ struct NoteTemplateUsageView: View {
                         Text("还没有备注模板。先在「备注模板」里添加一条。")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
+                    } else if shownUsage.isEmpty {
+                        Text("没有找到匹配的模板。")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
                     } else {
-                        ForEach(usage, id: \.template.id) { entry in
+                        ForEach(shownUsage, id: \.template.id) { entry in
                             Button {
                                 templateForDetail = entry.template
                             } label: {
@@ -75,7 +118,7 @@ struct NoteTemplateUsageView: View {
                     } label: {
                         Image(systemName: "square.and.arrow.up")
                     }
-                    .disabled(usage.isEmpty)
+                    .disabled(shownUsage.isEmpty)
                     .accessibilityLabel("导出模板使用情况")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -102,10 +145,10 @@ struct NoteTemplateUsageView: View {
         }
     }
 
-    /// One line per template, busiest first: the template's text, how many
-    /// accounts use it and their names. Only the statistics are written.
+    /// One line per displayed template, busiest first: the template's text, how
+    /// many accounts use it and their names. Only the statistics are written.
     private var usageExportText: String {
-        usage.map { entry in
+        shownUsage.map { entry in
             let names = matchingProfiles(for: entry.template).map { flattened($0.name) }
             let accounts = names.isEmpty ? "无" : names.joined(separator: "、")
             return "\(flattened(entry.template.text))｜\(entry.count) 个账号｜\(accounts)"
