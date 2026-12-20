@@ -34,6 +34,8 @@ struct ContentView: View {
     @AppStorage("muse-accounts:ios:visited-pages-filter:v1") private var storedVisitedPagesFilter = ProfileVisitedPagesFilter.all.rawValue
     @State private var searchText = ""
     @State private var noteFilter = ProfileNoteFilter.all
+    @State private var noteTemplateFilter = NoteTemplateFilter.all
+    @ObservedObject private var noteTemplates = NoteTemplateStore.shared
     @State private var isSearching = false
     @AppStorage("muse-accounts:ios:archived-filter:v1") private var storedArchivedFilter = ProfileArchivedFilter.active.rawValue
     @FocusState private var isSearchFieldFocused: Bool
@@ -274,6 +276,42 @@ struct ContentView: View {
         }
     }
 
+    private func noteText(of profile: MuseProfile) -> String {
+        profile.note.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Groups accounts by whether their saved note equals one of the templates.
+    private func matchesNoteTemplateFilter(_ profile: MuseProfile) -> Bool {
+        switch noteTemplateFilter {
+        case .all:
+            return true
+        case .template(let text):
+            return noteText(of: profile) == text
+        case .other:
+            return matchesOtherNoteTemplate(profile)
+        }
+    }
+
+    private var noteTemplateFilterTitle: String {
+        switch noteTemplateFilter {
+        case .all:
+            return "全部备注"
+        case .template(let text):
+            return text
+        case .other:
+            return "其他备注"
+        }
+    }
+
+    private var otherNoteAccountCount: Int {
+        store.profiles.filter { matchesOtherNoteTemplate($0) }.count
+    }
+
+    private func matchesOtherNoteTemplate(_ profile: MuseProfile) -> Bool {
+        let texts = Set(noteTemplates.templates.map(\.text))
+        return !texts.contains(noteText(of: profile))
+    }
+
     /// True when the account holds at least one saved page in 最近访问.
     private func hasSavedVisitedPages(_ profile: MuseProfile) -> Bool {
         !VisitedPageStore.shared.pages(for: profile.id).isEmpty
@@ -346,6 +384,7 @@ struct ContentView: View {
             || activeVisitedPageSiteHost != nil
             || previewFilter != .all
             || noteFilter != .all
+            || noteTemplateFilter != .all
             || lastOpenedFilter != .all
             || visitedPagesFilter != .all
             || lastVisitedFilter != .all
@@ -364,6 +403,7 @@ struct ContentView: View {
         storedVisitedSiteHost = ""
         storedPreviewFilter = ProfilePreviewFilter.all.rawValue
         noteFilter = ProfileNoteFilter.all
+        noteTemplateFilter = .all
         storedLastOpenedFilter = ProfileLastOpenedFilter.all.rawValue
         storedVisitedPagesFilter = ProfileVisitedPagesFilter.all.rawValue
         storedLastVisitedFilter = ProfileLastVisitedFilter.all.rawValue
@@ -464,6 +504,7 @@ struct ContentView: View {
                     && matchesVisitedPageSiteFilter(profile)
                     && matchesPreviewFilter(profile)
                     && matchesNoteFilter(profile)
+                    && matchesNoteTemplateFilter(profile)
                     && matchesVisitedPagesFilter(profile)
                     && matchesLastOpenedFilter(profile)
                     && matchesLastVisitedFilter(profile)
@@ -1504,6 +1545,7 @@ struct ContentView: View {
                 visitedPageSiteFilterMenu
                 previewFilterMenu
                 noteFilterMenu
+                noteTemplateFilterMenu
                 lastOpenedFilterMenu
                 visitedPagesFilterMenu
                 lastVisitedFilterMenu
@@ -2039,6 +2081,61 @@ struct ContentView: View {
                 .foregroundStyle(noteFilter == .all ? Color.primary : Color.accentColor)
         }
         .accessibilityLabel("按备注筛选：\(noteFilter.title)")
+    }
+
+    /// Groups accounts by whether their private note equals a saved template.
+    private var noteTemplateFilterMenu: some View {
+        Menu {
+            Button {
+                Haptics.selectionChanged()
+                noteTemplateFilter = .all
+            } label: {
+                let title = "全部备注（\(store.profiles.count)）"
+                if noteTemplateFilter == .all {
+                    Label(title, systemImage: "checkmark")
+                } else {
+                    Text(title)
+                }
+            }
+
+            if !noteTemplates.templates.isEmpty {
+                Divider()
+                ForEach(noteTemplates.templates) { template in
+                    Button {
+                        Haptics.selectionChanged()
+                        noteTemplateFilter = .template(template.text)
+                    } label: {
+                        let title = "\(template.text)（\(noteTemplateCount(template.text))）"
+                        if noteTemplateFilter == .template(template.text) {
+                            Label(title, systemImage: "checkmark")
+                        } else {
+                            Text(title)
+                        }
+                    }
+                }
+            }
+
+            Divider()
+            Button {
+                Haptics.selectionChanged()
+                noteTemplateFilter = .other
+            } label: {
+                let title = "其他备注（\(otherNoteAccountCount)）"
+                if noteTemplateFilter == .other {
+                    Label(title, systemImage: "checkmark")
+                } else {
+                    Text(title)
+                }
+            }
+        } label: {
+            Image(systemName: noteTemplateFilter == .all ? "square.stack" : "square.stack.3d.up.fill")
+                .foregroundStyle(noteTemplateFilter == .all ? Color.primary : Color.accentColor)
+        }
+        .accessibilityLabel("按备注模板筛选：\(noteTemplateFilterTitle)")
+    }
+
+    private func noteTemplateCount(_ text: String) -> Int {
+        store.profiles.filter { noteText(of: $0) == text }.count
     }
 
     private var lastOpenedFilterMenu: some View {
@@ -3913,6 +4010,14 @@ private enum ProfilePreviewFilter: String, CaseIterable, Identifiable {
 private struct PendingVisitedAddress: Equatable {
     let profileID: UUID
     let address: String
+}
+
+/// The saved note template an account's note is grouped under: all notes, one
+/// template's text, or every other note.
+private enum NoteTemplateFilter: Equatable {
+    case all
+    case template(String)
+    case other
 }
 
 private enum ProfileNoteFilter: String, CaseIterable, Identifiable {
