@@ -8,6 +8,7 @@ struct ProfileEditorView: View {
     let onSave: (String, String, String, Data?, String) -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var templates = NoteTemplateStore.shared
     @State private var name: String
     @State private var note: String
     @State private var group: String
@@ -118,6 +119,17 @@ struct ProfileEditorView: View {
                 }
 
                 Section("备注") {
+                    if !templates.templates.isEmpty {
+                        Menu {
+                            ForEach(templates.templates) { template in
+                                Button(template.text) {
+                                    note = template.text
+                                }
+                            }
+                        } label: {
+                            Label("套用备注模板", systemImage: "note.text")
+                        }
+                    }
                     TextEditor(text: $note)
                         .frame(minHeight: 90)
                 }
