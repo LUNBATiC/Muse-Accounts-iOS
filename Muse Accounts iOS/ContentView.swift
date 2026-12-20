@@ -1093,28 +1093,33 @@ struct ContentView: View {
 
     /// 底部两个入口：账号和「我的」，消息、群聊和笔记本从各自的入口弹出。
     /// 账号与「我的」两页，左右滑动或点底部导航切换。
+    /// 两页都常驻，只把没显示的那页隐藏起来：各种弹窗都挂在各自的页面上，
+    /// 页面一旦从层级里拿掉，点按钮就没有弹窗可弹了。
     private var shellPager: some View {
         ZStack {
-            if shellTab == .accounts {
-                accountList
-            } else {
-                profileHub
-            }
+            accountList
+                .opacity(shellTab == .accounts ? 1 : 0)
+                .allowsHitTesting(shellTab == .accounts)
+                .accessibilityHidden(shellTab != .accounts)
+            profileHub
+                .opacity(shellTab == .me ? 1 : 0)
+                .allowsHitTesting(shellTab == .me)
+                .accessibilityHidden(shellTab != .me)
         }
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 40)
-                .onEnded { value in
-                    let dx = value.translation.width
-                    let dy = value.translation.height
-                    guard abs(dx) > 90, abs(dy) < 60, abs(dx) > abs(dy) * 2 else { return }
-                    if dx < 0, shellTab == .accounts {
-                        Haptics.selectionChanged()
-                        switchShellTab(to: .me)
-                    } else if dx > 0, shellTab == .me {
-                        Haptics.selectionChanged()
-                        switchShellTab(to: .accounts)
-                    }
+        .background(
+            SwipePagerObserver(
+                onSwipeLeft: {
+                    guard shellTab == .accounts else { return }
+                    Haptics.selectionChanged()
+                    switchShellTab(to: .me)
+                },
+                onSwipeRight: {
+                    guard shellTab == .me else { return }
+                    Haptics.selectionChanged()
+                    switchShellTab(to: .accounts)
                 }
+            )
+            .allowsHitTesting(false)
         )
     }
 
@@ -5114,6 +5119,82 @@ extension ContentView {
         selectedImportWorkspaces = Set(importedProfiles.map(\.group))
         DispatchQueue.main.async {
             isShowingImportPicker = true
+        }
+    }
+}
+
+
+/// 整屏左右滑动切到另一页，但不接管点按：手势挂在窗口上、不取消普通点击的传递，
+/// 页面的按钮和滚动照常响应；有弹窗盖在界面时就先不切换。
+private struct SwipePagerObserver: UIViewRepresentable {
+    let onSwipeLeft: () -> Void
+    let onSwipeRight: () -> Void
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        view.backgroundColor = .clear
+        return view
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) {
+        context.coordinator.onSwipeLeft = onSwipeLeft
+        context.coordinator.onSwipeRight = onSwipeRight
+        context.coordinator.attachIfNeeded(to: uiView)
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onSwipeLeft: onSwipeLeft, onSwipeRight: onSwipeRight)
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var onSwipeLeft: () -> Void
+        var onSwipeRight: () -> Void
+        private weak var window: UIWindow?
+        private var recognizer: UIPanGestureRecognizer?
+
+        init(onSwipeLeft: @escaping () -> Void, onSwipeRight: @escaping () -> Void) {
+            self.onSwipeLeft = onSwipeLeft
+            self.onSwipeRight = onSwipeRight
+        }
+
+        /// 视图还没挂到窗口上时先记下，等挂上以后再装手势；窗口换了就重新装一次。
+        func attachIfNeeded(to view: UIView) {
+            DispatchQueue.main.async { [weak self, weak view] in
+                guard let self, let view, let window = view.window else { return }
+                if self.recognizer != nil, self.window === window { return }
+                if let recognizer = self.recognizer {
+                    self.window?.removeGestureRecognizer(recognizer)
+                }
+                let pan = UIPanGestureRecognizer(target: self, action: #selector(self.handlePan(_:)))
+                pan.cancelsTouchesInView = false
+                pan.delegate = self
+                window.addGestureRecognizer(pan)
+                self.window = window
+                self.recognizer = pan
+            }
+        }
+
+        @objc private func handlePan(_ gesture: UIPanGestureRecognizer) {
+            guard gesture.state == .ended else { return }
+            // 有弹窗盖在上面时，滑动留给弹窗自己。
+            guard window?.rootViewController?.presentedViewController == nil else { return }
+            let translation = gesture.translation(in: gesture.view)
+            let dx = translation.x
+            let dy = translation.y
+            guard abs(dx) > 100, abs(dy) < 70, abs(dx) > abs(dy) * 2 else { return }
+            if dx < 0 {
+                onSwipeLeft()
+            } else {
+                onSwipeRight()
+            }
+        }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+        ) -> Bool {
+            true
         }
     }
 }
