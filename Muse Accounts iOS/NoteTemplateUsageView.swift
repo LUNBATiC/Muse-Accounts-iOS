@@ -14,6 +14,7 @@ struct NoteTemplateUsageView: View {
     @State private var searchText = ""
     @State private var exportDocument = VisitedPagesTextDocument()
     @State private var isExporting = false
+    @State private var isShowingShareSheet = false
 
     /// Every template with how many accounts' note matches it, busiest first.
     private var usage: [(template: NoteTemplate, count: Int)] {
@@ -122,6 +123,15 @@ struct NoteTemplateUsageView: View {
                     .accessibilityLabel("导出模板使用情况")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        isShowingShareSheet = true
+                    } label: {
+                        Image(systemName: "square.and.arrow.up")
+                    }
+                    .disabled(shownUsage.isEmpty)
+                    .accessibilityLabel("分享模板使用情况统计")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
                     Button("Done") {
                         dismiss()
                     }
@@ -135,6 +145,9 @@ struct NoteTemplateUsageView: View {
                     },
                     onOpenAccount: onOpenAccount
                 )
+            }
+            .sheet(isPresented: $isShowingShareSheet) {
+                ActivityShareSheet(items: [usageExportText])
             }
             .fileExporter(
                 isPresented: $isExporting,
