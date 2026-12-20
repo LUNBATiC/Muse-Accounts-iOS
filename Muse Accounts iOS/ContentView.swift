@@ -3757,7 +3757,8 @@ struct ContentView: View {
             noteTemplates: noteTemplates.isEmpty ? nil : noteTemplates,
             defaultNoteTemplate: DefaultNoteTemplate.current?.text,
             noteTemplateFilter: UserDefaults.standard.string(forKey: NoteTemplateUsageFilter.storageKey),
-            noteTemplateSort: UserDefaults.standard.string(forKey: NoteTemplateSortOrder.storageKey)
+            noteTemplateSort: UserDefaults.standard.string(forKey: NoteTemplateSortOrder.storageKey),
+            noteTemplateUsageScope: UserDefaults.standard.string(forKey: NoteTemplateUsageScope.storageKey)
         )
     }
 
@@ -3818,6 +3819,9 @@ struct ContentView: View {
         }
         if let value = settings.noteTemplateSort, NoteTemplateSortOrder(rawValue: value) != nil {
             UserDefaults.standard.set(value, forKey: NoteTemplateSortOrder.storageKey)
+        }
+        if let value = settings.noteTemplateUsageScope, NoteTemplateUsageScope(rawValue: value) != nil {
+            UserDefaults.standard.set(value, forKey: NoteTemplateUsageScope.storageKey)
         }
         normalizeSelectedGroup()
         normalizeArchivedFilter()

@@ -27,6 +27,8 @@ struct AppSettingsBackup: Codable {
     let noteTemplateFilter: String?
     /// The 备注模板 sheet's sort order, if one was saved.
     let noteTemplateSort: String?
+    /// The 模板使用情况 sheet's filter, if one was saved.
+    let noteTemplateUsageScope: String?
 }
 
 struct ProfileBackupContents {
