@@ -20,6 +20,7 @@ struct WebDAVBackupView: View {
     @State private var isBusy = false
     @State private var pendingCertificateChange: WebDAVClient.CertificateChange?
     @State private var lastAction: LastAction?
+    @State private var lastSyncAt = WebDAVSettings.lastSyncAt
 
     private enum LastAction {
         case test
@@ -79,6 +80,13 @@ struct WebDAVBackupView: View {
                     Text("上传用的是和本地导出相同的 JSON 格式（含账号资料与设置，不含任何会话或 Cookie）；下载后会先让你确认导入哪些工作区，再改动任何账号。")
                 }
 
+                Section {
+                    Label("上次同步", systemImage: "clock")
+                    Text(lastSyncText)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+
                 if !statusMessage.isEmpty {
                     Section {
                         Text(statusMessage)
@@ -128,6 +136,15 @@ struct WebDAVBackupView: View {
         return "\(change.host) 的服务器证书和上次保存的不一样。确认这是你的服务器后可以信任它；否则请点取消。"
     }
 
+    /// The last successful sync as a readable relative time, or 尚未同步.
+    private var lastSyncText: String {
+        guard let lastSyncAt else { return "尚未同步" }
+        let formatter = RelativeDateTimeFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.unitsStyle = .full
+        return formatter.localizedString(for: lastSyncAt, relativeTo: Date())
+    }
+
     private func saveSettings() {
         WebDAVSettings.folder = folder.trimmingCharacters(in: .whitespacesAndNewlines)
         WebDAVSettings.username = username.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -158,6 +175,13 @@ struct WebDAVBackupView: View {
             WebDAVClient.cancelChangedCertificate(change)
         }
         pendingCertificateChange = nil
+    }
+
+    /// Records when an upload or download last succeeded.
+    private func recordSyncSuccess() {
+        let now = Date()
+        WebDAVSettings.lastSyncAt = now
+        lastSyncAt = now
     }
 
     private func handle(_ error: Error, action: LastAction) {
@@ -198,6 +222,7 @@ struct WebDAVBackupView: View {
             do {
                 let data = try makeBackupData()
                 statusMessage = try await WebDAVClient.upload(WebDAVSettings.config, data: data)
+                recordSyncSuccess()
             } catch {
                 handle(error, action: .upload)
             }
@@ -214,6 +239,7 @@ struct WebDAVBackupView: View {
             defer { isBusy = false }
             do {
                 let data = try await WebDAVClient.download(WebDAVSettings.config)
+                recordSyncSuccess()
                 statusMessage = "已下载 \(data.count) 字节，接下来请在导入界面确认。"
                 dismiss()
                 onDownload(data)

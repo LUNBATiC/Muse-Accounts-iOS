@@ -348,6 +348,7 @@ enum WebDAVSettings {
     private static let userKey = "muse-accounts:ios:webdav-user:v1"
     private static let filenameKey = "muse-accounts:ios:webdav-filename:v1"
     private static let allowSelfSignedKey = "muse-accounts:ios:webdav-allow-self-signed:v1"
+    private static let lastSyncKey = "muse-accounts:ios:webdav-last-sync:v1"
     private static let passwordService = "com.lunbatic.muse-accounts.webdav"
     private static let passwordAccount = "password"
 
@@ -373,6 +374,21 @@ enum WebDAVSettings {
     static var allowSelfSigned: Bool {
         get { UserDefaults.standard.bool(forKey: allowSelfSignedKey) }
         set { UserDefaults.standard.set(newValue, forKey: allowSelfSignedKey) }
+    }
+
+    /// When the last upload or download succeeded, if one ever has.
+    static var lastSyncAt: Date? {
+        get {
+            let stored = UserDefaults.standard.double(forKey: lastSyncKey)
+            return stored > 0 ? Date(timeIntervalSince1970: stored) : nil
+        }
+        set {
+            if let newValue {
+                UserDefaults.standard.set(newValue.timeIntervalSince1970, forKey: lastSyncKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: lastSyncKey)
+            }
+        }
     }
 
     static var password: String {
