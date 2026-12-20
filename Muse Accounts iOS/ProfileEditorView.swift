@@ -22,7 +22,7 @@ struct ProfileEditorView: View {
         self.onSave = onSave
         let site = profile?.siteAddress ?? ""
         _name = State(initialValue: profile?.name ?? "")
-        _note = State(initialValue: profile?.note ?? "")
+        _note = State(initialValue: profile?.note ?? (profile == nil ? (DefaultNoteTemplate.current?.text ?? "") : ""))
         _group = State(initialValue: profile?.group ?? "")
         _avatarData = State(initialValue: profile?.avatarData)
         _siteAddress = State(initialValue: site)

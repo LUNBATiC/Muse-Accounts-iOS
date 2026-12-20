@@ -117,3 +117,17 @@ final class NoteTemplateStore: ObservableObject {
         return removed
     }
 }
+
+/// Remembers which saved note template fills the note field of a new account.
+/// Nothing is written to any account until the new account is saved.
+enum DefaultNoteTemplate {
+    static let storageKey = "muse-accounts:ios:default-note-template:v1"
+
+    /// The chosen template while it still exists; nil means 不套用.
+    @MainActor
+    static var current: NoteTemplate? {
+        guard let raw = UserDefaults.standard.string(forKey: storageKey),
+              let id = UUID(uuidString: raw) else { return nil }
+        return NoteTemplateStore.shared.templates.first { $0.id == id }
+    }
+}

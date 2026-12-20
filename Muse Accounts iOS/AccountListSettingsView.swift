@@ -33,6 +33,11 @@ struct AccountListSettingsView: View {
     @AppStorage("muse-accounts:ios:preview-expiry:v1")
     private var storedPreviewExpiry = PreviewExpiry.never.rawValue
 
+    @AppStorage(DefaultNoteTemplate.storageKey)
+    private var storedDefaultTemplateID = ""
+
+    @ObservedObject private var noteTemplates = NoteTemplateStore.shared
+
     @ObservedObject private var visitedPageStore = VisitedPageStore.shared
     @State private var isShowingClearVisitedPagesConfirmation = false
     @State private var isShowingAllVisitedPages = false
@@ -61,6 +66,18 @@ struct AccountListSettingsView: View {
     @State private var pendingImportNotesMatchedCount = 0
     @State private var pendingImportNotesSkippedCount = 0
     @State private var isShowingNotesImportConfirmation = false
+
+    /// The chosen default template, falling back to 不套用 when it was deleted.
+    private var defaultTemplateBinding: Binding<String> {
+        Binding(
+            get: {
+                noteTemplates.templates.contains { $0.id.uuidString == storedDefaultTemplateID }
+                    ? storedDefaultTemplateID
+                    : ""
+            },
+            set: { storedDefaultTemplateID = $0 }
+        )
+    }
 
     /// Every saved page of every account that has any, one line per page.
     private var allVisitedPagesText: String {
@@ -189,6 +206,15 @@ struct AccountListSettingsView: View {
                     } label: {
                         Label("备注模板", systemImage: "note.text.badge.plus")
                     }
+                    Picker(selection: defaultTemplateBinding) {
+                        Text("不套用").tag("")
+                        ForEach(noteTemplates.templates) { template in
+                            Text(template.text).tag(template.id.uuidString)
+                        }
+                    } label: {
+                        Label("新建账号默认模板", systemImage: "note.text")
+                    }
+                    .disabled(noteTemplates.templates.isEmpty)
                     Button(role: .destructive) {
                         isShowingClearAllNotesConfirmation = true
                     } label: {
@@ -199,6 +225,7 @@ struct AccountListSettingsView: View {
                     Text("账号")
                 } footer: {
                     Text("现在有 \(accountsWithNoteCount) 个账号保存了备注。")
+                    Text("「新建账号默认模板」会在新建账号时把所选模板的文字预填到备注输入框；确认保存前不会写入任何账号，模板和已有账号的备注都不会改变。")
                 }
 
                 messagePreviewSections
