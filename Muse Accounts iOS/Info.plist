@@ -75,9 +75,9 @@
 		</dict>
 	</dict>
 	<key>CFBundleShortVersionString</key>
-	<string>1.11.61</string>
+	<string>1.11.62</string>
 	<key>CFBundleVersion</key>
-	<string>321</string>
+	<string>322</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

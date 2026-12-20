@@ -39,6 +39,8 @@ struct AppSettingsBackup: Codable {
     let allVisitedHost: String?
     /// The 全部最近访问 sheet's time filter, if one was saved.
     let allVisitedTimeRange: String?
+    /// The name of the account the 全部最近访问 sheet filters to, if any.
+    let allVisitedAccount: String?
     /// The WebDAV folder address, if one was configured.
     let webdavFolderURL: String?
     /// The WebDAV username, if one was configured.

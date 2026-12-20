@@ -3736,6 +3736,25 @@ struct ContentView: View {
         isShowingImportSummary = true
     }
 
+    /// Restores the 全部最近访问 sheet's account filter by the account's name,
+    /// falling back to all accounts when no account carries that name.
+    private func restoreAllVisitedAccount(named name: String?) {
+        guard let name, let match = store.profiles.first(where: { $0.name == name }) else {
+            UserDefaults.standard.removeObject(forKey: AllVisitedPagesMemory.profileKey)
+            return
+        }
+        UserDefaults.standard.set(match.id.uuidString, forKey: AllVisitedPagesMemory.profileKey)
+    }
+
+    /// The name of the account the 全部最近访问 sheet is narrowed to, when it
+    /// still has saved pages to list.
+    private var selectedAllVisitedAccountName: String? {
+        guard let stored = UserDefaults.standard.string(forKey: AllVisitedPagesMemory.profileKey),
+              let id = UUID(uuidString: stored),
+              !visitedPageStore.pages(for: id).isEmpty else { return nil }
+        return store.profiles.first { $0.id == id }?.name
+    }
+
     /// The list settings saved alongside profiles, so a backup can restore them.
     private var currentAppSettingsBackup: AppSettingsBackup {
         let noteTemplates = NoteTemplateStore.shared.templates.map(\.text)
@@ -3766,6 +3785,7 @@ struct ContentView: View {
             allVisitedSearch: UserDefaults.standard.string(forKey: AllVisitedPagesMemory.searchKey),
             allVisitedHost: UserDefaults.standard.string(forKey: AllVisitedPagesMemory.hostKey),
             allVisitedTimeRange: UserDefaults.standard.string(forKey: AllVisitedPagesMemory.timeRangeKey),
+            allVisitedAccount: selectedAllVisitedAccountName,
             webdavFolderURL: webdavFolder.isEmpty ? nil : webdavFolder,
             webdavUsername: webdavUsername.isEmpty ? nil : webdavUsername,
             webdavFilename: webdavFolder.isEmpty ? nil : WebDAVSettings.filename,
@@ -3850,6 +3870,7 @@ struct ContentView: View {
         if let value = settings.allVisitedTimeRange, VisitedPageTimeRange(rawValue: value) != nil {
             UserDefaults.standard.set(value, forKey: AllVisitedPagesMemory.timeRangeKey)
         }
+        restoreAllVisitedAccount(named: settings.allVisitedAccount)
         if let value = settings.webdavFolderURL {
             WebDAVSettings.folder = value
         }
