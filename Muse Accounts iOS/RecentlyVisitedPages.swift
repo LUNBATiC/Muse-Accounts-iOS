@@ -908,6 +908,17 @@ struct AllVisitedPagesSheet: View {
                                 )
                             }
                             .disabled(displayedSiteEntries(activeSelectedHost).isEmpty)
+                            Button {
+                                UIPasteboard.general.string = displayedSiteEntries(activeSelectedHost)
+                                    .map { $0.page.address }
+                                    .joined(separator: "\n")
+                            } label: {
+                                Label(
+                                    "复制此网站的 \(displayedSiteEntries(activeSelectedHost).count) 个页面地址",
+                                    systemImage: "doc.on.doc"
+                                )
+                            }
+                            .disabled(displayedSiteEntries(activeSelectedHost).isEmpty)
                             Button(role: .destructive) {
                                 siteToClear = activeSelectedHost
                                 isShowingClearSiteConfirmation = true
