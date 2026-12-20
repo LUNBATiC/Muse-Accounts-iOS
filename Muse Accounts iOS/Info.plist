@@ -75,9 +75,9 @@
 		</dict>
 	</dict>
 	<key>CFBundleShortVersionString</key>
-	<string>1.6.6</string>
+	<string>1.6.7</string>
 	<key>CFBundleVersion</key>
-	<string>232</string>
+	<string>233</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Muse 通话需要访问摄像头。</string>
 	<key>NSFaceIDUsageDescription</key>

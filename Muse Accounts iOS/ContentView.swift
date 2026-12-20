@@ -2569,166 +2569,41 @@ struct ContentView: View {
             }
 
             // Everything else sits one layer down, grouped by what it touches.
-            Menu {
-                Section("账号") {
-                    Button {
-                        applyBatchPin()
-                    } label: {
-                        Label(
-                            shouldUnpinSelection ? "取消置顶" : "置顶",
-                            systemImage: shouldUnpinSelection ? "pin.slash" : "pin"
-                        )
-                    }
-                    .disabled(selectedProfileIDs.isEmpty)
-
-                    Button {
-                        applyBatchArchive()
-                    } label: {
-                        Label(
-                            shouldUnarchiveSelection ? "取消归档" : "归档",
-                            systemImage: shouldUnarchiveSelection ? "archivebox.fill" : "archivebox"
-                        )
-                    }
-                    .disabled(selectedProfileIDs.isEmpty)
-
-                    Button {
-                        moveWorkspaceName = ""
-                        isShowingMoveWorkspacePrompt = true
-                    } label: {
-                        Label("移动到工作区", systemImage: "folder")
-                    }
-                    .disabled(selectedProfileIDs.isEmpty)
-
-                    Button {
-                        duplicateSelectedProfiles()
-                    } label: {
-                        Label("复制账号", systemImage: "plus.square.on.square")
-                    }
-                    .disabled(selectedProfileIDs.isEmpty)
-
-                    Button {
-                        Haptics.buttonTap()
-                        copySelectedSiteAddresses()
-                    } label: {
-                        Label("复制网站地址", systemImage: "globe")
-                    }
-                    .disabled(selectedProfileIDs.isEmpty)
-
-                    Button {
-                        Haptics.buttonTap()
-                        batchWebsiteAddress = ""
-                        isShowingBatchWebsitePrompt = true
-                    } label: {
-                        Label("批量设置网站", systemImage: "globe")
-                    }
-                    .disabled(selectedProfileIDs.isEmpty)
-
-                    Button {
-                        Haptics.buttonTap()
-                        batchNoteText = ""
-                        isShowingBatchNotePrompt = true
-                    } label: {
-                        Label("设置备注", systemImage: "note.text")
-                    }
-                    .disabled(selectedProfileIDs.isEmpty)
-
-                    Button {
-                        Haptics.buttonTap()
-                        prepareSelectedNotesExport()
-                    } label: {
-                        Label("导出备注", systemImage: "square.and.arrow.up")
-                    }
-                    .disabled(selectedAccountsWithNoteCount == 0)
-
-                    Button {
-                        Haptics.buttonTap()
-                        shareSelectedNotes()
-                    } label: {
-                        Label("分享备注", systemImage: "square.and.arrow.up")
-                    }
-                    .disabled(selectedAccountsWithNoteCount == 0)
-
-                    Button(role: .destructive) {
-                        isShowingBatchNoteClearConfirmation = true
-                    } label: {
-                        Label("清除备注", systemImage: "eraser")
-                    }
-                    .disabled(selectedAccountsWithNoteCount == 0)
-                }
-
-                Section("消息预览") {
-                    Button(role: .destructive) {
-                        isShowingBatchPreviewClearConfirmation = true
-                    } label: {
-                        Label("清除消息预览", systemImage: "text.bubble")
-                    }
-                    .disabled(selectedProfileIDs.isEmpty)
-                }
-
-                Section("数据") {
-                    Button {
-                        Haptics.buttonTap()
-                        prepareSelectedExport()
-                    } label: {
-                        Label("导出所选", systemImage: "square.and.arrow.up")
-                    }
-                    .disabled(selectedProfileIDs.isEmpty)
-
-                    Button {
-                        Haptics.buttonTap()
-                        copySelectedSummaries()
-                    } label: {
-                        Label("复制摘要", systemImage: "list.bullet.clipboard")
-                    }
-                    .disabled(selectedProfileIDs.isEmpty)
-
-                    Button {
-                        Haptics.buttonTap()
-                        shareSelectedSummaries()
-                    } label: {
-                        Label("分享所选", systemImage: "square.and.arrow.up")
-                    }
-                    .disabled(selectedProfileIDs.isEmpty)
-                }
-
-                Section("最近访问") {
-                    Button(role: .destructive) {
-                        isShowingBatchVisitedClearConfirmation = true
-                    } label: {
-                        Label("清除最近访问", systemImage: "clock.arrow.circlepath")
-                    }
-                    .disabled(selectedAccountsWithVisitedPagesCount == 0)
-                }
-
-                Section("Muse 会话") {
-                    Button(role: .destructive) {
-                        isShowingBatchClearConfirmation = true
-                    } label: {
-                        Label("清除会话", systemImage: "eraser")
-                    }
-                    .disabled(selectedProfileIDs.isEmpty)
-
-                    Button(role: .destructive) {
-                        isShowingClearAllSessionsConfirmation = true
-                    } label: {
-                        Label("清除全部会话", systemImage: "eraser.line.dashed")
-                    }
-                    .disabled(store.profiles.isEmpty)
-                }
-
-                Section {
-                    Button(role: .destructive) {
-                        isShowingBatchDeleteConfirmation = true
-                    } label: {
-                        Label("删除账号", systemImage: "trash")
-                    }
-                    .disabled(selectedProfileIDs.isEmpty)
-                }
-            } label: {
-                Label("更多操作", systemImage: "ellipsis.circle")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.bordered)
+            BatchActionsMenu(
+                hasSelection: !selectedProfileIDs.isEmpty,
+                hasProfiles: !store.profiles.isEmpty,
+                shouldUnpinSelection: shouldUnpinSelection,
+                shouldUnarchiveSelection: shouldUnarchiveSelection,
+                accountsWithNoteCount: selectedAccountsWithNoteCount,
+                accountsWithVisitedPagesCount: selectedAccountsWithVisitedPagesCount,
+                onPin: { applyBatchPin() },
+                onArchive: { applyBatchArchive() },
+                onMoveToWorkspace: {
+                    moveWorkspaceName = ""
+                    isShowingMoveWorkspacePrompt = true
+                },
+                onDuplicate: { duplicateSelectedProfiles() },
+                onCopySiteAddresses: { copySelectedSiteAddresses() },
+                onSetWebsite: {
+                    batchWebsiteAddress = ""
+                    isShowingBatchWebsitePrompt = true
+                },
+                onSetNote: {
+                    batchNoteText = ""
+                    isShowingBatchNotePrompt = true
+                },
+                onExportNotes: { prepareSelectedNotesExport() },
+                onShareNotes: { shareSelectedNotes() },
+                onClearNotes: { isShowingBatchNoteClearConfirmation = true },
+                onClearPreviews: { isShowingBatchPreviewClearConfirmation = true },
+                onExportSelection: { prepareSelectedExport() },
+                onCopySummaries: { copySelectedSummaries() },
+                onShareSelection: { shareSelectedSummaries() },
+                onClearVisitedPages: { isShowingBatchVisitedClearConfirmation = true },
+                onClearSessions: { isShowingBatchClearConfirmation = true },
+                onClearAllSessions: { isShowingClearAllSessionsConfirmation = true },
+                onDelete: { isShowingBatchDeleteConfirmation = true }
+            )
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
@@ -2979,127 +2854,61 @@ struct ContentView: View {
         } label: {
             Label("编辑资料", systemImage: "pencil")
         }
-        Button {
-            Haptics.buttonTap()
-            if let preview = profile.latestMessagePreview {
-                UIPasteboard.general.string = preview
-            }
-        } label: {
-            Label("复制最近消息", systemImage: "doc.on.doc")
-        }
-        .disabled(profile.latestMessagePreview == nil)
-        Button {
-            Haptics.buttonTap()
-            if let preview = profile.latestMessagePreview {
+        ProfileMessageMenuItems(
+            profile: profile,
+            areMessagePreviewsRevealed: areMessagePreviewsRevealed,
+            onShare: { preview in
                 shareSummaryText = preview
                 isShowingShareSheet = true
             }
-        } label: {
-            Label("分享最近消息", systemImage: "square.and.arrow.up")
-        }
-        .disabled(
-            profile.latestMessagePreview == nil
-                || profile.isMessagePreviewHidden
-                || !areMessagePreviewsRevealed
         )
-        Button {
-            Haptics.buttonTap()
-            let note = profile.note.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !note.isEmpty else { return }
-            UIPasteboard.general.string = note
-        } label: {
-            Label("复制备注", systemImage: "note.text")
-        }
-        .disabled(!hasSavedNote(profile))
-        Button {
-            Haptics.buttonTap()
-            let note = profile.note.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !note.isEmpty else { return }
-            notesExportDocument = VisitedPagesTextDocument(text: note)
-            notesExportFilename = "\(sanitizedFilename(profile.name))-备注"
-            isExportingNotes = true
-        } label: {
-            Label("导出备注", systemImage: "square.and.arrow.up")
-        }
-        .disabled(!hasSavedNote(profile))
-        Button {
-            Haptics.buttonTap()
-            let note = profile.note.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !note.isEmpty else { return }
-            shareSummaryText = note
-            isShowingShareSheet = true
-        } label: {
-            Label("分享备注", systemImage: "square.and.arrow.up")
-        }
-        .disabled(!hasSavedNote(profile))
-        Button {
-            Haptics.buttonTap()
-            editNoteText = profile.note
-            profileToEditNote = profile
-        } label: {
-            Label("编辑备注", systemImage: "pencil")
-        }
-        Button(role: .destructive) {
-            Haptics.buttonTap()
-            profileToClearNote = profile
-        } label: {
-            Label("清除备注", systemImage: "eraser")
-        }
-        .disabled(!hasSavedNote(profile))
-        Button {
-            Haptics.buttonTap()
-            if let page = VisitedPageStore.shared.pages(for: profile.id).first {
+        ProfileNoteMenuItems(
+            profile: profile,
+            hasSavedNote: hasSavedNote(profile),
+            onExport: { note in
+                notesExportDocument = VisitedPagesTextDocument(text: note)
+                notesExportFilename = "\(sanitizedFilename(profile.name))-备注"
+                isExportingNotes = true
+            },
+            onShare: { note in
+                shareSummaryText = note
+                isShowingShareSheet = true
+            },
+            onEdit: {
+                editNoteText = profile.note
+                profileToEditNote = profile
+            },
+            onClear: {
+                profileToClearNote = profile
+            }
+        )
+        ProfileVisitedPagesMenuItems(
+            profileID: profile.id,
+            onOpenNewest: { page in
                 pendingVisitedAddress = PendingVisitedAddress(
                     profileID: profile.id,
                     address: page.address
                 )
                 navigationPath.append(profile.id)
+            },
+            onClear: {
+                profileToClearVisitedPages = profile
             }
-        } label: {
-            Label("打开最近访问的页面", systemImage: "clock.arrow.circlepath")
-        }
-        .disabled(VisitedPageStore.shared.pages(for: profile.id).isEmpty)
-        Button(role: .destructive) {
-            Haptics.buttonTap()
-            profileToClearVisitedPages = profile
-        } label: {
-            Label("清除最近访问", systemImage: "eraser")
-        }
-        .disabled(VisitedPageStore.shared.pages(for: profile.id).isEmpty)
-        Button {
-            Haptics.buttonTap()
-            UIPasteboard.general.string = profile.siteAddress
-        } label: {
-            Label("复制网站地址", systemImage: "globe")
-        }
-        Button {
-            Haptics.buttonTap()
-            UIPasteboard.general.string = profileSummary(profile)
-        } label: {
-            Label("复制资料摘要", systemImage: "list.bullet.rectangle")
-        }
-        Button {
-            Haptics.buttonTap()
-            shareSummaryText = profileSummary(profile)
-            isShowingShareSheet = true
-        } label: {
-            Label("分享资料摘要", systemImage: "square.and.arrow.up")
-        }
-        Button {
-            Haptics.buttonTap()
-            prepareBackupExport(for: profile)
-        } label: {
-            Label("导出此账号", systemImage: "square.and.arrow.up")
-        }
-        Button {
-            Haptics.buttonTap()
-            store.toggleMessagePreviewHidden(profile.id)
-        } label: {
-            Label(
-                profile.isMessagePreviewHidden ? "在此账号显示消息预览" : "在此账号隐藏消息预览",
-                systemImage: profile.isMessagePreviewHidden ? "eye" : "eye.slash"
-            )
-        }
+        )
+        ProfileSummaryMenuItems(
+            profile: profile,
+            summary: profileSummary(profile),
+            onShare: {
+                shareSummaryText = profileSummary(profile)
+                isShowingShareSheet = true
+            },
+            onExport: {
+                prepareBackupExport(for: profile)
+            },
+            onTogglePreviewHidden: {
+                store.toggleMessagePreviewHidden(profile.id)
+            }
+        )
         Button {
             Haptics.buttonTap()
             store.duplicate(profile.id)
