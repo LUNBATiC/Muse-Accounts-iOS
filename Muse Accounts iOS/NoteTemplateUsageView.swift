@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 /// The native “模板使用情况” sheet: how many accounts' private notes match each
@@ -16,6 +17,8 @@ struct NoteTemplateUsageView: View {
     @State private var exportDocument = VisitedPagesTextDocument()
     @State private var isExporting = false
     @State private var isShowingShareSheet = false
+    @State private var isShowingCopiedNotice = false
+    @State private var copiedNoticeToken: UUID?
 
     /// Every template with how many accounts' note matches it, busiest first.
     private var usage: [(template: NoteTemplate, count: Int)] {
@@ -143,7 +146,11 @@ struct NoteTemplateUsageView: View {
                         }
                     }
                 } footer: {
-                    Text("点一行可查看正在使用它的账号；这里只做统计，不会改动模板、账号备注或 Muse 会话。")
+                    if isShowingCopiedNotice {
+                        Text("已复制 \(shownUsage.count) 条模板的统计")
+                    } else {
+                        Text("点一行可查看正在使用它的账号；这里只做统计，不会改动模板、账号备注或 Muse 会话。")
+                    }
                 }
             }
             .navigationTitle("模板使用情况")
@@ -158,6 +165,15 @@ struct NoteTemplateUsageView: View {
                     }
                     .disabled(shownUsage.isEmpty)
                     .accessibilityLabel("导出模板使用情况")
+                }
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        copyUsage()
+                    } label: {
+                        Image(systemName: "doc.on.clipboard")
+                    }
+                    .disabled(shownUsage.isEmpty)
+                    .accessibilityLabel("复制模板使用情况统计")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
@@ -208,6 +224,26 @@ struct NoteTemplateUsageView: View {
 
     private func matchingProfiles(for template: NoteTemplate) -> [MuseProfile] {
         profiles.filter { $0.note.trimmingCharacters(in: .whitespacesAndNewlines) == template.text }
+    }
+
+    /// Copies the shown statistics to the clipboard and shows a short notice.
+    private func copyUsage() {
+        guard !shownUsage.isEmpty else { return }
+        UIPasteboard.general.string = usageExportText
+        Haptics.buttonTap()
+        let token = UUID()
+        copiedNoticeToken = token
+        withAnimation {
+            isShowingCopiedNotice = true
+        }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2))
+            guard copiedNoticeToken == token else { return }
+            copiedNoticeToken = nil
+            withAnimation {
+                isShowingCopiedNotice = false
+            }
+        }
     }
 
     /// Keeps one exported line per account or template even with line breaks inside.
