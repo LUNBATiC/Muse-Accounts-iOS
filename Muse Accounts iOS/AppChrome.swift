@@ -57,6 +57,7 @@ enum AppShellTab: String, CaseIterable, Identifiable {
 struct AppBottomNavBar: View {
     let selection: AppShellTab
     let messageBadge: Int
+    let tint: Color
     let onSelect: (AppShellTab) -> Void
 
     var body: some View {
@@ -85,16 +86,16 @@ struct AppBottomNavBar: View {
                             .font(.system(size: 10, weight: selection == tab ? .semibold : .medium))
                             .lineLimit(1)
                     }
-                    .foregroundStyle(selection == tab ? Color.accentColor : Color.white.opacity(0.60))
+                    .foregroundStyle(selection == tab ? tint : Color.white.opacity(0.60))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 8)
                     .background {
                         if selection == tab {
                             Capsule()
-                                .fill(Color.accentColor.opacity(0.16))
+                                .fill(tint.opacity(0.16))
                                 .overlay {
                                     Capsule()
-                                        .strokeBorder(Color.accentColor.opacity(0.45), lineWidth: 0.5)
+                                        .strokeBorder(tint.opacity(0.45), lineWidth: 0.5)
                                 }
                         }
                     }

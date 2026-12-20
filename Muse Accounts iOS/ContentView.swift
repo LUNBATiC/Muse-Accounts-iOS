@@ -76,6 +76,7 @@ struct ContentView: View {
     @State private var isShowingBackgroundSettings = false
     @State private var isShowingTintSettings = false
     @AppStorage(AppTint.appToneKey) private var appTintName = AppTint.purple.rawValue
+    @AppStorage(AppTint.customToneKey) private var customTintHex = "#FF9F0A"
     @State private var batchFavoriteMessage: String?
     @State private var undoDeletedProfiles: [MuseProfile]?
     @State private var undoNoticeMessage: String?
@@ -1131,7 +1132,8 @@ struct ContentView: View {
             if !(shellTab == .accounts && !navigationPath.isEmpty) {
                 AppBottomNavBar(
                     selection: shellTab,
-                    messageBadge: newMessageAccountCount
+                    messageBadge: newMessageAccountCount,
+                    tint: AppTint.activeColor
                 ) { tab in
                     switchShellTab(to: tab)
                 }
@@ -2411,12 +2413,12 @@ struct ContentView: View {
                         .scaledToFill()
                         .frame(width: geometry.size.width, height: geometry.size.height)
                         .clipped()
-                        .blur(radius: 6 + backgroundIntensity * 16)
+                        .blur(radius: backgroundIntensity * 20)
 
                     LinearGradient(
                         colors: [
-                            Color.black.opacity(0.18 + backgroundIntensity * 0.32),
-                            Color.black.opacity(0.32 + backgroundIntensity * 0.42)
+                            Color.black.opacity(backgroundIntensity * 0.55),
+                            Color.black.opacity(backgroundIntensity * 0.70)
                         ],
                         startPoint: .top,
                         endPoint: .bottom
@@ -2424,8 +2426,8 @@ struct ContentView: View {
 
                     RadialGradient(
                         colors: [
-                            Color(red: 0.26, green: 0.32, blue: 0.66).opacity(0.24),
-                            Color(red: 0.10, green: 0.44, blue: 0.62).opacity(0.10),
+                            Color(red: 0.26, green: 0.32, blue: 0.66).opacity(0.24 * backgroundIntensity),
+                            Color(red: 0.10, green: 0.44, blue: 0.62).opacity(0.10 * backgroundIntensity),
                             .clear
                         ],
                         center: .top,
