@@ -36,8 +36,8 @@ struct GlassSurfaceModifier: ViewModifier {
                         .fill(
                             LinearGradient(
                                 colors: [
-                                    Color(red: 0.16, green: 0.18, blue: 0.27).opacity(0.46),
-                                    Color.black.opacity(0.36)
+                                    Color(red: 0.16, green: 0.18, blue: 0.27).opacity(0.74),
+                                    Color.black.opacity(0.62)
                                 ],
                                 startPoint: .topLeading,
                                 endPoint: .bottomTrailing

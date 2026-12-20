@@ -8,9 +8,21 @@ struct MessageInboxView: View {
 
     let profiles: [MuseProfile]
     let areMessagePreviewsRevealed: Bool
+    var isEmbedded = false
     let onOpenAccount: (UUID) -> Void
 
     @State private var searchText = ""
+    @State private var showsUnreadOnly = false
+    @AppStorage("muse-accounts:ios:inbox-seen:v1") private var inboxSeenTimestamp = 0.0
+
+    private func isUnread(_ entry: (profile: MuseProfile, text: String, updatedAt: Date?)) -> Bool {
+        guard let updatedAt = entry.updatedAt else { return false }
+        return updatedAt > Date(timeIntervalSince1970: inboxSeenTimestamp)
+    }
+
+    private var unreadCount: Int {
+        entries.filter { isUnread($0) }.count
+    }
 
     private var entries: [(profile: MuseProfile, text: String, updatedAt: Date?)] {
         profiles
@@ -29,9 +41,10 @@ struct MessageInboxView: View {
 
     private var visibleEntries: [(profile: MuseProfile, text: String, updatedAt: Date?)] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return entries }
         return entries.filter { entry in
-            entry.profile.name.localizedCaseInsensitiveContains(query)
+            guard !showsUnreadOnly || isUnread(entry) else { return false }
+            guard !query.isEmpty else { return true }
+            return entry.profile.name.localizedCaseInsensitiveContains(query)
                 || entry.profile.group.localizedCaseInsensitiveContains(query)
                 || entry.text.localizedCaseInsensitiveContains(query)
         }
@@ -45,16 +58,38 @@ struct MessageInboxView: View {
                         Label("还没有消息", systemImage: "text.bubble")
                     } description: {
                         Text("打开账号收到消息后，这里会按时间列出每个账号的最新一条。")
+                    } actions: {
+                        if !isEmbedded {
+                            Button("完成") { dismiss() }
+                                .buttonStyle(.bordered)
+                        }
                     }
                 } else if visibleEntries.isEmpty {
-                    ContentUnavailableView("没有匹配的消息", systemImage: "magnifyingglass")
+                    ContentUnavailableView {
+                        Label("没有匹配的消息", systemImage: "magnifyingglass")
+                    } description: {
+                        Text(showsUnreadOnly ? "没有未读消息，关闭「只看未读」可看全部。" : "换一个词试试。")
+                    } actions: {
+                        if showsUnreadOnly {
+                            Button("查看全部消息") { showsUnreadOnly = false }
+                                .buttonStyle(.bordered)
+                        }
+                    }
                 } else {
                     List {
                         Section {
+                            Toggle(isOn: $showsUnreadOnly) {
+                                Label("只看未读（\(unreadCount)）", systemImage: "circle.badge.exclamationmark")
+                            }
+                            .tint(Color.accentColor)
+                        }
+                        Section {
                             ForEach(visibleEntries, id: \.profile.id) { entry in
                                 Button {
-                                    dismiss()
                                     onOpenAccount(entry.profile.id)
+                                    if !isEmbedded {
+                                        dismiss()
+                                    }
                                 } label: {
                                     row(entry)
                                 }
@@ -77,20 +112,33 @@ struct MessageInboxView: View {
                         .font(.footnote.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { dismiss() }
+                if !isEmbedded {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("完成") { dismiss() }
+                    }
                 }
             }
         }
     }
 
     private func row(_ entry: (profile: MuseProfile, text: String, updatedAt: Date?)) -> some View {
-        HStack(alignment: .top, spacing: 12) {
+        let unread = isUnread(entry)
+        return HStack(alignment: .top, spacing: 12) {
             ProfileAvatarView(name: entry.profile.name, imageData: entry.profile.avatarData, size: 42)
+                .overlay(alignment: .topTrailing) {
+                    if unread {
+                        Circle()
+                            .fill(.red)
+                            .frame(width: 10, height: 10)
+                            .overlay(Circle().stroke(Color.black.opacity(0.6), lineWidth: 1))
+                            .offset(x: 2, y: -2)
+                            .accessibilityHidden(true)
+                    }
+                }
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(entry.profile.name)
-                        .font(.subheadline.weight(.semibold))
+                        .font(.subheadline.weight(unread ? .bold : .semibold))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
                     if !entry.profile.group.isEmpty {
@@ -114,5 +162,7 @@ struct MessageInboxView: View {
         }
         .padding(.vertical, 3)
         .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(unread ? "未读，\(entry.profile.name)" : entry.profile.name)
     }
 }

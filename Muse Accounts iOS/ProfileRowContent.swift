@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// The text column of an account's row in the list: name, group, site, note,
-/// latest-message preview and last-opened time.
+/// The text column of an account's row in the list: name, subtitle, latest
+/// message preview and one combined time line. The group is shown by its section
+/// heading, so the card itself stays short.
 struct ProfileRowContent: View {
     let profile: MuseProfile
     let isOpen: Bool
@@ -9,81 +10,65 @@ struct ProfileRowContent: View {
     let isPreviewExpanded: Bool
     let isNoteExpanded: Bool
     let hasVisitedPages: Bool
+    var isCompact: Bool = false
     let onTogglePreviewExpansion: () -> Void
     let onToggleNoteExpansion: () -> Void
 
     var body: some View {
-        HStack(spacing: 12) {
-            ProfileAvatarView(name: profile.name, imageData: profile.avatarData, size: 44)
+        HStack(alignment: .top, spacing: 12) {
+            ProfileAvatarView(name: profile.name, imageData: profile.avatarData, size: 56)
+                .overlay(alignment: .topLeading) {
+                    if profile.pinnedAt != nil {
+                        Image(systemName: "pin.fill")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(3)
+                            .background(Circle().fill(Color.orange))
+                            .offset(x: -3, y: -3)
+                            .accessibilityHidden(true)
+                    }
+                }
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 5) {
                     Text(profile.name)
-                        .font(.headline)
+                        .font(.system(size: AppDesignTokens.cardTitleSize, weight: .semibold))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
-                    if profile.pinnedAt != nil {
-                        Image(systemName: "pin.fill")
-                            .font(.caption2)
-                            .foregroundStyle(.orange)
-                            .accessibilityLabel("已置顶")
-                    }
                     if profile.isFavorite {
                         Image(systemName: "star.fill")
                             .font(.caption2)
                             .foregroundStyle(.yellow)
                             .accessibilityLabel("已收藏")
                     }
-                    if hasVisitedPages {
-                        Image(systemName: "clock")
+                    if profile.needsReLogin {
+                        Image(systemName: "person.crop.circle.badge.exclamationmark")
                             .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .accessibilityLabel("有最近访问页面")
+                            .foregroundStyle(.orange)
+                            .accessibilityLabel("需重新登录")
+                    }
+                    Spacer(minLength: 4)
+                    if let percent = quotaPercent {
+                        quotaRing(percent)
                     }
                 }
 
-                if !profile.group.isEmpty {
-                    Label(profile.group, systemImage: "folder")
-                        .font(.caption2)
-                        .foregroundStyle(Color.accentColor)
-                        .lineLimit(1)
-                }
-
-                if !profile.isMuseSite {
-                    Label(profile.siteHost, systemImage: "globe")
-                        .font(.caption2)
+                if let subtitleText {
+                    Text(subtitleText)
+                        .font(.system(size: AppDesignTokens.captionSize))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
-                        .accessibilityLabel("网站：\(profile.siteHost)")
+                        .accessibilityLabel(profile.note.isEmpty ? "网站：\(profile.siteHost)" : "备注：\(profile.note)")
                 }
 
-                if profile.needsReLogin {
-                    Label("需重新登录", systemImage: "person.crop.circle.badge.exclamationmark")
-                        .font(.caption2)
-                        .foregroundStyle(.orange)
-                        .lineLimit(1)
+                if let quotaText = profile.quotaText, !isCompact {
+                    quotaBar(quotaText)
                 }
 
-                if let quotaText = profile.quotaText {
-                    Label(quotaText, systemImage: "gauge.with.dots.needle.33percent")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .accessibilityLabel("额度：\(quotaText)")
-                }
-
-                if profile.note.isEmpty {
-                    Text("暂无备注")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                } else {
-                    ProfileTileNoteLine(
-                        profile: profile,
-                        isExpanded: isNoteExpanded,
-                        onToggleExpansion: onToggleNoteExpansion,
-                        alignment: .leading
-                    )
+                if isOpen {
+                    Label("正在使用", systemImage: "globe")
+                        .font(.system(size: AppDesignTokens.captionSize))
+                        .foregroundStyle(.green)
                 }
 
                 ProfilePreviewLine(
@@ -93,26 +78,12 @@ struct ProfileRowContent: View {
                     onToggleExpansion: onTogglePreviewExpansion
                 )
 
-                if let updatedAt = profile.latestMessagePreviewUpdatedAt {
-                    Text("预览更新时间：\(updatedAt, style: .relative)")
-                        .font(.caption2)
+                if let timeLine {
+                    Text(timeLine)
+                        .font(.system(size: AppDesignTokens.timestampSize))
                         .foregroundStyle(.secondary)
-                } else if profile.latestMessagePreview != nil {
-                    Text("预览更新时间未知")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-
-                if isOpen {
-                    Label("正在使用", systemImage: "globe")
-                        .font(.caption2)
-                        .foregroundStyle(.green)
-                }
-
-                if let lastOpenedAt = profile.lastOpenedAt {
-                    Text("最近打开：\(lastOpenedAt.formatted(date: .abbreviated, time: .shortened))")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .accessibilityLabel(timeAccessibilityLabel)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -123,5 +94,110 @@ struct ProfileRowContent: View {
                 .accessibilityHidden(true)
         }
         .contentShape(Rectangle())
+    }
+
+    // MARK: 副标题
+
+    /// 有备注显示备注，没有备注时显示域名（自定义网站才显示），都没有就不占这一行。
+    private var subtitleText: String? {
+        let trimmedNote = profile.note.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !isCompact, !trimmedNote.isEmpty {
+            return trimmedNote
+        }
+        if !profile.isMuseSite {
+            return profile.siteHost
+        }
+        return nil
+    }
+
+    // MARK: 用量
+
+    /// Reads the percentage out of the quota line, e.g. 「已使用 42%」 -> 0.42.
+    private var quotaPercent: Double? {
+        guard let text = profile.quotaText else { return nil }
+        let numbers = text.split(whereSeparator: { !$0.isNumber && $0 != "." })
+        guard var value = numbers.compactMap({ Double($0) }).first else { return nil }
+        if text.contains("%") || value > 1 {
+            value /= 100
+        }
+        return min(max(value, 0), 1)
+    }
+
+    private func quotaColor(_ percent: Double) -> Color {
+        if percent > 0.8 { return .red }
+        if percent >= 0.5 { return .yellow }
+        return .green
+    }
+
+    private func quotaRing(_ percent: Double) -> some View {
+        ZStack {
+            Circle()
+                .stroke(Color.white.opacity(0.16), lineWidth: 3)
+            Circle()
+                .trim(from: 0, to: max(0.02, percent))
+                .stroke(quotaColor(percent), style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+        }
+        .frame(width: 20, height: 20)
+        .accessibilityLabel("用量 \(Int(percent * 100))%")
+    }
+
+    private func quotaBar(_ text: String) -> some View {
+        let percent = quotaPercent ?? 0
+        return VStack(alignment: .leading, spacing: 3) {
+            GeometryReader { geometry in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.white.opacity(0.12))
+                    Capsule()
+                        .fill(quotaColor(percent))
+                        .frame(width: max(6, geometry.size.width * percent))
+                }
+            }
+            .frame(height: 4)
+            Text(text)
+                .font(.system(size: AppDesignTokens.timestampSize))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .accessibilityLabel("额度：\(text)")
+        }
+    }
+
+    // MARK: 时间行
+
+    private var lastOpenedText: String? {
+        guard let lastOpenedAt = profile.lastOpenedAt else { return nil }
+        let calendar = Calendar.current
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm"
+        let time = formatter.string(from: lastOpenedAt)
+        if calendar.isDateInToday(lastOpenedAt) {
+            return "\(time) 打开"
+        }
+        if calendar.isDateInYesterday(lastOpenedAt) {
+            return "昨天 \(time) 打开"
+        }
+        formatter.dateFormat = "M月d日 HH:mm"
+        return "\(formatter.string(from: lastOpenedAt)) 打开"
+    }
+
+    private var previewTimeText: String? {
+        guard profile.latestMessagePreview != nil,
+              let updatedAt = profile.latestMessagePreviewUpdatedAt else { return nil }
+        let formatter = RelativeDateTimeFormatter()
+        formatter.unitsStyle = .short
+        return "预览 " + formatter.localizedString(for: updatedAt, relativeTo: Date())
+    }
+
+    private var timeLine: String? {
+        let opened = lastOpenedText
+        let preview = previewTimeText
+        guard preview != nil || opened != nil else {
+            return profile.latestMessagePreview != nil ? "预览更新时间未知" : nil
+        }
+        return [opened, preview].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    private var timeAccessibilityLabel: String {
+        timeLine ?? ""
     }
 }

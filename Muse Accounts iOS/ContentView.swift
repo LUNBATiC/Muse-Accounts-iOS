@@ -143,6 +143,47 @@ struct ContentView: View {
     @State private var pendingEncryptedExportName = "Muse-Accounts-Backup"
     @State private var pendingEncryptedImportData: Data?
 
+    // 新版导航：底部五个入口、首次引导、筛选胶囊与快捷筛选。
+    @AppStorage(AppShellTab.storageKey) private var storedShellTab = AppShellTab.accounts.rawValue
+    @AppStorage("muse-accounts:ios:onboarding-done:v1") private var hasFinishedOnboarding = false
+    @AppStorage("muse-accounts:ios:background-intensity:v1") private var backgroundIntensity = 0.5
+    @AppStorage("muse-accounts:ios:compact-cards:v1") private var usesCompactCards = false
+    @AppStorage("muse-accounts:ios:inbox-seen:v1") private var inboxSeenTimestamp = 0.0
+    @AppStorage("muse-accounts:ios:needs-relogin-only:v1") private var needsReLoginOnly = false
+    @AppStorage("muse-accounts:ios:new-messages-only:v1") private var newMessagesOnly = false
+    @State private var isShowingFilterSheet = false
+    @State private var isShowingLaunchSplash = true
+    @State private var isShowingNoteTemplates = false
+    @State private var isShowingSiteAdapters = false
+    @State private var isShowingCrashLog = false
+    @State private var previousCrashLogForViewer: String?
+    @State private var isShowingClearHistoryConfirmation = false
+    @State private var isShowingClearVisitedConfirmation = false
+    @State private var isShowingImportNotesPicker = false
+
+    private var shellTab: AppShellTab {
+        AppShellTab(rawValue: storedShellTab) ?? .accounts
+    }
+
+    private var inboxSeenDate: Date {
+        Date(timeIntervalSince1970: inboxSeenTimestamp)
+    }
+
+    /// Cached previews that arrived after the last time the messages page was left.
+    private func isNewMessage(_ profile: MuseProfile) -> Bool {
+        guard profile.latestMessagePreview != nil, !profile.isMessagePreviewHidden else { return false }
+        guard let updatedAt = profile.latestMessagePreviewUpdatedAt else { return false }
+        return updatedAt > inboxSeenDate
+    }
+
+    private var newMessageAccountCount: Int {
+        store.profiles.filter { isNewMessage($0) }.count
+    }
+
+    private var needsReLoginCount: Int {
+        store.profiles.filter { $0.needsReLogin && !$0.isArchived }.count
+    }
+
     private var selectedGroup: String? {
         guard !storedSelectedGroup.isEmpty, groups.contains(storedSelectedGroup) else { return nil }
         return storedSelectedGroup
@@ -386,6 +427,8 @@ struct ContentView: View {
             || selectedGroup != nil
             || favoriteFilter != .all
             || pinnedFilter != .all
+            || needsReLoginOnly
+            || newMessagesOnly
             || activeSiteHost != nil
             || activeVisitedPageSiteHost != nil
             || previewFilter != .all
@@ -405,6 +448,8 @@ struct ContentView: View {
         storedSelectedGroup = ""
         storedFavoriteFilter = ProfileFavoriteFilter.all.rawValue
         storedPinnedFilter = ProfilePinnedFilter.all.rawValue
+        needsReLoginOnly = false
+        newMessagesOnly = false
         storedSelectedSiteHost = ""
         storedVisitedSiteHost = ""
         storedPreviewFilter = ProfilePreviewFilter.all.rawValue
@@ -506,6 +551,8 @@ struct ContentView: View {
                     && (selectedGroup == nil || profile.group == selectedGroup)
                     && (favoriteFilter == .all || profile.isFavorite)
                     && (pinnedFilter == .all || profile.pinnedAt != nil)
+                    && (!needsReLoginOnly || profile.needsReLogin)
+                    && (!newMessagesOnly || isNewMessage(profile))
                     && (activeSiteHost == nil || profile.siteHost == activeSiteHost)
                     && matchesVisitedPageSiteFilter(profile)
                     && matchesPreviewFilter(profile)
@@ -723,13 +770,32 @@ struct ContentView: View {
         Group {
             if isLocked {
                 privacyLockScreen
+            } else if !hasFinishedOnboarding {
+                AppOnboardingView {
+                    withAnimation(.easeInOut(duration: 0.25)) {
+                        hasFinishedOnboarding = true
+                    }
+                }
             } else {
-                accountList
+                appShell
+            }
+        }
+        .overlay {
+            if isShowingLaunchSplash {
+                AppLaunchSplashView()
+                    .transition(.opacity)
+                    .allowsHitTesting(false)
             }
         }
         .background(accountSwitcherShortcuts)
         .task {
             Haptics.prepare()
+            Task {
+                try? await Task.sleep(for: .milliseconds(700))
+                withAnimation(.easeOut(duration: 0.25)) {
+                    isShowingLaunchSplash = false
+                }
+            }
             await restoreFromICloudIfNeeded()
             MusePagePool.shared.onPreviewCaptured = { profileID, text in
                 store.updateLatestMessagePreview(profileID, text: text)
@@ -778,6 +844,15 @@ struct ContentView: View {
             Task {
                 try? await Task.sleep(for: .seconds(2))
                 withAnimation { batchFavoriteMessage = nil }
+            }
+        }
+        .onChange(of: syncStatusMessage) { _, message in
+            guard !message.isEmpty, !isSyncFailureMessage(message) else { return }
+            // 同步成功的提示只停留 3 秒，失败时才留在屏幕上等重试。
+            Task {
+                try? await Task.sleep(for: .seconds(3))
+                guard syncStatusMessage == message else { return }
+                withAnimation { syncStatusMessage = "" }
             }
         }
         .onChange(of: scenePhase) { _, phase in
@@ -1014,6 +1089,320 @@ struct ContentView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    /// 底部五个入口加统一的玻璃导航栏，账号页仍是原来的账号列表。
+    @ViewBuilder
+    private var shellContent: some View {
+        switch shellTab {
+        case .accounts:
+            accountList
+        case .messages:
+            MessageInboxView(
+                profiles: store.profiles,
+                areMessagePreviewsRevealed: areMessagePreviewsRevealed,
+                isEmbedded: true,
+                onOpenAccount: { profileID in
+                    openAccountFromShell(profileID)
+                }
+            )
+        case .rooms:
+            RoomView(profiles: store.profiles.filter { !$0.isArchived }, isEmbedded: true)
+        case .notebook:
+            NotebookView(isEmbedded: true)
+        case .me:
+            profileHub
+        }
+    }
+
+    private var appShell: some View {
+        ZStack {
+            // 账号页始终留在视图层级里，这样「我的」页打开的各个面板（设置、备份、
+            // 大脑、MCP 等）在任何页面都能正常弹出。
+            if shellTab != .accounts {
+                accountList
+                    .opacity(0)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+            shellContent
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if !(shellTab == .accounts && !navigationPath.isEmpty) {
+                AppBottomNavBar(
+                    selection: shellTab,
+                    messageBadge: newMessageAccountCount
+                ) { tab in
+                    switchShellTab(to: tab)
+                }
+            }
+        }
+    }
+
+    private func switchShellTab(to tab: AppShellTab) {
+        if shellTab == .messages, tab != .messages {
+            markInboxSeen()
+        }
+        storedShellTab = tab.rawValue
+    }
+
+    private func markInboxSeen() {
+        inboxSeenTimestamp = Date().timeIntervalSince1970
+    }
+
+    private func openAccountFromShell(_ profileID: UUID) {
+        markInboxSeen()
+        storedShellTab = AppShellTab.accounts.rawValue
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(320))
+            openAccount(profileID)
+        }
+    }
+
+    /// True when a sync status line reports a failure or needs the user, so it stays
+    /// on screen with a retry instead of fading after three seconds.
+    private func isSyncFailureMessage(_ message: String) -> Bool {
+        message.contains("失败") || message.contains("过期") || message.contains("未登录")
+            || message.contains("重试") || message.contains("无法")
+    }
+
+    private var profileHub: some View {
+        ProfileHubView(
+            profileCount: store.profiles.count,
+            needsReLoginCount: needsReLoginCount,
+            previewCount: cachedPreviewCount,
+            lastBackupText: lastSyncTimestamp > 0 ? syncTimeText(lastSyncTimestamp) : "尚未备份",
+            lastSyncText: lastSyncTimestamp > 0 ? "上次同步 \(syncTimeText(lastSyncTimestamp))" : "尚未同步",
+            syncAccountText: SyncClient.storedEmail() ?? "未登录",
+            noteTemplateCount: noteTemplates.templates.count,
+            visitedPageCount: store.profiles.reduce(0) { total, profile in
+                total + visitedPageStore.pages(for: profile.id).count
+            },
+            versionText: "\(appVersionText)",
+            areMessagePreviewsRevealed: $areMessagePreviewsRevealed,
+            backgroundIntensity: $backgroundIntensity,
+            usesCompactCards: $usesCompactCards,
+            startsInGrid: Binding(
+                get: { storedListLayout == ProfileListLayout.grid.rawValue },
+                set: { storedListLayout = $0 ? ProfileListLayout.grid.rawValue : ProfileListLayout.list.rawValue }
+            ),
+            actions: hubActions
+        )
+    }
+
+    private var appVersionText: String {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
+        return build.isEmpty ? version : "\(version) (\(build))"
+    }
+
+    private func syncTimeText(_ timestamp: TimeInterval) -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm"
+        return formatter.string(from: Date(timeIntervalSince1970: timestamp))
+    }
+
+    private var hubActions: ProfileHubActions {
+        var actions = ProfileHubActions()
+        actions.openBrain = { isShowingBrain = true }
+        actions.openSessionCheck = { isShowingSessionCheck = true }
+        actions.openMessages = { storedShellTab = AppShellTab.messages.rawValue }
+        actions.openEncryptedBackup = { beginEncryptedBackupExport() }
+        actions.openICloudBackup = {
+            saveToICloud()
+            if ICloudBackup.isAvailable {
+                batchFavoriteMessage = "已备份到 iCloud"
+            } else {
+                batchFavoriteMessage = KeychainBackup.load() != nil ? "已备份到本机钥匙串" : "备份失败"
+            }
+        }
+        actions.openSync = { isShowingSyncSheet = true }
+        actions.openWebDAV = { isShowingWebDAV = true }
+        actions.openLocalTransfer = { isShowingLocalTransfer = true }
+        actions.openSyncQRCode = { isShowingSyncQRCode = true }
+        actions.openImportBackup = { isImportingBackup = true }
+        actions.importCookies = { storedShellTab = AppShellTab.accounts.rawValue }
+        actions.openTintSettings = { isShowingTintSettings = true }
+        actions.openBackgroundSettings = { isShowingBackgroundSettings = true }
+        actions.openSettings = { isShowingSettings = true }
+        actions.openNoteTemplates = { isShowingNoteTemplates = true }
+        actions.openMCP = { isShowingMCP = true }
+        actions.openSiteAdapters = { isShowingSiteAdapters = true }
+        actions.openCrashLog = {
+            if let log = CrashLogger.previousLog() {
+                previousCrashLogForViewer = log
+                isShowingCrashLog = true
+            } else {
+                batchFavoriteMessage = "没有闪退记录"
+            }
+        }
+        actions.checkForUpdate = {
+            Task { @MainActor in
+                do {
+                    let info = try await UpdateChecker.check()
+                    batchFavoriteMessage = info.isNewer
+                        ? "发现新版本 \(info.latestVersion)"
+                        : "已是最新版本"
+                } catch {
+                    batchFavoriteMessage = "检查更新失败，请稍后再试"
+                }
+            }
+        }
+        actions.sendFeedback = {
+            if let url = URL(string: "https://github.com/LUNBATiC/Muse-Accounts-iOS/issues") {
+                UIApplication.shared.open(url)
+            }
+        }
+        actions.clearPreviews = { isShowingClearPreviewsConfirmation = true }
+        actions.clearMessageHistory = { isShowingClearHistoryConfirmation = true }
+        actions.clearVisitedPages = { isShowingClearVisitedConfirmation = true }
+        actions.clearSessions = { isShowingClearAllSessionsConfirmation = true }
+        return actions
+    }
+
+    /// Every filter dimension the list already had, shown in the full filter page.
+    private var filterSheetSections: [AppFilterSection] {
+        var sections: [AppFilterSection] = [
+            AppFilterSection(
+                title: "收藏",
+                options: ProfileFavoriteFilter.allCases.map {
+                    AppFilterOption(value: $0.rawValue, title: $0.title)
+                },
+                selection: $storedFavoriteFilter
+            ),
+            AppFilterSection(
+                title: "置顶",
+                options: ProfilePinnedFilter.allCases.map {
+                    AppFilterOption(value: $0.rawValue, title: $0.title)
+                },
+                selection: $storedPinnedFilter
+            ),
+            AppFilterSection(
+                title: "归档",
+                options: ProfileArchivedFilter.allCases.map {
+                    AppFilterOption(
+                        value: $0.rawValue,
+                        title: $0.title,
+                        count: $0 == .archived ? archivedProfiles.count : unarchivedProfiles.count
+                    )
+                },
+                selection: $storedArchivedFilter
+            ),
+            AppFilterSection(
+                title: "账号状态",
+                options: [
+                    AppFilterOption(value: "all", title: "不限"),
+                    AppFilterOption(value: "needsReLogin", title: "需重新登录", count: needsReLoginCount),
+                    AppFilterOption(value: "newMessages", title: "有新消息", count: newMessageAccountCount)
+                ],
+                selection: Binding(
+                    get: { needsReLoginOnly ? "needsReLogin" : (newMessagesOnly ? "newMessages" : "all") },
+                    set: { value in
+                        needsReLoginOnly = value == "needsReLogin"
+                        newMessagesOnly = value == "newMessages"
+                    }
+                )
+            ),
+            AppFilterSection(
+                title: "消息预览",
+                options: ProfilePreviewFilter.allCases.map {
+                    AppFilterOption(value: $0.rawValue, title: $0.title)
+                },
+                selection: $storedPreviewFilter
+            ),
+            AppFilterSection(
+                title: "备注",
+                options: ProfileNoteFilter.allCases.map {
+                    AppFilterOption(value: $0.rawValue, title: $0.title)
+                },
+                selection: Binding(
+                    get: { noteFilter.rawValue },
+                    set: { noteFilter = ProfileNoteFilter(rawValue: $0) ?? .all }
+                )
+            ),
+            AppFilterSection(
+                title: "备注模板",
+                options: [AppFilterOption(value: "", title: "全部备注", count: store.profiles.count)]
+                    + noteTemplates.templates.map { template in
+                        AppFilterOption(
+                            value: "template:\(template.text)",
+                            title: template.text,
+                            count: noteTemplateCount(template.text)
+                        )
+                    }
+                    + [AppFilterOption(value: "other", title: "其他备注", count: otherNoteAccountCount)],
+                selection: Binding(
+                    get: {
+                        switch noteTemplateFilter {
+                        case .all: return ""
+                        case .template(let text): return "template:\(text)"
+                        case .other: return "other"
+                        }
+                    },
+                    set: { value in
+                        if value.isEmpty {
+                            noteTemplateFilter = .all
+                        } else if value == "other" {
+                            noteTemplateFilter = .other
+                        } else if value.hasPrefix("template:") {
+                            noteTemplateFilter = .template(String(value.dropFirst("template:".count)))
+                        }
+                    }
+                )
+            ),
+            AppFilterSection(
+                title: "最近打开",
+                options: ProfileLastOpenedFilter.allCases.map {
+                    AppFilterOption(value: $0.rawValue, title: $0.title)
+                },
+                selection: $storedLastOpenedFilter
+            ),
+            AppFilterSection(
+                title: "最近访问",
+                options: ProfileVisitedPagesFilter.allCases.map {
+                    AppFilterOption(value: $0.rawValue, title: $0.title)
+                },
+                selection: $storedVisitedPagesFilter
+            ),
+            AppFilterSection(
+                title: "上次访问",
+                options: ProfileLastVisitedFilter.allCases.map {
+                    AppFilterOption(value: $0.rawValue, title: $0.title)
+                },
+                selection: $storedLastVisitedFilter
+            ),
+            AppFilterSection(
+                title: "网站",
+                options: [AppFilterOption(value: "", title: "全部网站")]
+                    + siteHosts.map { host in
+                        AppFilterOption(value: host, title: host, count: siteCount(host))
+                    },
+                selection: $storedSelectedSiteHost
+            ),
+            AppFilterSection(
+                title: "最近访问的网站",
+                options: [AppFilterOption(value: "", title: "全部网站")]
+                    + visitedPageSiteHosts.map { host in
+                        AppFilterOption(
+                            value: host,
+                            title: host,
+                            count: visitedPageSiteAccountCount(host)
+                        )
+                    },
+                selection: $storedVisitedSiteHost
+            )
+        ]
+        sections.append(
+            AppFilterSection(
+                title: "编组",
+                options: [AppFilterOption(value: "", title: "全部编组", count: store.profiles.count)]
+                    + groups.map { group in
+                        AppFilterOption(value: group, title: group, count: workspaceCount(group))
+                    },
+                selection: $storedSelectedGroup
+            )
+        )
+        return sections
+    }
+
     private var accountList: some View {
         AnyView(accountListExports)
     }
@@ -1033,9 +1422,9 @@ struct ContentView: View {
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(.hidden, for: .navigationBar)
-            .safeAreaInset(edge: .top) {
-                if isSearching, !isSelectingProfiles {
-                    searchBar
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if !isSelectingProfiles {
+                    listTopChrome
                 }
             }
             .safeAreaInset(edge: .bottom) {
@@ -1044,6 +1433,219 @@ struct ContentView: View {
                 .toolbar {
                     accountListToolbar
                 }
+    }
+
+    /// 顶部区域：搜索框（点放大镜后出现）、总览条、编组标签条和筛选胶囊条。
+    private var listTopChrome: some View {
+        VStack(spacing: 0) {
+            if isSearching {
+                searchBar
+            }
+            if store.profiles.isEmpty {
+                groupChipsRow
+            } else {
+                AppOverviewBar(
+                    totalCount: store.profiles.count,
+                    needsReLoginCount: needsReLoginCount,
+                    newMessageCount: newMessageAccountCount,
+                    previewCount: visiblePreviewCount,
+                    isSyncOK: syncStatusMessage.isEmpty,
+                    syncText: lastSyncTimestamp > 0
+                        ? "同步 \(syncTimeText(lastSyncTimestamp))"
+                        : (syncStatusMessage.isEmpty ? "尚未同步" : syncStatusMessage),
+                    onTapNeedsLogin: {
+                        needsReLoginOnly = true
+                        newMessagesOnly = false
+                    },
+                    onTapMessages: {
+                        markInboxSeen()
+                        storedShellTab = AppShellTab.messages.rawValue
+                    },
+                    onTapSync: { isShowingSyncSheet = true }
+                )
+                groupChipsRow
+                filterPillsRow
+            }
+        }
+    }
+
+    /// 编组横滑标签条：全部加各个编组，选中态用主题色。
+    private var groupChipsRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                groupChip(title: "全部", value: "", count: store.profiles.count, isActive: selectedGroup == nil)
+                ForEach(groups, id: \.self) { group in
+                    groupChip(
+                        title: group,
+                        value: group,
+                        count: workspaceCount(group),
+                        isActive: selectedGroup == group
+                    )
+                }
+            }
+            .padding(.horizontal, AppDesignTokens.horizontalPadding)
+            .padding(.vertical, 4)
+        }
+    }
+
+    private func groupChip(title: String, value: String, count: Int, isActive: Bool) -> some View {
+        Button {
+            Haptics.selectionChanged()
+            storedSelectedGroup = value
+        } label: {
+            HStack(spacing: 5) {
+                Text(title)
+                    .font(.system(size: AppDesignTokens.captionSize, weight: .semibold))
+                    .lineLimit(1)
+                Text("\(count)")
+                    .font(.system(size: 10, weight: .bold).monospacedDigit())
+                    .foregroundStyle(isActive ? Color.white.opacity(0.85) : Color.secondary)
+            }
+            .foregroundStyle(isActive ? Color.white : Color.white.opacity(0.76))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .background {
+                Capsule().fill(isActive ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(Color.white.opacity(0.10)))
+            }
+            .overlay {
+                Capsule().strokeBorder(
+                    isActive ? Color.accentColor.opacity(0.85) : Color.white.opacity(0.18),
+                    lineWidth: 0.5
+                )
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(title)，\(count) 个账号")
+        .accessibilityAddTraits(isActive ? .isSelected : [])
+    }
+
+    /// 筛选胶囊条：收藏、置顶、需登录、有新消息和更多筛选。
+    private var filterPillsRow: some View {
+        let activeCount = extraActiveFilterCount
+        return AppFilterPillBar(
+            chips: [
+                AppFilterChip(kind: .all, title: "全部", isActive: !hasActiveFilters),
+                AppFilterChip(
+                    kind: .favorites,
+                    title: "收藏",
+                    isActive: favoriteFilter == .favorites,
+                    badge: store.profiles.filter(\.isFavorite).count
+                ),
+                AppFilterChip(
+                    kind: .pinned,
+                    title: "置顶",
+                    isActive: pinnedFilter == .pinned,
+                    badge: store.profiles.filter { $0.pinnedAt != nil }.count
+                ),
+                AppFilterChip(
+                    kind: .needsReLogin,
+                    title: "需登录",
+                    isActive: needsReLoginOnly,
+                    badge: needsReLoginCount
+                ),
+                AppFilterChip(
+                    kind: .newMessages,
+                    title: "有新消息",
+                    isActive: newMessagesOnly,
+                    badge: newMessageAccountCount
+                ),
+                AppFilterChip(kind: .more, title: "更多筛选", isActive: activeCount > 0)
+            ],
+            activeFilterCount: activeCount,
+            onSelect: { kind in
+                switch kind {
+                case .all:
+                    resetAllFilters()
+                case .favorites:
+                    storedFavoriteFilter = favoriteFilter == .favorites
+                        ? ProfileFavoriteFilter.all.rawValue
+                        : ProfileFavoriteFilter.favorites.rawValue
+                case .pinned:
+                    storedPinnedFilter = pinnedFilter == .pinned
+                        ? ProfilePinnedFilter.all.rawValue
+                        : ProfilePinnedFilter.pinned.rawValue
+                case .needsReLogin:
+                    needsReLoginOnly.toggle()
+                    if needsReLoginOnly { newMessagesOnly = false }
+                case .newMessages:
+                    newMessagesOnly.toggle()
+                    if newMessagesOnly { needsReLoginOnly = false }
+                case .more:
+                    isShowingFilterSheet = true
+                }
+            },
+            onClearAll: { resetAllFilters() }
+        )
+    }
+
+    /// 除了胶囊上已有的四项外，还在生效的筛选数量。
+    private var extraActiveFilterCount: Int {
+        var count = 0
+        if archivedFilter != .active { count += 1 }
+        if selectedGroup != nil { count += 1 }
+        if activeSiteHost != nil { count += 1 }
+        if activeVisitedPageSiteHost != nil { count += 1 }
+        if previewFilter != .all { count += 1 }
+        if noteFilter != .all { count += 1 }
+        if noteTemplateFilter != .all { count += 1 }
+        if lastOpenedFilter != .all { count += 1 }
+        if visitedPagesFilter != .all { count += 1 }
+        if lastVisitedFilter != .all { count += 1 }
+        return count
+    }
+
+    /// 顶部左侧标题：当前是全部还是某个编组，点按直接切换编组。
+    private var accountTitleMenu: some View {
+        Menu {
+            Button {
+                storedSelectedGroup = ""
+            } label: {
+                Label("全部账号（\(store.profiles.count)）", systemImage: selectedGroup == nil ? "checkmark" : "folder")
+            }
+            if !groups.isEmpty {
+                Divider()
+                ForEach(groups, id: \.self) { group in
+                    Button {
+                        Haptics.selectionChanged()
+                        storedSelectedGroup = group
+                    } label: {
+                        let title = "\(group)（\(workspaceCount(group))）"
+                        if selectedGroup == group {
+                            Label(title, systemImage: "checkmark")
+                        } else {
+                            Text(title)
+                        }
+                    }
+                }
+            }
+            Divider()
+            Button {
+                isShowingWorkspaceManager = true
+            } label: {
+                Label("管理编组", systemImage: "folder.badge.gearshape")
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Text(selectedGroup ?? "全部账号")
+                    .font(.headline)
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                Image(systemName: "chevron.down")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityLabel(selectedGroup.map { "当前编组：\($0)，点按切换" } ?? "全部账号，点按切换编组")
+    }
+
+    private var addAccountButton: some View {
+        Button {
+            Haptics.buttonTap()
+            presentEditor(for: nil)
+        } label: {
+            Image(systemName: "plus")
+        }
+        .accessibilityLabel("添加账号")
     }
 
     private var accountListNavigation: some View {
@@ -1142,6 +1744,10 @@ struct ContentView: View {
                 newestPreviewAt: newestPreviewAt,
                 accountProfiles: store.profiles,
                 onClearAllNotes: { store.clearAllNotes() },
+                onClearAllPreviews: {
+                    store.clearAllMessagePreviews()
+                    expandedPreviewIDs.removeAll()
+                },
                 onImportNotes: { entries in store.applyImportedNotes(entries) },
                 onOpenVisitedPage: { profileID, address in
                     pendingVisitedAddress = PendingVisitedAddress(profileID: profileID, address: address)
@@ -1273,6 +1879,55 @@ struct ContentView: View {
                 }
             )
         }
+        .sheet(isPresented: $isShowingFilterSheet) {
+            AppFilterSheet(sections: filterSheetSections)
+        }
+        .confirmationDialog(
+            "清除全部消息记录？",
+            isPresented: $isShowingClearHistoryConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("清除记录", role: .destructive) {
+                PreviewHistoryStore.shared.clearAll()
+                batchFavoriteMessage = "已清除全部消息记录"
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("只会清除本机保存的消息记录；账号、备注、工作区、收藏、设置、预览和 Muse 会话都会保留。")
+        }
+        .confirmationDialog(
+            "清除全部最近访问？",
+            isPresented: $isShowingClearVisitedConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("清除最近访问", role: .destructive) {
+                visitedPageStore.clearAll()
+                batchFavoriteMessage = "已清除全部最近访问"
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("只会清除每个账号保存的最近访问页面；名称、备注、工作区、收藏、置顶状态、消息预览、最近打开时间和 Muse 会话都会保留。")
+        }
+        .sheet(isPresented: $isShowingNoteTemplates) {
+            NoteTemplatesView(profiles: store.profiles) { profileID in
+                isShowingNoteTemplates = false
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(320))
+                    openAccount(profileID)
+                }
+            }
+        }
+        .sheet(isPresented: $isShowingSiteAdapters) {
+            SiteAdapterSettingsView()
+        }
+        .sheet(isPresented: $isShowingCrashLog) {
+            if let log = previousCrashLogForViewer {
+                CrashLogView(log: log) {
+                    previousCrashLogForViewer = nil
+                    isShowingCrashLog = false
+                }
+            }
+        }
         .sheet(isPresented: $isShowingEncryptedExportPassword) {
             BackupPasswordSheet(
                 title: "设置备份密码",
@@ -1325,7 +1980,7 @@ struct ContentView: View {
                         Image(systemName: "lock.fill")
                             .font(.title)
                             .foregroundStyle(.secondary)
-                        Text("Muse Accounts")
+                        Text("Muse Turbo")
                             .font(.headline)
                             .foregroundStyle(.secondary)
                     }
@@ -1597,34 +2252,13 @@ struct ContentView: View {
                     .accessibilityLabel("已选择 \(selectedProfileIDs.count) 个账号")
             }
         } else {
-            ToolbarItemGroup(placement: .topBarLeading) {
-                workspaceFilter
-                searchToggleButton
-                favoriteFilterMenu
-                pinnedFilterMenu
-                archivedFilterMenu
-                siteFilterMenu
-                visitedPageSiteFilterMenu
-                previewFilterMenu
-                noteFilterMenu
-                noteTemplateFilterMenu
-                lastOpenedFilterMenu
-                visitedPagesFilterMenu
-                lastVisitedFilterMenu
-                layoutToggleButton
-                resetFiltersButton
+            ToolbarItem(placement: .topBarLeading) {
+                accountTitleMenu
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
-                reverseSortButton
-                sortMenu
+                searchToggleButton
+                addAccountButton
                 profileOptionsMenu
-                accountExtrasMenu
-                if !isSelectingProfiles {
-                    Text("\(visibleProfiles.count)/\(scopedAccountCount)")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .accessibilityLabel("已显示 \(visibleProfiles.count) 个，共 \(scopedAccountCount) 个账号")
-                }
             }
         }
     }
@@ -1700,11 +2334,30 @@ struct ContentView: View {
     private var profileList: some View {
         ScrollView {
             if visibleProfiles.isEmpty {
-                ContentUnavailableView(
-                    emptyListTitle,
-                    systemImage: normalizedSearchText.isEmpty ? "person.crop.rectangle.stack" : "magnifyingglass",
-                    description: Text(emptyListDescription)
-                )
+                ContentUnavailableView {
+                    Label(
+                        emptyListTitle,
+                        systemImage: normalizedSearchText.isEmpty ? "person.crop.rectangle.stack" : "magnifyingglass"
+                    )
+                } description: {
+                    Text(emptyListDescription)
+                } actions: {
+                    if normalizedSearchText.isEmpty, !hasActiveFilters {
+                        Button {
+                            presentEditor(for: nil)
+                        } label: {
+                            Label("添加第一个账号", systemImage: "plus")
+                        }
+                        .buttonStyle(.borderedProminent)
+                    } else {
+                        Button {
+                            resetAllFilters()
+                        } label: {
+                            Label("清除全部筛选", systemImage: "line.3.horizontal.decrease.circle")
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                }
                 .padding(.top, 32)
             } else {
                 if sortOrder == .manual {
@@ -1751,9 +2404,13 @@ struct ContentView: View {
                         .scaledToFill()
                         .frame(width: geometry.size.width, height: geometry.size.height)
                         .clipped()
+                        .blur(radius: 6 + backgroundIntensity * 16)
 
                     LinearGradient(
-                        colors: [Color.black.opacity(0.34), Color.black.opacity(0.54)],
+                        colors: [
+                            Color.black.opacity(0.18 + backgroundIntensity * 0.32),
+                            Color.black.opacity(0.32 + backgroundIntensity * 0.42)
+                        ],
                         startPoint: .top,
                         endPoint: .bottom
                     )
@@ -1820,7 +2477,7 @@ struct ContentView: View {
         let isSelected = selectedProfileIDs.contains(profile.id)
         let isDragged = draggedProfileID == profile.id
         let card = profileRow(profile)
-            .padding(.vertical, 10)
+            .padding(.vertical, usesCompactCards ? 4 : 10)
             .glassSurface(
                 shimmerSeed: seed,
                 glow: isSelected ? Color.accentColor : nil
@@ -2479,15 +3136,6 @@ struct ContentView: View {
             isGroupingByWorkspace: isGroupingByWorkspace,
             areAllWorkspaceSectionsCollapsed: areAllWorkspaceSectionsCollapsed,
             canToggleWorkspaceSections: !workspaceSectionNames.isEmpty,
-            visiblePreviewCount: visiblePreviewCount,
-            visibleAccountsWithNoteCount: visibleAccountsWithNoteCount,
-            canExportTemplateNotes: !noteTemplates.templates.isEmpty,
-            canShareTemplateNotes: !noteTemplates.templates.isEmpty,
-            syncTitle: SyncClient.storedEmail().map { "云同步（\($0)）" } ?? "云同步",
-            onAddAccount: {
-                Haptics.buttonTap()
-                presentEditor(for: nil)
-            },
             onToggleLayout: {
                 Haptics.buttonTap()
                 withAnimation(.easeInOut(duration: 0.25)) {
@@ -2511,103 +3159,13 @@ struct ContentView: View {
                 Haptics.buttonTap()
                 isShowingWorkspaceManager = true
             },
-            onOpenSettings: {
-                Haptics.buttonTap()
-                isShowingSettings = true
-            },
             onBeginSelection: {
                 Haptics.buttonTap()
                 beginSelection()
             },
-            onClearAllPreviews: {
+            onOpenListSettings: {
                 Haptics.buttonTap()
-                isShowingClearPreviewsConfirmation = true
-            },
-            onOpenBackgroundSettings: {
-                Haptics.buttonTap()
-                isShowingBackgroundSettings = true
-            },
-            onOpenTintSettings: {
-                Haptics.buttonTap()
-                isShowingTintSettings = true
-            },
-            onExportBackup: {
-                Haptics.buttonTap()
-                prepareBackupExport()
-            },
-            onExportVisibleList: {
-                Haptics.buttonTap()
-                prepareVisibleListExport()
-            },
-            onExportVisibleNotes: {
-                Haptics.buttonTap()
-                prepareVisibleNotesExport()
-            },
-            onExportTemplateNotes: {
-                Haptics.buttonTap()
-                isShowingTemplateExportPicker = true
-            },
-            onShareTemplateNotes: {
-                Haptics.buttonTap()
-                isShowingTemplateSharePicker = true
-            },
-            onShareVisibleNotes: {
-                Haptics.buttonTap()
-                shareVisibleNotes()
-            },
-            onShareVisibleList: {
-                Haptics.buttonTap()
-                shareVisibleList()
-            },
-            onCopyVisibleList: {
-                Haptics.buttonTap()
-                UIPasteboard.general.string = visibleListText
-            },
-            onOpenSync: {
-                Haptics.buttonTap()
-                isShowingSyncSheet = true
-            },
-            onBackupToICloud: {
-                Haptics.buttonTap()
-                saveToICloud()
-                if ICloudBackup.isAvailable {
-                    batchFavoriteMessage = "已备份到 iCloud"
-                } else {
-                    batchFavoriteMessage = KeychainBackup.load() != nil
-                        ? "已备份到本机钥匙串"
-                        : "备份失败"
-                }
-            },
-            onRestoreFromICloud: {
-                guard let contents = ICloudBackup.load() ?? KeychainBackup.load(), !contents.profiles.isEmpty else {
-                    batchFavoriteMessage = "还没有备份"
-                    return
-                }
-                let restored = contents.profiles.map { original in
-                    MuseProfile(
-                        id: UUID(),
-                        name: original.name,
-                        note: original.note,
-                        group: original.group,
-                        isFavorite: original.isFavorite,
-                        hasBeenOpened: original.hasBeenOpened,
-                        lastOpenedAt: original.lastOpenedAt,
-                        avatarData: original.avatarData,
-                        latestMessagePreview: original.latestMessagePreview,
-                        latestMessagePreviewUpdatedAt: original.latestMessagePreviewUpdatedAt,
-                        isMessagePreviewHidden: original.isMessagePreviewHidden,
-                        siteAddress: original.siteAddress,
-                        pinnedAt: original.pinnedAt,
-                        isArchived: original.isArchived
-                    )
-                }
-                store.appendImportedProfiles(restored)
-                if let settings = contents.settings { applyImportedSettings(settings) }
-                restoreCloudVisitedPages(contents, profiles: restored)
-                batchFavoriteMessage = "已从备份恢复 \(contents.profiles.count) 个账号"
-            },
-            onImportBackup: {
-                isImportingBackup = true
+                isShowingSettings = true
             }
         )
     }
@@ -2736,14 +3294,26 @@ struct ContentView: View {
                 .transition(.opacity.combined(with: .move(edge: .bottom)))
                 .accessibilityAddTraits(.isStaticText)
         } else if !syncStatusMessage.isEmpty {
-            Text(syncStatusMessage)
-                .font(.footnote.weight(.medium))
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
-                .floatingCapsule()
-                .padding(.bottom, 8)
-                .transition(.opacity.combined(with: .move(edge: .bottom)))
-                .accessibilityAddTraits(.isStaticText)
+            HStack(spacing: 10) {
+                Circle()
+                    .fill(isSyncFailureMessage(syncStatusMessage) ? Color.orange : Color.green)
+                    .frame(width: 8, height: 8)
+                Text(syncStatusMessage)
+                    .font(.footnote.weight(.medium))
+                if isSyncFailureMessage(syncStatusMessage) {
+                    Button("重试") {
+                        Task { _ = await uploadToSync() }
+                    }
+                    .font(.footnote.weight(.semibold))
+                    .buttonStyle(.borderless)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .floatingCapsule()
+            .padding(.bottom, 8)
+            .transition(.opacity.combined(with: .move(edge: .bottom)))
+            .accessibilityAddTraits(.isStaticText)
         }
     }
 
@@ -3212,6 +3782,7 @@ struct ContentView: View {
                             isPreviewExpanded: expandedPreviewIDs.contains(profile.id),
                             isNoteExpanded: expandedNoteIDs.contains(profile.id),
                             hasVisitedPages: hasSavedVisitedPages(profile),
+                            isCompact: usesCompactCards,
                             onTogglePreviewExpansion: { togglePreviewExpansion(profile) },
                             onToggleNoteExpansion: { toggleNoteExpansion(profile) }
                         )
@@ -3233,6 +3804,7 @@ struct ContentView: View {
                         isPreviewExpanded: expandedPreviewIDs.contains(profile.id),
                         isNoteExpanded: expandedNoteIDs.contains(profile.id),
                         hasVisitedPages: hasSavedVisitedPages(profile),
+                        isCompact: usesCompactCards,
                         onTogglePreviewExpansion: { togglePreviewExpansion(profile) },
                         onToggleNoteExpansion: { toggleNoteExpansion(profile) }
                     )
@@ -3253,7 +3825,34 @@ struct ContentView: View {
                 profileActionMenuItems(profile)
             }
         }
-        .padding(.vertical, 4)
+        .onLongPressGesture(minimumDuration: 0.55) {
+            guard !isSelectingProfiles, !isSearching else { return }
+            Haptics.buttonTap()
+            beginSelection()
+            toggleSelection(of: profile)
+        }
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 30)
+                .onEnded { value in
+                    guard !isSelectingProfiles, !isSearching else { return }
+                    let width = value.translation.width
+                    let height = value.translation.height
+                    guard abs(width) > 80, abs(width) > abs(height) * 1.5 else { return }
+                    Haptics.selectionChanged()
+                    if width < 0 {
+                        store.setArchived(profile.id, isArchived: !profile.isArchived)
+                        batchFavoriteMessage = profile.isArchived
+                            ? "已取消归档 \(profile.name)"
+                            : "已归档 \(profile.name)"
+                    } else {
+                        store.togglePin(profile.id)
+                        batchFavoriteMessage = profile.pinnedAt == nil
+                            ? "已置顶 \(profile.name)"
+                            : "已取消置顶 \(profile.name)"
+                    }
+                }
+        )
+        .padding(.vertical, usesCompactCards ? 2 : 4)
     }
 
     private func clearSession(for profile: MuseProfile) {

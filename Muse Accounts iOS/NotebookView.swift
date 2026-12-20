@@ -4,6 +4,7 @@ import SwiftUI
 struct NotebookView: View {
     @ObservedObject private var store = NotebookStore.shared
     @Environment(\.dismiss) private var dismiss
+    var isEmbedded = false
 
     @State private var searchText = ""
     @State private var editingNote: NotebookNote?
@@ -23,9 +24,42 @@ struct NotebookView: View {
             List {
                 if filteredNotes.isEmpty {
                     Section {
-                        Text(searchText.isEmpty ? "还没有笔记，点右上角新建一条。" : "没有找到匹配的笔记。")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
+                        if searchText.isEmpty {
+                            VStack(spacing: 10) {
+                                Image(systemName: "book.closed")
+                                    .font(.system(size: 34))
+                                    .foregroundStyle(.secondary)
+                                Text("还没有笔记")
+                                    .font(.subheadline.weight(.semibold))
+                                Text("记点事情、贴一段对话、存提示词。")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                                Button {
+                                    isShowingNewNote = true
+                                } label: {
+                                    Label("新建第一条笔记", systemImage: "square.and.pencil")
+                                }
+                                .buttonStyle(.borderedProminent)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 16)
+                        } else {
+                            VStack(spacing: 10) {
+                                Image(systemName: "magnifyingglass")
+                                    .font(.system(size: 30))
+                                    .foregroundStyle(.secondary)
+                                Text("没有找到匹配的笔记")
+                                    .font(.subheadline.weight(.semibold))
+                                Button {
+                                    searchText = ""
+                                } label: {
+                                    Label("清除搜索", systemImage: "xmark.circle")
+                                }
+                                .buttonStyle(.bordered)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 16)
+                        }
                     }
                 } else {
                     Section {
@@ -62,7 +96,9 @@ struct NotebookView: View {
             .searchable(text: $searchText, prompt: "搜索标题、正文或标签")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("完成") { dismiss() }
+                    if !isEmbedded {
+                        Button("完成") { dismiss() }
+                    }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {

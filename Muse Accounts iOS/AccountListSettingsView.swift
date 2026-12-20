@@ -22,6 +22,8 @@ struct AccountListSettingsView: View {
     let accountProfiles: [MuseProfile]
     /// Clears every account's saved private note from the store.
     let onClearAllNotes: () -> Void
+    /// Clears every account's cached latest message preview from the store.
+    let onClearAllPreviews: () -> Void
     /// Applies imported note lines to matching accounts, returning updated and skipped counts.
     let onImportNotes: ([(name: String, note: String)]) -> (updated: Int, skipped: Int)
     /// Opens one saved page in its account from the overview sheet.
@@ -47,6 +49,9 @@ struct AccountListSettingsView: View {
     @State private var isShowingLockBackgroundError = false
 
     @ObservedObject private var visitedPageStore = VisitedPageStore.shared
+    @AppStorage("muse-accounts:ios:compact-cards:v1") private var usesCompactCards = false
+    @AppStorage("muse-accounts:ios:background-intensity:v1") private var backgroundIntensity = 0.5
+    @State private var isShowingClearPreviewsConfirmation = false
     @State private var isShowingClearVisitedPagesConfirmation = false
     @State private var isShowingAllVisitedPages = false
     @State private var isShowingClearOlderPagesConfirmation = false
@@ -254,10 +259,18 @@ struct AccountListSettingsView: View {
                         Label("两处共用同一张图片", systemImage: "photo.on.rectangle")
                     }
                     .disabled(isLoadingLockBackground)
+                    Toggle(isOn: $usesCompactCards) {
+                        Label("紧凑卡片", systemImage: "rectangle.compress.vertical")
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        Label("背景强度", systemImage: "circle.lefthalf.filled")
+                        Slider(value: $backgroundIntensity, in: 0...1)
+                            .tint(Color.accentColor)
+                    }
                 } header: {
                     Text("外观")
                 } footer: {
-                    Text("「锁定背景」的隐私锁界面和切换器遮挡画面可以各自选择图片或保持默认的深色背景，也可以两处共用同一张图片。它们只改变背景显示，不会改动账号、资料、设置、预览、会话或解锁方式。")
+                    CollapsibleFooterText(text: "「锁定背景」的隐私锁界面和切换器遮挡画面可以各自选择图片或保持默认的深色背景，也可以两处共用同一张图片。它们只改变背景显示，不会改动账号、资料、设置、预览、会话或解锁方式。")
                 }
 
                 Section {
@@ -322,6 +335,25 @@ struct AccountListSettingsView: View {
                 visitedPagesSection
 
                 Section {
+                    Button(role: .destructive) {
+                        isShowingClearPreviewsConfirmation = true
+                    } label: {
+                        Label("清除全部消息预览", systemImage: "eraser")
+                    }
+                    .disabled(accountsWithPreviewCount == 0)
+                    Button {
+                        Haptics.buttonTap()
+                        isShowingNoteTemplates = true
+                    } label: {
+                        Label("备注模板", systemImage: "note.text.badge.plus")
+                    }
+                } header: {
+                    Text("数据管理")
+                } footer: {
+                    CollapsibleFooterText(text: "清除全部消息预览前会先确认；只有已缓存的最新消息和更新时间会被清除，账号、备注和登录会话都会保留。")
+                }
+
+                Section {
                     Toggle(isOn: privacyLockBinding) {
                         Label("隐私锁", systemImage: "lock.shield")
                     }
@@ -338,7 +370,7 @@ struct AccountListSettingsView: View {
                     Text("隐私")
                 } footer: {
                     if isPrivacyLockAvailable {
-                        Text("打开后会要求使用 Face ID 或设备密码解锁账号列表，关闭时同样需要验证。离开 App 后按「自动上锁」的时间重新上锁；它只遮挡界面，不会加密或删除任何已保存的账号资料。")
+                        CollapsibleFooterText(text: "打开后会要求使用 Face ID 或设备密码解锁账号列表，关闭时同样需要验证。离开 App 后按「自动上锁」的时间重新上锁；它只遮挡界面，不会加密或删除任何已保存的账号资料。")
                     } else {
                         Text("此设备尚未设置 Face ID 或密码，无法使用隐私锁。")
                     }
@@ -431,7 +463,7 @@ struct AccountListSettingsView: View {
     private var formWithConfirmations: some View {
         settingsForm
             .confirmationDialog(
-                "清除全部 \(accountsWithNoteCount) 个账号的备注？",
+                "清除全部账号的备注？",
                 isPresented: $isShowingClearAllNotesConfirmation,
                 titleVisibility: .visible
             ) {
@@ -441,6 +473,18 @@ struct AccountListSettingsView: View {
                 Button("取消", role: .cancel) {}
             } message: {
                 Text("这只会清除每个账号保存的私有备注；名称、工作区、收藏、头像、置顶状态、归档状态、消息预览、最近访问页面、最近打开时间和 Muse 会话都会保留。")
+            }
+            .confirmationDialog(
+                "清除 \(accountsWithPreviewCount) 个账号的消息预览？",
+                isPresented: $isShowingClearPreviewsConfirmation,
+                titleVisibility: .visible
+            ) {
+                Button("清除 \(accountsWithPreviewCount) 个账号的消息预览", role: .destructive) {
+                    onClearAllPreviews()
+                }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("这只会清除已缓存的最新消息和更新时间；账号名称、备注、工作区和收藏都会保留，Muse 登录会话也不会被清除。")
             }
             .confirmationDialog(
                 "清除 \(visitedPagesAccountCount) 个账号的最近访问？",
@@ -502,7 +546,7 @@ struct AccountListSettingsView: View {
             .alert("需要通知权限", isPresented: $isShowingNoticePermissionAlert) {
                 Button("好", role: .cancel) {}
             } message: {
-                Text("系统还没有允许通知，请在「设置 → 通知 → Muse Accounts」里打开权限后重试。")
+                Text("系统还没有允许通知，请在「设置 → 通知 → Muse Turbo」里打开权限后重试。")
             }
             .sheet(isPresented: $isShowingNotesShareSheet) {
                 ActivityShareSheet(items: [allNotesText])

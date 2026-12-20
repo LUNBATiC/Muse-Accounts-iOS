@@ -108,7 +108,7 @@ enum PendingDeepLink {
 /// "Open <account> in Muse Accounts": the iOS equivalent of the desktop app's number keys.
 struct OpenAccountIntent: AppIntent {
     static var title: LocalizedStringResource = "打开账号"
-    static var description = IntentDescription("在 Muse Accounts 中打开指定账号。")
+    static var description = IntentDescription("在 Muse Turbo 中打开指定账号。")
     static var openAppWhenRun: Bool = true
 
     @Parameter(title: "账号名称")
@@ -131,7 +131,7 @@ struct OpenAccountIntent: AppIntent {
 /// "How many accounts do I have": a quick answer without opening the app.
 struct AccountCountIntent: AppIntent {
     static var title: LocalizedStringResource = "统计账号数量"
-    static var description = IntentDescription("说出 Muse Accounts 里保存了多少个账号。")
+    static var description = IntentDescription("说出 Muse Turbo 里保存了多少个账号。")
 
     func perform() async throws -> some IntentResult & ReturnsValue<Int> & ProvidesDialog {
         let count = AccountDeepLink.savedProfiles().count
@@ -142,7 +142,7 @@ struct AccountCountIntent: AppIntent {
 /// "Add an account": opens the app straight on the add dialog.
 struct AddAccountIntent: AppIntent {
     static var title: LocalizedStringResource = "添加账号"
-    static var description = IntentDescription("打开 Muse Accounts 的添加账号界面。")
+    static var description = IntentDescription("打开 Muse Turbo 的添加账号界面。")
     static var openAppWhenRun: Bool = true
 
     func perform() async throws -> some IntentResult & ProvidesDialog {

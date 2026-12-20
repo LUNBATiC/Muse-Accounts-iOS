@@ -123,7 +123,7 @@ final class MCPClient: ObservableObject {
             _ = try await request(method: "initialize", params: [
                 "protocolVersion": "2025-06-18",
                 "capabilities": [:],
-                "clientInfo": ["name": "Muse Accounts", "version": appVersion]
+                "clientInfo": ["name": "Muse Turbo", "version": appVersion]
             ], url: url)
             try await notify(method: "notifications/initialized", url: url)
             let result = try await request(method: "tools/list", params: [:], url: url)

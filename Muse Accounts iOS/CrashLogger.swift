@@ -73,7 +73,7 @@ enum CrashLogger {
         let version = info?["CFBundleShortVersionString"] as? String ?? "?"
         let build = info?["CFBundleVersion"] as? String ?? "?"
         let time = ISO8601DateFormatter().string(from: Date())
-        return "Muse Accounts iOS \(version) (\(build)) | \(time) | \(deviceModel()) | iOS \(UIDevice.current.systemVersion)"
+        return "Muse Turbo \(version) (\(build)) | \(time) | \(deviceModel()) | iOS \(UIDevice.current.systemVersion)"
     }
 
     static func previousLog() -> String? {

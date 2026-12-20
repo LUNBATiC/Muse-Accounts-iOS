@@ -4,6 +4,7 @@ import SwiftUI
 /// 多 AI 群聊：选几个账号，各自在自己的会话里围绕一个题目轮流发言。
 struct RoomView: View {
     let profiles: [MuseProfile]
+    var isEmbedded = false
 
     @Environment(\.dismiss) private var dismiss
     @StateObject private var runner = MuseRoomRunner()
@@ -35,9 +36,11 @@ struct RoomView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(runner.phase == .idle ? "关闭" : "完成") {
-                        runner.stop()
-                        dismiss()
+                    if !isEmbedded {
+                        Button(runner.phase == .idle ? "关闭" : "完成") {
+                            runner.stop()
+                            dismiss()
+                        }
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {

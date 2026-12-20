@@ -22,6 +22,22 @@ struct ProfilePreviewLine: View {
         return isExpanded ? preview : String(preview.prefix(MessagePreviewLength.current.rawValue))
     }
 
+    /// 预览文字只做显示清洗：合并多余空格、去掉网页导航词与 Markdown 残留符号。
+    private var cleanedText: String {
+        var text = displayedText
+        for symbol in ["**", "__", "##", "###", "`", "> ", "• "] {
+            text = text.replacingOccurrences(of: symbol, with: symbol == "> " || symbol == "• " ? "" : "")
+        }
+        text = text.replacingOccurrences(of: "\n", with: " ")
+        let words = text.split(separator: " ")
+        let cleaned = words.filter { word in
+            let lower = word.lowercased()
+            return lower != "首页" && lower != "上一页" && lower != "下一页" && lower != "返回顶部"
+                && lower != "menu" && lower != "home" && lower != "skip to content"
+        }
+        return cleaned.joined(separator: " ")
+    }
+
     private var accessibilityText: String {
         guard let preview = profile.latestMessagePreview else { return "打开账号后同步最近消息" }
         if profile.isMessagePreviewHidden { return "最近消息已隐藏" }
@@ -42,8 +58,8 @@ struct ProfilePreviewLine: View {
         HStack(alignment: .firstTextBaseline, spacing: 5) {
             Image(systemName: profile.isMessagePreviewHidden ? "eye.slash" : "text.bubble")
                 .font(.caption)
-            Text(displayedText)
-                .font(.caption)
+            Text(cleanedText)
+                .font(.system(size: AppDesignTokens.previewSize))
                 .lineLimit(isExpanded ? nil : 2)
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
