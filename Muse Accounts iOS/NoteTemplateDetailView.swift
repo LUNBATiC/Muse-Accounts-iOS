@@ -15,10 +15,35 @@ struct NoteTemplateDetailView: View {
     @State private var copiedNoticeToken: UUID?
     @State private var exportDocument = VisitedPagesTextDocument()
     @State private var isExporting = false
+    @State private var searchText = ""
 
     var body: some View {
         NavigationStack {
             List {
+                Section {
+                    HStack(spacing: 8) {
+                        Image(systemName: "magnifyingglass")
+                            .foregroundStyle(.secondary)
+                        TextField("搜索账号名称", text: $searchText)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        if !searchText.isEmpty {
+                            Button {
+                                searchText = ""
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                            }
+                            .buttonStyle(.borderless)
+                            .foregroundStyle(.secondary)
+                            .accessibilityLabel("清空搜索")
+                        }
+                    }
+                } footer: {
+                    if isSearching {
+                        Text("匹配 \(filteredProfiles.count) 个账号（共 \(profiles.count) 个）。搜索只影响列表显示，模板、账号备注和 Muse 会话不会改变。")
+                    }
+                }
+
                 Section {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(template.text)
@@ -49,8 +74,12 @@ struct NoteTemplateDetailView: View {
                         Text("还没有账号使用这条模板。")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
+                    } else if filteredProfiles.isEmpty {
+                        Text("没有找到匹配的账号。")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
                     } else {
-                        ForEach(profiles) { profile in
+                        ForEach(filteredProfiles) { profile in
                             Button {
                                 dismiss()
                                 onOpenAccount(profile.id)
@@ -98,6 +127,20 @@ struct NoteTemplateDetailView: View {
                 defaultFilename: "Muse-Accounts-模板详情账号"
             ) { _ in }
         }
+    }
+
+    /// True while the search narrows the matched accounts.
+    private var isSearching: Bool {
+        !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// The matched accounts shown: narrowed by account name when searching,
+    /// keeping their original order.
+    private var filteredProfiles: [MuseProfile] {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return profiles }
+        let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]
+        return profiles.filter { $0.name.range(of: query, options: options) != nil }
     }
 
     /// One line per matched account: its name and the note matching the template.
