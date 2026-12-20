@@ -3786,6 +3786,7 @@ struct ContentView: View {
             allVisitedHost: UserDefaults.standard.string(forKey: AllVisitedPagesMemory.hostKey),
             allVisitedTimeRange: UserDefaults.standard.string(forKey: AllVisitedPagesMemory.timeRangeKey),
             allVisitedAccount: selectedAllVisitedAccountName,
+            allVisitedGrouping: UserDefaults.standard.string(forKey: AllVisitedPagesGrouping.storageKey),
             webdavFolderURL: webdavFolder.isEmpty ? nil : webdavFolder,
             webdavUsername: webdavUsername.isEmpty ? nil : webdavUsername,
             webdavFilename: webdavFolder.isEmpty ? nil : WebDAVSettings.filename,
@@ -3871,6 +3872,9 @@ struct ContentView: View {
             UserDefaults.standard.set(value, forKey: AllVisitedPagesMemory.timeRangeKey)
         }
         restoreAllVisitedAccount(named: settings.allVisitedAccount)
+        if let value = settings.allVisitedGrouping, AllVisitedPagesGrouping(rawValue: value) != nil {
+            UserDefaults.standard.set(value, forKey: AllVisitedPagesGrouping.storageKey)
+        }
         if let value = settings.webdavFolderURL {
             WebDAVSettings.folder = value
         }
