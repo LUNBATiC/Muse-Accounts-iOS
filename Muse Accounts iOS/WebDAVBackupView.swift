@@ -15,8 +15,17 @@ struct WebDAVBackupView: View {
     @State private var username = WebDAVSettings.username
     @State private var password = WebDAVSettings.password
     @State private var filename = WebDAVSettings.filename
+    @State private var allowSelfSigned = WebDAVSettings.allowSelfSigned
     @State private var statusMessage = ""
     @State private var isBusy = false
+    @State private var pendingCertificateChange: WebDAVClient.CertificateChange?
+    @State private var lastAction: LastAction?
+
+    private enum LastAction {
+        case test
+        case upload
+        case download
+    }
 
     var body: some View {
         NavigationStack {
@@ -38,7 +47,13 @@ struct WebDAVBackupView: View {
                 } header: {
                     Text("WebDAV 文件夹")
                 } footer: {
-                    Text("只支持 https 地址，例如坚果云、Nextcloud、AList 或 NAS 的 WebDAV 入口。应用密码只保存在本机钥匙串。")
+                    Text("支持 https 地址；局域网地址（例如 192.168.x.x、10.x.x.x 或以 .local 结尾的主机）也可以用 http 地址。例如坚果云、Nextcloud、AList 或 NAS 的 WebDAV 入口。应用密码只保存在本机钥匙串。")
+                }
+
+                Section {
+                    Toggle("信任此服务器的自签证书", isOn: $allowSelfSigned)
+                } footer: {
+                    Text("只信任你上面填的这个地址；证书变化时会重新确认。")
                 }
 
                 Section {
@@ -85,7 +100,32 @@ struct WebDAVBackupView: View {
                     }
                 }
             }
+            .alert(
+                "服务器证书变了",
+                isPresented: Binding(
+                    get: { pendingCertificateChange != nil },
+                    set: { isPresented in
+                        if !isPresented {
+                            pendingCertificateChange = nil
+                        }
+                    }
+                )
+            ) {
+                Button("信任新证书") {
+                    trustNewCertificate()
+                }
+                Button("取消", role: .cancel) {
+                    cancelNewCertificate()
+                }
+            } message: {
+                Text(certificateChangeMessage)
+            }
         }
+    }
+
+    private var certificateChangeMessage: String {
+        guard let change = pendingCertificateChange else { return "" }
+        return "\(change.host) 的服务器证书和上次保存的不一样。确认这是你的服务器后可以信任它；否则请点取消。"
     }
 
     private func saveSettings() {
@@ -94,11 +134,47 @@ struct WebDAVBackupView: View {
         WebDAVSettings.password = password
         let name = filename.trimmingCharacters(in: .whitespacesAndNewlines)
         WebDAVSettings.filename = name.isEmpty ? "Muse-Accounts-Backup.json" : name
+        WebDAVSettings.allowSelfSigned = allowSelfSigned
+    }
+
+    private func trustNewCertificate() {
+        guard let change = pendingCertificateChange else { return }
+        WebDAVClient.trustChangedCertificate(change)
+        pendingCertificateChange = nil
+        switch lastAction {
+        case .test:
+            testConnection()
+        case .upload:
+            upload()
+        case .download:
+            download()
+        case .none:
+            break
+        }
+    }
+
+    private func cancelNewCertificate() {
+        if let change = pendingCertificateChange {
+            WebDAVClient.cancelChangedCertificate(change)
+        }
+        pendingCertificateChange = nil
+    }
+
+    private func handle(_ error: Error, action: LastAction) {
+        if let webdavError = error as? WebDAVClient.WebDAVError,
+           case .certificateChanged(let change) = webdavError {
+            lastAction = action
+            pendingCertificateChange = change
+            statusMessage = webdavError.errorDescription ?? "服务器证书变了，需要重新确认。"
+            return
+        }
+        statusMessage = error.localizedDescription
     }
 
     private func testConnection() {
         saveSettings()
         guard !isBusy else { return }
+        lastAction = .test
         isBusy = true
         statusMessage = "正在连接…"
         Task {
@@ -106,7 +182,7 @@ struct WebDAVBackupView: View {
             do {
                 statusMessage = try await WebDAVClient.test(WebDAVSettings.config)
             } catch {
-                statusMessage = error.localizedDescription
+                handle(error, action: .test)
             }
         }
     }
@@ -114,6 +190,7 @@ struct WebDAVBackupView: View {
     private func upload() {
         saveSettings()
         guard !isBusy else { return }
+        lastAction = .upload
         isBusy = true
         statusMessage = "正在上传…"
         Task {
@@ -122,7 +199,7 @@ struct WebDAVBackupView: View {
                 let data = try makeBackupData()
                 statusMessage = try await WebDAVClient.upload(WebDAVSettings.config, data: data)
             } catch {
-                statusMessage = error.localizedDescription
+                handle(error, action: .upload)
             }
         }
     }
@@ -130,6 +207,7 @@ struct WebDAVBackupView: View {
     private func download() {
         saveSettings()
         guard !isBusy else { return }
+        lastAction = .download
         isBusy = true
         statusMessage = "正在下载…"
         Task {
@@ -140,7 +218,7 @@ struct WebDAVBackupView: View {
                 dismiss()
                 onDownload(data)
             } catch {
-                statusMessage = error.localizedDescription
+                handle(error, action: .download)
             }
         }
     }
