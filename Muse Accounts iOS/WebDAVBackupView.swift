@@ -24,6 +24,7 @@ struct WebDAVBackupView: View {
     @State private var hasPinnedCertificate = WebDAVClient.hasPinnedCertificate
     @State private var trustedHosts = WebDAVClient.trustedHosts
     @State private var confirmForgetTrusted = false
+    @State private var confirmClearSettings = false
 
     private enum LastAction {
         case test
@@ -123,6 +124,17 @@ struct WebDAVBackupView: View {
                         .foregroundStyle(.secondary)
                 }
 
+                Section {
+                    Button(role: .destructive) {
+                        confirmClearSettings = true
+                    } label: {
+                        Label("清空 WebDAV 设置", systemImage: "trash.slash")
+                    }
+                    .disabled(isBusy)
+                } footer: {
+                    Text("只清空上面的地址、用户名、应用密码与文件名，并恢复信任开关的默认值；已信任的证书和上次同步时间保持不变。")
+                }
+
                 if !statusMessage.isEmpty {
                     Section {
                         Text(statusMessage)
@@ -175,6 +187,18 @@ struct WebDAVBackupView: View {
                 Button("取消", role: .cancel) {}
             } message: {
                 Text("只清除本机保存的证书指纹，下次连接这个服务器时会重新确认证书。WebDAV 地址和其他设置都不会改变。")
+            }
+            .confirmationDialog(
+                "清空 WebDAV 设置？",
+                isPresented: $confirmClearSettings,
+                titleVisibility: .visible
+            ) {
+                Button("清空", role: .destructive) {
+                    clearWebDAVSettings()
+                }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("会清空 WebDAV 文件夹地址、用户名、应用密码和文件名，并把「信任此服务器的自签证书」恢复为默认关闭。已信任的证书指纹、上次同步时间、账号、资料、模板、预览和 Muse 会话都不会改变。")
             }
         }
     }
@@ -244,6 +268,23 @@ struct WebDAVBackupView: View {
         trustedHosts = WebDAVClient.trustedHosts
         pendingCertificateChange = nil
         statusMessage = "已忘记已信任的证书，下次连接会重新确认。"
+    }
+
+    /// Clears only the WebDAV settings and restores the trust toggle to its
+    /// default. Trusted certificates, last sync time and app data stay as they are.
+    private func clearWebDAVSettings() {
+        WebDAVSettings.folder = ""
+        WebDAVSettings.username = ""
+        WebDAVSettings.password = ""
+        WebDAVSettings.filename = "Muse-Accounts-Backup.json"
+        WebDAVSettings.allowSelfSigned = false
+        folder = ""
+        username = ""
+        password = ""
+        filename = "Muse-Accounts-Backup.json"
+        allowSelfSigned = false
+        pendingCertificateChange = nil
+        statusMessage = "已清空 WebDAV 设置，已信任的证书和上次同步时间保持不变。"
     }
 
     /// Records when an upload or download last succeeded.
