@@ -92,8 +92,7 @@ final class BrainClient: ObservableObject {
     }
 
     /// 把整段对话发出去，回复一边到一边显示在列表里。
-    func send(_ text: String, systemPrompt: String? = nil) {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    func send(_ text: String, systemPrompt: String? = nil) {        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !isSending else { return }
         guard let key = Self.apiKey else {
             errorMessage = "还没有填写 API key，先在设置里添加。"

@@ -7,6 +7,8 @@ struct BrainView: View {
 
     @State private var draft = ""
     @State private var savedNotice: String?
+    /// 把笔记本里最近几条笔记当作背景一起发过去。
+    @State private var usesNotebook = false
     @FocusState private var isDraftFocused: Bool
 
     var body: some View {
@@ -92,6 +94,9 @@ struct BrainView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
+                        Toggle(isOn: $usesNotebook) {
+                            Label("把笔记本当作背景", systemImage: "book.closed")
+                        }
                         Button {
                             saveLastReply()
                         } label: {
@@ -161,7 +166,20 @@ struct BrainView: View {
         let text = draft
         draft = ""
         savedNotice = nil
-        client.send(text)
+        client.send(text, systemPrompt: usesNotebook ? notebookContext() : nil)
+    }
+
+    /// 笔记本里最近的几条笔记，缩成一段背景；太长时只取前几条，避免把请求撑爆。
+    private func notebookContext() -> String? {
+        let notes = NotebookStore.shared.sorted.prefix(8)
+        guard !notes.isEmpty else { return nil }
+        let body = notes
+            .map { "### \($0.displayTitle)\n\($0.body.prefix(600))" }
+            .joined(separator: "\n\n")
+        return """
+        下面是用户笔记本里的部分笔记，回答时可以参考，但不要逐条复述：
+        \(body)
+        """
     }
 
     private func saveLastReply() {
