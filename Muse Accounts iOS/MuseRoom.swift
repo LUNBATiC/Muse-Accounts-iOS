@@ -222,12 +222,22 @@ final class MuseRoomRunner: ObservableObject {
 
     private var task: Task<Void, Never>?
 
+    /// 指挥官派活：由一位成员拆任务，再分给别人做。
+    private var dispatcher: MuseProfile?
+    private var maxAssignments = 6
+
     /// 每个成员每条消息最多等这么久，免得一个页面卡住把整场拖死。
     private let replyTimeout: TimeInterval = 180
     /// 两个人说话之间留一点间隔，页面才不会被连着打两次。
     private let pauseRange: ClosedRange<Double> = 2.0...5.0
 
-    func start(participants: [MuseProfile], topic: String, maxRounds: Int) {
+    func start(
+        participants: [MuseProfile],
+        topic: String,
+        maxRounds: Int,
+        dispatcher: MuseProfile? = nil,
+        maxAssignments: Int = 6
+    ) {
         guard participants.count >= 2 else {
             statusLine = "至少选两个账号"
             return
@@ -243,6 +253,10 @@ final class MuseRoomRunner: ObservableObject {
         statusLine = "正在准备页面…"
 
         let rounds = max(1, min(maxRounds, 20))
+        self.dispatcher = dispatcher.flatMap { candidate in
+            participants.contains(where: { $0.id == candidate.id }) ? candidate : nil
+        }
+        self.maxAssignments = max(1, min(maxAssignments, 12))
         MusePagePool.shared.pin(Set(participants.map(\.id)))
 
         task = Task { [weak self] in
@@ -272,6 +286,15 @@ final class MuseRoomRunner: ObservableObject {
             statusLine = "正在打开「\(participant.name)」…"
             let page = MusePagePool.shared.page(for: participant)
             await waitUntilLoaded(page, timeout: 25)
+        }
+
+        if let dispatcher {
+            await runDispatch(participants: participants, topic: topic, dispatcher: dispatcher)
+            guard !Task.isCancelled else { return }
+            MusePagePool.shared.pin([])
+            phase = .finished
+            statusLine = "已结束，共 \(turns.count) 条发言"
+            return
         }
 
         for round in 1...rounds {
@@ -319,6 +342,156 @@ final class MuseRoomRunner: ObservableObject {
         MusePagePool.shared.pin([])
         phase = .finished
         statusLine = "已结束，共 \(turns.count) 条发言"
+    }
+
+    /// 指挥官派活：先让指挥官把题目拆成任务交出去，再把每个任务发给对应成员，
+    /// 最后请指挥官汇总。指挥官只负责分派，分派结果在记录里标成「派活」。
+    private func runDispatch(participants: [MuseProfile], topic: String, dispatcher: MuseProfile) async {
+        statusLine = "「\(dispatcher.name)」正在分派任务…"
+        let roster = participants
+            .filter { $0.id != dispatcher.id }
+            .map { "\($0.name)" }
+            .joined(separator: "、")
+        let planPrompt = """
+        【派活】议题：\(topic)
+
+        你可以把工作交给这些成员：\(roster)。
+        请把任务拆成最多 \(maxAssignments) 条，每条一行，严格按这个格式写：
+        任务：<一句话任务>
+        交给：<成员名字，必须是上面名单里的一个>
+
+        不要再写别的内容。
+        """
+        let page = MusePagePool.shared.page(for: dispatcher)
+        let sent = await MusePageSender.send(planPrompt, in: page)
+        guard !Task.isCancelled else { return }
+        guard sent.didSend else {
+            appendTurn(participant: dispatcher, text: "（没能把任务发出去：这个页面找不到输入框）", round: 0)
+            return
+        }
+        guard let plan = await MusePageSender.waitForReply(in: page, baseline: sent.baseline, timeout: replyTimeout)
+        else {
+            appendTurn(participant: dispatcher, text: "（等不到分派结果）", round: 0)
+            return
+        }
+        appendTurn(participant: dispatcher, text: plan, round: 0)
+
+        let assignments = parseAssignments(plan, participants: participants, dispatcher: dispatcher)
+        guard !assignments.isEmpty else {
+            appendTurn(participant: dispatcher, text: "（没有从分派结果里认出任务，改成普通轮流发言）", round: 0)
+            for participant in participants where participant.id != dispatcher.id {
+                guard !Task.isCancelled else { return }
+                await speak(participant: participant, prompt: prompt(topic: topic, round: 1, speaker: participant), round: 1)
+            }
+            return
+        }
+
+        var summaries: [String] = []
+        for (index, assignment) in assignments.enumerated() {
+            guard !Task.isCancelled else { return }
+            statusLine = "第 \(index + 1)/\(assignments.count) 个任务：\(assignment.member.name)"
+            let taskPrompt = """
+            【派活】议题：\(topic)
+
+            指挥官「\(dispatcher.name)」把这条任务交给你：
+            \(assignment.task)
+
+            请直接完成它，给出可以用的结果，不要只复述任务。
+            """
+            if let reply = await speak(participant: assignment.member, prompt: taskPrompt, round: index + 1) {
+                summaries.append("\(assignment.member.name)：\(reply.prefix(600))")
+            }
+            if Task.isCancelled { return }
+            try? await Task.sleep(for: .seconds(Double.random(in: pauseRange)))
+        }
+
+        guard !summaries.isEmpty, !Task.isCancelled else { return }
+        statusLine = "「\(dispatcher.name)」正在汇总…"
+        let summaryPrompt = """
+        【派活】议题：\(topic)
+
+        成员交回来的结果：
+        \(summaries.joined(separator: "\n\n"))
+
+        请汇总成一份结论：哪些做完了、关键结论是什么、还有什么没解决。不要重复每个成员的原话。
+        """
+        _ = await speak(participant: dispatcher, prompt: summaryPrompt, round: assignments.count + 1)
+    }
+
+    /// 从指挥官的回复里认出「任务／交给」的配对，认不出的成员按顺序补位。
+    private func parseAssignments(
+        _ plan: String,
+        participants: [MuseProfile],
+        dispatcher: MuseProfile
+    ) -> [(task: String, member: MuseProfile)] {
+        let candidates = participants.filter { $0.id != dispatcher.id }
+        guard !candidates.isEmpty else { return [] }
+        var result: [(task: String, member: MuseProfile)] = []
+        var pendingTask: String?
+        for line in plan.split(whereSeparator: \.isNewline) {
+            let text = line.trimmingCharacters(in: .whitespaces)
+            let lowered = text.lowercased()
+            if lowered.hasPrefix("任务") {
+                let value = text.drop { $0 != "：" && $0 != ":" }
+                    .dropFirst()
+                    .trimmingCharacters(in: .whitespaces)
+                pendingTask = value.isEmpty ? nil : value
+            } else if lowered.hasPrefix("交给") || lowered.hasPrefix("成员") {
+                let value = text.drop { $0 != "：" && $0 != ":" }
+                    .dropFirst()
+                    .trimmingCharacters(in: .whitespaces)
+                guard let task = pendingTask, !value.isEmpty else { continue }
+                guard let member = candidates.first(where: { value.contains($0.name) })
+                    ?? candidates.first(where: { $0.name.contains(value) }) else { continue }
+                result.append((task: task, member: member))
+                pendingTask = nil
+            }
+        }
+        // 一条也没配上时，按顺序把任务分给成员，至少让流程能走下去。
+        if result.isEmpty {
+            for (index, candidate) in candidates.enumerated() where index < maxAssignments {
+                result.append((task: topicFallbackTask(plan, index: index), member: candidate))
+            }
+        }
+        return Array(result.prefix(maxAssignments))
+    }
+
+    private func topicFallbackTask(_ plan: String, index: Int) -> String {
+        let lines = plan
+            .split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty && !$0.hasPrefix("任务") && !$0.hasPrefix("交给") }
+        if index < lines.count { return lines[index] }
+        return plan.isEmpty ? "就议题给出你的部分" : String(plan.prefix(200))
+    }
+
+    /// 让一位成员说一次，成功时返回它的回复。
+    @discardableResult
+    private func speak(participant: MuseProfile, prompt: String, round: Int) async -> String? {
+        statusLine = "等「\(participant.name)」开口…"
+        let page = MusePagePool.shared.page(for: participant)
+        let sent = await MusePageSender.send(prompt, in: page)
+        guard !Task.isCancelled else { return nil }
+        guard sent.didSend else {
+            appendTurn(
+                participant: participant,
+                text: sent.status == "no-input" ? "（没能找到这个页面的输入框）" : "（消息没能发出去）",
+                round: round
+            )
+            return nil
+        }
+        let reply = await MusePageSender.waitForReply(in: page, baseline: sent.baseline, timeout: replyTimeout)
+        guard !Task.isCancelled else { return nil }
+        guard let reply, !reply.isEmpty else {
+            appendTurn(participant: participant, text: "（等不到回复）", round: round)
+            return nil
+        }
+        guard !isRepeat(reply, from: participant) else {
+            appendTurn(participant: participant, text: "（这条回复和上一条重复，已跳过）", round: round)
+            return nil
+        }
+        appendTurn(participant: participant, text: reply, round: round)
+        return reply
     }
 
     /// 给一位成员的发言提示：题目、已有的发言、以及这一轮该做什么。
