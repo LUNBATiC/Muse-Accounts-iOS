@@ -169,6 +169,24 @@ final class VisitedPageStore: ObservableObject {
         save()
     }
 
+    /// Removes one site's saved pages from every account, keeping each
+    /// account's other pages in their order.
+    func clear(site host: String) {
+        var didChange = false
+        for (key, entries) in pages {
+            let kept = entries.filter { $0.host != host }
+            guard kept.count != entries.count else { continue }
+            didChange = true
+            if kept.isEmpty {
+                pages.removeValue(forKey: key)
+            } else {
+                pages[key] = kept
+            }
+        }
+        guard didChange else { return }
+        save()
+    }
+
     /// Removes one saved page, keeping the account's other pages in their order.
     func remove(profileID: UUID, pageID: UUID) {
         let key = profileID.uuidString
@@ -466,6 +484,9 @@ struct AllVisitedPagesSheet: View {
     /// The saved page about to be removed after confirmation.
     @State private var entryToRemove: AllVisitedPageEntry?
     @State private var isShowingRemoveConfirmation = false
+    /// The site whose saved pages about to be cleared.
+    @State private var siteToClear: String?
+    @State private var isShowingClearSiteConfirmation = false
 
     /// The site the list is narrowed to, or nil for all sites.
     private var selectedHost: String? {
@@ -772,6 +793,18 @@ struct AllVisitedPagesSheet: View {
                                 )
                             }
                         }
+                        if let activeSelectedHost {
+                            Divider()
+                            Button(role: .destructive) {
+                                siteToClear = activeSelectedHost
+                                isShowingClearSiteConfirmation = true
+                            } label: {
+                                Label(
+                                    "清除此网站的 \(allEntries.filter { $0.page.host == activeSelectedHost }.count) 个页面",
+                                    systemImage: "eraser"
+                                )
+                            }
+                        }
                     } label: {
                         Image(systemName: "globe")
                             .foregroundStyle(activeSelectedHost == nil ? Color.primary : Color.accentColor)
@@ -860,7 +893,46 @@ struct AllVisitedPagesSheet: View {
         } message: {
             Text("只会移除这个账号保存的这个页面；其他页面及其顺序，以及账号资料、备注、工作区、收藏、头像、置顶状态、消息预览、最近打开时间和 Muse 会话都会保留。")
         }
+        .confirmationDialog(
+            "清除 \(siteToClear ?? "") 的页面？",
+            isPresented: $isShowingClearSiteConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button(clearSiteButtonTitle, role: .destructive) {
+                clearSiteToConfirm()
+            }
+            Button("取消", role: .cancel) {
+                siteToClear = nil
+            }
+        } message: {
+            Text(clearSiteConfirmMessage)
+        }
         .presentationDetents([.medium, .large])
+    }
+
+    /// How many pages this site has saved across every account.
+    private func sitePageCount(_ host: String) -> Int {
+        allEntries.filter { $0.page.host == host }.count
+    }
+
+    private var clearSiteButtonTitle: String {
+        "清除 \(sitePageCount(siteToClear ?? "")) 个页面"
+    }
+
+    private var clearSiteConfirmMessage: String {
+        guard let host = siteToClear else { return "" }
+        let count = sitePageCount(host)
+        return "将从所有账号里移除 \(host) 的 \(count) 个已保存页面；其他网站的页面及其顺序保持不变，账号、资料、设置、预览、会话和已保存页面的其他操作都不会改变。"
+    }
+
+    /// Clears only this site's saved pages across every account.
+    private func clearSiteToConfirm() {
+        guard let host = siteToClear else { return }
+        visitedPageStore.clear(site: host)
+        siteToClear = nil
+        if selectedHost == host {
+            selectedHost = nil
+        }
     }
 
     /// Removes only the confirmed account's saved page, leaving the rest as they are.
