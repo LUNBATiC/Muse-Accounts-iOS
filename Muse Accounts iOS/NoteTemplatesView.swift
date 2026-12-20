@@ -15,6 +15,7 @@ struct NoteTemplatesView: View {
     @State private var isShowingNewTemplatePrompt = false
     @State private var templateToRename: NoteTemplate?
     @State private var templateForDetail: NoteTemplate?
+    @State private var templateToShare: NoteTemplate?
     @State private var templateToDelete: NoteTemplate?
     @State private var isShowingUsage = false
     @State private var draggedTemplateID: UUID?
@@ -130,6 +131,13 @@ struct NoteTemplatesView: View {
                                 }
                                 .buttonStyle(.borderless)
                                 .accessibilityLabel("复制模板文字")
+                                Button {
+                                    templateToShare = template
+                                } label: {
+                                    Image(systemName: "square.and.arrow.up")
+                                }
+                                .buttonStyle(.borderless)
+                                .accessibilityLabel("分享模板文字")
                                 Button {
                                     templateForDetail = template
                                 } label: {
@@ -296,6 +304,9 @@ struct NoteTemplatesView: View {
             }
             .sheet(isPresented: $isShowingUsage) {
                 NoteTemplateUsageView(profiles: profiles, onOpenAccount: onOpenAccount)
+            }
+            .sheet(item: $templateToShare) { template in
+                ActivityShareSheet(items: [template.text])
             }
             .confirmationDialog(
                 deleteConfirmTitle,
