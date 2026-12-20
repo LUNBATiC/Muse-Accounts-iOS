@@ -405,6 +405,14 @@ private struct AllVisitedPageSite: Identifiable {
     var id: String { host }
 }
 
+/// One account that has saved pages, with how many pages belong to it.
+private struct AllVisitedPageAccount: Identifiable {
+    let profileID: UUID
+    let name: String
+    let count: Int
+    var id: UUID { profileID }
+}
+
 /// Remembers what the 全部最近访问 sheet was narrowed by, so it opens the
 /// same way next time and leaving it all behind shows every saved page again.
 private enum AllVisitedPagesMemory {
@@ -430,6 +438,8 @@ struct AllVisitedPagesSheet: View {
     @State private var isExporting = false
     @State private var shareText = ""
     @State private var isShowingShareSheet = false
+    /// The account the list is narrowed to, or nil for all accounts.
+    @State private var selectedProfileID: UUID?
     /// The saved page about to be removed after confirmation.
     @State private var entryToRemove: AllVisitedPageEntry?
     @State private var isShowingRemoveConfirmation = false
@@ -479,12 +489,29 @@ struct AllVisitedPagesSheet: View {
         return selectedHost
     }
 
-    /// The saved pages the site filter and the search field let through by
-    /// account, title, address or site.
+    /// Each account that has saved pages, with how many pages belong to it.
+    private var accountOptions: [AllVisitedPageAccount] {
+        profiles.compactMap { profile in
+            let count = visitedPageStore.pages(for: profile.id).count
+            guard count > 0 else { return nil }
+            return AllVisitedPageAccount(profileID: profile.id, name: profile.name, count: count)
+        }
+    }
+
+    /// Only an account that still has saved pages actually filters the list.
+    private var activeSelectedProfileID: UUID? {
+        guard let selectedProfileID,
+              accountOptions.contains(where: { $0.profileID == selectedProfileID }) else { return nil }
+        return selectedProfileID
+    }
+
+    /// The saved pages the account, site and time filters and the search field
+    /// let through by account, title, address or site.
     private var filteredEntries: [AllVisitedPageEntry] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]
         return allEntries.filter { entry in
+            guard activeSelectedProfileID == nil || entry.profileID == activeSelectedProfileID else { return false }
             guard activeSelectedHost == nil || entry.page.host == activeSelectedHost else { return false }
             guard selectedTimeRange.includes(entry.page.visitedAt) else { return false }
             guard !query.isEmpty else { return true }
@@ -603,6 +630,38 @@ struct AllVisitedPagesSheet: View {
                 prompt: "搜索账号、页面标题、网址或网站"
             )
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Menu {
+                        Button {
+                            selectedProfileID = nil
+                        } label: {
+                            Label(
+                                "全部账号（\(allEntries.count)）",
+                                systemImage: activeSelectedProfileID == nil ? "checkmark" : "person.crop.circle"
+                            )
+                        }
+                        ForEach(accountOptions) { account in
+                            Button {
+                                selectedProfileID = account.profileID
+                            } label: {
+                                Label(
+                                    "\(account.name)（\(account.count)）",
+                                    systemImage: activeSelectedProfileID == account.profileID
+                                        ? "checkmark" : "person.crop.circle"
+                                )
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "person.crop.circle")
+                            .foregroundStyle(activeSelectedProfileID == nil ? Color.primary : Color.accentColor)
+                    }
+                    .disabled(allEntries.isEmpty)
+                    .accessibilityLabel(
+                        activeSelectedProfileID
+                            .flatMap { id in accountOptions.first { $0.profileID == id }?.name }
+                            .map { "筛选账号：\($0)" } ?? "筛选账号"
+                    )
+                }
                 ToolbarItem(placement: .topBarLeading) {
                     Menu {
                         Button {
