@@ -19,6 +19,8 @@ struct AppSettingsBackup: Codable {
     let collapsedWorkspaceGroups: [String]?
     let visitedPagesFilter: String?
     let lastVisitedFilter: String?
+    /// The reusable private note templates saved on this device, if any.
+    let noteTemplates: [String]?
 }
 
 struct ProfileBackupContents {

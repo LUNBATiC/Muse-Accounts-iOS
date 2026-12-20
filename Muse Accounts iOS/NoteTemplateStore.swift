@@ -50,6 +50,31 @@ final class NoteTemplateStore: ObservableObject {
         save()
     }
 
+    /// Merges templates carried by a backup: existing templates are kept and
+    /// blank or duplicate texts are skipped.
+    @discardableResult
+    func merge(_ texts: [String]) -> (added: Int, skipped: Int) {
+        var added = 0
+        var skipped = 0
+        for raw in texts {
+            let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else {
+                skipped += 1
+                continue
+            }
+            if templates.contains(where: { $0.text == text }) {
+                skipped += 1
+                continue
+            }
+            templates.append(NoteTemplate(text: text))
+            added += 1
+        }
+        if added > 0 {
+            save()
+        }
+        return (added, skipped)
+    }
+
     func delete(_ id: UUID) {
         templates.removeAll { $0.id == id }
         save()

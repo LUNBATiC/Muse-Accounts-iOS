@@ -3553,7 +3553,8 @@ struct ContentView: View {
 
     /// The list settings saved alongside profiles, so a backup can restore them.
     private var currentAppSettingsBackup: AppSettingsBackup {
-        AppSettingsBackup(
+        let noteTemplates = NoteTemplateStore.shared.templates.map(\.text)
+        return AppSettingsBackup(
             isGroupingByWorkspace: isGroupingByWorkspace,
             listLayout: storedListLayout,
             previewLength: storedMessagePreviewLength,
@@ -3567,7 +3568,8 @@ struct ContentView: View {
             archivedFilter: archivedFilter.rawValue,
             collapsedWorkspaceGroups: collapsedWorkspaceGroups.sorted(),
             visitedPagesFilter: visitedPagesFilter.rawValue,
-            lastVisitedFilter: lastVisitedFilter.rawValue
+            lastVisitedFilter: lastVisitedFilter.rawValue,
+            noteTemplates: noteTemplates.isEmpty ? nil : noteTemplates
         )
     }
 
@@ -3618,6 +3620,9 @@ struct ContentView: View {
         if let value = settings.lastVisitedFilter,
            ProfileLastVisitedFilter(rawValue: value) != nil {
             storedLastVisitedFilter = value
+        }
+        if let templates = settings.noteTemplates {
+            NoteTemplateStore.shared.merge(templates)
         }
         normalizeSelectedGroup()
         normalizeArchivedFilter()
