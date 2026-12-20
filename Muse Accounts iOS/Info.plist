@@ -65,6 +65,90 @@
 					<string>AppIcon-teal</string>
 				</array>
 			</dict>
+			<key>AppIcon-blueGloss</key>
+			<dict>
+				<key>CFBundleIconFiles</key>
+				<array>
+					<string>AppIcon-blueGloss</string>
+				</array>
+			</dict>
+			<key>AppIcon-greenGloss</key>
+			<dict>
+				<key>CFBundleIconFiles</key>
+				<array>
+					<string>AppIcon-greenGloss</string>
+				</array>
+			</dict>
+			<key>AppIcon-mintGloss</key>
+			<dict>
+				<key>CFBundleIconFiles</key>
+				<array>
+					<string>AppIcon-mintGloss</string>
+				</array>
+			</dict>
+			<key>AppIcon-roseGoldGloss</key>
+			<dict>
+				<key>CFBundleIconFiles</key>
+				<array>
+					<string>AppIcon-roseGoldGloss</string>
+				</array>
+			</dict>
+			<key>AppIcon-greenMatte</key>
+			<dict>
+				<key>CFBundleIconFiles</key>
+				<array>
+					<string>AppIcon-greenMatte</string>
+				</array>
+			</dict>
+			<key>AppIcon-forestMatte</key>
+			<dict>
+				<key>CFBundleIconFiles</key>
+				<array>
+					<string>AppIcon-forestMatte</string>
+				</array>
+			</dict>
+			<key>AppIcon-navyMatte</key>
+			<dict>
+				<key>CFBundleIconFiles</key>
+				<array>
+					<string>AppIcon-navyMatte</string>
+				</array>
+			</dict>
+			<key>AppIcon-blueMatte</key>
+			<dict>
+				<key>CFBundleIconFiles</key>
+				<array>
+					<string>AppIcon-blueMatte</string>
+				</array>
+			</dict>
+			<key>AppIcon-skyMatte</key>
+			<dict>
+				<key>CFBundleIconFiles</key>
+				<array>
+					<string>AppIcon-skyMatte</string>
+				</array>
+			</dict>
+			<key>AppIcon-black</key>
+			<dict>
+				<key>CFBundleIconFiles</key>
+				<array>
+					<string>AppIcon-black</string>
+				</array>
+			</dict>
+			<key>AppIcon-pearl</key>
+			<dict>
+				<key>CFBundleIconFiles</key>
+				<array>
+					<string>AppIcon-pearl</string>
+				</array>
+			</dict>
+			<key>AppIcon-wine</key>
+			<dict>
+				<key>CFBundleIconFiles</key>
+				<array>
+					<string>AppIcon-wine</string>
+				</array>
+			</dict>
 		</dict>
 		<key>CFBundlePrimaryIcon</key>
 		<dict>
@@ -75,9 +159,9 @@
 		</dict>
 	</dict>
 	<key>CFBundleShortVersionString</key>
-	<string>1.11.99</string>
+	<string>1.12.0</string>
 	<key>CFBundleVersion</key>
-	<string>359</string>
+	<string>360</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

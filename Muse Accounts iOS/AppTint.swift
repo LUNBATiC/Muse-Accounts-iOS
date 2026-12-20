@@ -1,8 +1,8 @@
 import SwiftUI
 import UIKit
 
-/// The accent tone used inside the app and the tone picked for the home-screen
-/// icon, both chosen by the user and kept locally on the device.
+/// The accent tone used inside the app, chosen by the user and kept locally on
+/// the device. The home-screen icon is a separate choice in AppIconChoice.
 enum AppTint: String, CaseIterable, Identifiable {
     case purple
     case indigo
@@ -34,7 +34,6 @@ enum AppTint: String, CaseIterable, Identifiable {
     case sand
 
     static let appToneKey = "muse-accounts:ios:app-tint:v1"
-    static let iconToneKey = "muse-accounts:ios:icon-tint:v1"
     /// 自选颜色：存成 #RRGGBB，appToneKey 为 custom 时使用。
     static let customToneKey = "muse-accounts:ios:custom-tint:v1"
     static let customName = "custom"
@@ -83,11 +82,6 @@ enum AppTint: String, CaseIterable, Identifiable {
             Int(round(green * 255)),
             Int(round(blue * 255))
         )
-    }
-
-    /// Tones that also ship an alternate home-screen icon.
-    static var iconChoices: [AppTint] {
-        allCases.filter { $0 == .purple || $0.alternateIconName != nil }
     }
 
     var id: String { rawValue }
@@ -157,22 +151,5 @@ enum AppTint: String, CaseIterable, Identifiable {
         case .peach: return Color(red: 0.980, green: 0.620, blue: 0.470)
         case .sand: return Color(red: 0.820, green: 0.700, blue: 0.470)
         }
-    }
-
-    /// The alternate app icon set for this tone, or nil for the default icon.
-    var alternateIconName: String? {
-        switch self {
-        case .blue, .teal, .green, .orange, .pink, .red, .graphite:
-            return "AppIcon-\(rawValue)"
-        default:
-            return nil
-        }
-    }
-
-    /// Switches the home-screen icon to the tone picked by the user.
-    static func applyIcon(for name: String) {
-        guard UIApplication.shared.supportsAlternateIcons else { return }
-        let tint = AppTint(rawValue: name) ?? .purple
-        UIApplication.shared.setAlternateIconName(tint.alternateIconName) { _ in }
     }
 }

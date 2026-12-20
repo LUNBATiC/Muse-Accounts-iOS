@@ -411,6 +411,7 @@ struct ProfileHubActions {
     var openImportBackup: () -> Void = {}
     var importCookies: () -> Void = {}
     var openTintSettings: () -> Void = {}
+    var openIconSettings: () -> Void = {}
     var openCustomTintPalette: () -> Void = {}
     var openBackgroundSettings: () -> Void = {}
     var openSettings: () -> Void = {}
@@ -552,7 +553,9 @@ struct ProfileHubView: View {
         VStack(alignment: .leading, spacing: 8) {
             sectionTitle("外观")
             VStack(spacing: 0) {
-                hubRow("主题色与图标", icon: "paintpalette", detail: nil, action: actions.openTintSettings)
+                hubRow("主题色", icon: "paintpalette", detail: nil, action: actions.openTintSettings)
+                hubDivider
+                hubRow("App 图标", icon: "app.badge", detail: "自由选择主屏幕图标", action: actions.openIconSettings)
                 hubDivider
                 hubRow("自定义调色板", icon: "eyedropper", detail: "任意颜色、滑杆与色值", action: actions.openCustomTintPalette)
                 hubDivider

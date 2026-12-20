@@ -75,6 +75,7 @@ struct ContentView: View {
     @State private var isShowingSettings = false
     @State private var isShowingBackgroundSettings = false
     @State private var isShowingTintSettings = false
+    @State private var isShowingIconSettings = false
     @AppStorage(AppTint.appToneKey) private var appTintName = AppTint.purple.rawValue
     @AppStorage(AppTint.customToneKey) private var customTintHex = "#FF9F0A"
     @State private var batchFavoriteMessage: String?
@@ -1236,6 +1237,7 @@ struct ContentView: View {
         actions.openImportBackup = { isImportingBackup = true }
         actions.importCookies = { storedShellTab = AppShellTab.accounts.rawValue }
         actions.openTintSettings = { isShowingTintSettings = true }
+        actions.openIconSettings = { isShowingIconSettings = true }
         actions.openCustomTintPalette = { isShowingCustomTintPalette = true }
         actions.openBackgroundSettings = { isShowingBackgroundSettings = true }
         actions.openSettings = { isShowingSettings = true }
@@ -1801,6 +1803,10 @@ struct ContentView: View {
         }
         .sheet(isPresented: $isShowingTintSettings) {
             AppTintSettingsView()
+                .presentationBackground(.ultraThinMaterial)
+        }
+        .sheet(isPresented: $isShowingIconSettings) {
+            AppIconSettingsView()
                 .presentationBackground(.ultraThinMaterial)
         }
         .fullScreenCover(isPresented: $isShowingInbox) {
@@ -3199,6 +3205,7 @@ struct ContentView: View {
             onClearAllPreviews: { runAfterOptionsDismiss { isShowingClearPreviewsConfirmation = true } },
             onOpenBackgroundSettings: { runAfterOptionsDismiss { isShowingBackgroundSettings = true } },
             onOpenTintSettings: { runAfterOptionsDismiss { isShowingTintSettings = true } },
+            onOpenIconSettings: { runAfterOptionsDismiss { isShowingIconSettings = true } },
             onExportBackup: { runAfterOptionsDismiss { prepareBackupExport() } },
             onExportVisibleList: { runAfterOptionsDismiss { prepareVisibleListExport() } },
             onExportVisibleNotes: { runAfterOptionsDismiss { prepareVisibleNotesExport() } },

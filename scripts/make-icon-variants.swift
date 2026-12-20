@@ -81,31 +81,22 @@ if let context = CGContext(
     }
 }
 
-// Alternate icons: one app icon set per tone the user can pick in the app.
+// Alternate icons: one app icon set per look the user can pick in the app.
 let ciContext = CIContext()
 let ciSource = CIImage(cgImage: cgSource)
+let backdrop = CIImage(color: CIColor(red: 0.02, green: 0.02, blue: 0.03, alpha: 1))
+    .cropped(to: ciSource.extent)
 
-for tint in tints {
-    guard let filter = CIFilter(name: "CIColorMonochrome", parameters: [
-        kCIInputImageKey: ciSource,
-        kCIInputColorKey: CIColor(red: tint.red, green: tint.green, blue: tint.blue),
-        "inputIntensity": 1.0
-    ]),
-    let output = filter.outputImage,
-    let cgOutput = ciContext.createCGImage(output, from: ciSource.extent) else {
-        print("Could not colour AppIcon-\(tint.name)")
-        exit(1)
-    }
-
-    let iconSet = assets.appendingPathComponent("AppIcon-\(tint.name).appiconset", isDirectory: true)
+func writeIconSet(_ name: String, _ image: CGImage) {
+    let iconSet = assets.appendingPathComponent("AppIcon-\(name).appiconset", isDirectory: true)
     try? FileManager.default.createDirectory(at: iconSet, withIntermediateDirectories: true)
-    write(cgOutput, to: iconSet.appendingPathComponent("AppIcon-\(tint.name).png"))
+    write(image, to: iconSet.appendingPathComponent("AppIcon-\(name).png"))
 
     let contents = """
     {
       "images" : [
         {
-          "filename" : "AppIcon-\(tint.name).png",
+          "filename" : "AppIcon-\(name).png",
           "idiom" : "universal",
           "platform" : "ios",
           "size" : "1024x1024"
@@ -123,6 +114,94 @@ for tint in tints {
         atomically: true,
         encoding: .utf8
     )
+}
+
+func colourised(_ red: CGFloat, _ green: CGFloat, _ blue: CGFloat) -> CIImage? {
+    guard let filter = CIFilter(name: "CIColorMonochrome", parameters: [
+        kCIInputImageKey: ciSource,
+        kCIInputColorKey: CIColor(red: red, green: green, blue: blue),
+        "inputIntensity": 1.0
+    ]) else { return nil }
+    return filter.outputImage
+}
+
+/// Adds a soft white sheen at the top-left of the letter and a darker shade at
+/// the bottom-right, so the glossy icons look lit instead of flat.
+func glossed(_ colour: CIImage) -> CIImage? {
+    guard
+        let brightness = CIFilter(name: "CIColorMatrix", parameters: [
+            kCIInputImageKey: ciSource,
+            "inputRVector": CIVector(x: 0.3, y: 0.59, z: 0.11, w: 0),
+            "inputGVector": CIVector(x: 0.3, y: 0.59, z: 0.11, w: 0),
+            "inputBVector": CIVector(x: 0.3, y: 0.59, z: 0.11, w: 0),
+            "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 1)
+        ])?.outputImage,
+        let mask = CIFilter(name: "CIMaskToAlpha", parameters: [
+            kCIInputImageKey: brightness
+        ])?.outputImage,
+        let sheen = CIFilter(name: "CILinearGradient", parameters: [
+            "inputPoint0": CIVector(x: side * 0.18, y: side * 0.92),
+            "inputColor0": CIColor(red: 1, green: 1, blue: 1, alpha: 0.55),
+            "inputPoint1": CIVector(x: side * 0.82, y: side * 0.18),
+            "inputColor1": CIColor(red: 1, green: 1, blue: 1, alpha: 0)
+        ])?.outputImage,
+        let shade = CIFilter(name: "CILinearGradient", parameters: [
+            "inputPoint0": CIVector(x: side * 0.82, y: side * 0.92),
+            "inputColor0": CIColor(red: 0, green: 0, blue: 0, alpha: 0),
+            "inputPoint1": CIVector(x: side * 0.18, y: side * 0.08),
+            "inputColor1": CIColor(red: 0, green: 0, blue: 0, alpha: 0.32)
+        ])?.outputImage,
+        let lit = CIFilter(name: "CIBlendWithMask", parameters: [
+            kCIInputImageKey: sheen,
+            kCIInputBackgroundImageKey: colour,
+            kCIInputMaskImageKey: mask
+        ])?.outputImage,
+        let finished = CIFilter(name: "CIBlendWithMask", parameters: [
+            kCIInputImageKey: shade,
+            kCIInputBackgroundImageKey: lit,
+            kCIInputMaskImageKey: mask
+        ])?.outputImage
+    else { return nil }
+    return finished.composited(over: backdrop)
+}
+
+for tint in tints {
+    guard let output = colourised(tint.red, tint.green, tint.blue),
+          let cgOutput = ciContext.createCGImage(output, from: ciSource.extent) else {
+        print("Could not colour AppIcon-\(tint.name)")
+        exit(1)
+    }
+    writeIconSet(tint.name, cgOutput)
+}
+
+// The looks the user sent: glossy and matte versions in each colour.
+let icons: [(name: String, red: CGFloat, green: CGFloat, blue: CGFloat, glossy: Bool)] = [
+    ("blueGloss", 0.118, 0.353, 0.902, true),
+    ("greenGloss", 0.235, 0.769, 0.325, true),
+    ("mintGloss", 0.204, 0.812, 0.294, true),
+    ("roseGoldGloss", 0.796, 0.627, 0.529, true),
+    ("greenMatte", 0.235, 0.686, 0.275, false),
+    ("forestMatte", 0.176, 0.365, 0.231, false),
+    ("navyMatte", 0.173, 0.247, 0.490, false),
+    ("blueMatte", 0.145, 0.420, 0.925, false),
+    ("skyMatte", 0.357, 0.553, 0.902, false),
+    ("black", 0.110, 0.110, 0.118, false),
+    ("pearl", 0.910, 0.898, 0.875, false),
+    ("wine", 0.557, 0.106, 0.173, false)
+]
+
+for icon in icons {
+    guard let base = colourised(icon.red, icon.green, icon.blue) else {
+        print("Could not colour AppIcon-\(icon.name)")
+        exit(1)
+    }
+    let finished = icon.glossy ? glossed(base) : base
+    guard let output = finished,
+          let cgOutput = ciContext.createCGImage(output, from: ciSource.extent) else {
+        print("Could not finish AppIcon-\(icon.name)")
+        exit(1)
+    }
+    writeIconSet(icon.name, cgOutput)
 }
 
 print("Generated icon variants and alternate tone icons")

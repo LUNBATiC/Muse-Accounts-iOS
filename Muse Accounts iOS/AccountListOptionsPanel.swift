@@ -18,6 +18,7 @@ struct AccountListOptionsPanel: View {
     let onClearAllPreviews: () -> Void
     let onOpenBackgroundSettings: () -> Void
     let onOpenTintSettings: () -> Void
+    let onOpenIconSettings: () -> Void
     let onExportBackup: () -> Void
     let onExportVisibleList: () -> Void
     let onExportVisibleNotes: () -> Void
@@ -54,6 +55,7 @@ struct AccountListOptionsPanel: View {
                 Divider()
                 optionButton("列表背景", "photo", action: onOpenBackgroundSettings)
                 optionButton("色调", "paintpalette", action: onOpenTintSettings)
+                optionButton("App 图标", "app.badge", action: onOpenIconSettings)
                 Divider()
                 optionButton("导出资料", "square.and.arrow.up", action: onExportBackup)
                 Divider()

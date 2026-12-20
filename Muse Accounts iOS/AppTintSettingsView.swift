@@ -1,10 +1,9 @@
 import SwiftUI
 
-/// Lets the user pick the colour of the app's controls and the colour of the
-/// home-screen icon; both choices are remembered locally.
+/// Lets the user pick the colour of the app's controls; the choice is
+/// remembered locally. The home-screen icon is picked separately in App 图标.
 struct AppTintSettingsView: View {
     @AppStorage(AppTint.appToneKey) private var appTintName = AppTint.purple.rawValue
-    @AppStorage(AppTint.iconToneKey) private var iconTintName = AppTint.purple.rawValue
     @AppStorage(AppTint.customToneKey) private var customToneHex = "#FF9F0A"
     @Environment(\.dismiss) private var dismiss
     @State private var isShowingPalette = false
@@ -60,20 +59,7 @@ struct AppTintSettingsView: View {
                 } header: {
                     Text("自定义")
                 } footer: {
-                    Text("点颜色可以挑任意颜色，也可以打开自定义调色板，用取色器、红绿蓝滑杆或色值挑任意颜色；按钮、图标和底部导航选中状态都会跟着换。")
-                }
-
-                Section {
-                    ForEach(AppTint.iconChoices) { tint in
-                        toneRow(tint: tint, isSelected: iconTintName == tint.rawValue) {
-                            iconTintName = tint.rawValue
-                            AppTint.applyIcon(for: tint.rawValue)
-                        }
-                    }
-                } header: {
-                    Text("图标色调")
-                } footer: {
-                    Text("会把主屏幕上的 App 图标换成这个色调，需要 iOS 18 以上的系统；蓝紫就是原来的默认图标。")
+                    Text("点颜色可以挑任意颜色，也可以打开自定义调色板，用取色器、红绿蓝滑杆或色值挑任意颜色；按钮、开关、列表和底部导航选中状态都会跟着换。")
                 }
             }
             .navigationTitle("色调")
