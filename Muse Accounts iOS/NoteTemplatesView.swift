@@ -25,6 +25,9 @@ struct NoteTemplatesView: View {
     @AppStorage(NoteTemplateUsageFilter.storageKey) private var storedUsageFilter = NoteTemplateUsageFilter.all.rawValue
     @State private var exportDocument = VisitedPagesTextDocument()
     @State private var isExporting = false
+    @State private var templateExportDocument = VisitedPagesTextDocument()
+    @State private var isExportingTemplate = false
+    @State private var templateExportFilename = "Muse-Accounts-备注模板"
     @State private var isImporting = false
     @State private var importAlertTitle = ""
     @State private var importAlertMessage = ""
@@ -138,6 +141,13 @@ struct NoteTemplatesView: View {
                                 }
                                 .buttonStyle(.borderless)
                                 .accessibilityLabel("分享模板文字")
+                                Button {
+                                    exportTemplate(template)
+                                } label: {
+                                    Image(systemName: "arrow.up.doc")
+                                }
+                                .buttonStyle(.borderless)
+                                .accessibilityLabel("导出模板文字")
                                 Button {
                                     templateForDetail = template
                                 } label: {
@@ -284,6 +294,12 @@ struct NoteTemplatesView: View {
                 contentType: .plainText,
                 defaultFilename: "Muse-Accounts-Note-Templates"
             ) { _ in }
+            .fileExporter(
+                isPresented: $isExportingTemplate,
+                document: templateExportDocument,
+                contentType: .plainText,
+                defaultFilename: templateExportFilename
+            ) { _ in }
             .fileImporter(
                 isPresented: $isImporting,
                 allowedContentTypes: [.plainText],
@@ -407,6 +423,23 @@ struct NoteTemplatesView: View {
             .joined(separator: "\n")
         UIPasteboard.general.string = text
         showCopiedNotice("已复制全部 \(store.templates.count) 条模板文字到剪贴板。")
+    }
+
+    /// Hands one template's text to the system save dialog, suggesting a name
+    /// that carries the template's opening words. Nothing else changes.
+    private func exportTemplate(_ template: NoteTemplate) {
+        templateExportDocument = VisitedPagesTextDocument(text: template.text)
+        templateExportFilename = exportFilename(for: template)
+        isExportingTemplate = true
+    }
+
+    /// A suggested file name that carries the opening words of the template.
+    private func exportFilename(for template: NoteTemplate) -> String {
+        let prefix = flattened(String(template.text.prefix(12)))
+            .replacingOccurrences(of: "/", with: "-")
+            .replacingOccurrences(of: ":", with: "-")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return prefix.isEmpty ? "Muse-Accounts-备注模板" : "Muse-Accounts-备注模板-\(prefix)"
     }
 
     /// Copies one template's text to the clipboard and shows a short
