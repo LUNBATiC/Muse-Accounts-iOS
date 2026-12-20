@@ -60,11 +60,17 @@ struct NoteTemplateUsageView: View {
         )
     }
 
-    /// The rows before the search: every template, or only those at least one
-    /// account's note uses.
+    /// The rows before the search: every template, only those at least one
+    /// account's note uses, or only those none of them uses.
     private var scopedUsage: [(template: NoteTemplate, count: Int)] {
-        guard scope == .inUse else { return usage }
-        return usage.filter { $0.count > 0 }
+        switch scope {
+        case .all:
+            return usage
+        case .inUse:
+            return usage.filter { $0.count > 0 }
+        case .unused:
+            return usage.filter { $0.count == 0 }
+        }
     }
 
     /// The rows shown: everything while the search is empty, otherwise only the
@@ -87,7 +93,7 @@ struct NoteTemplateUsageView: View {
                     }
                     .pickerStyle(.segmented)
                 } footer: {
-                    if scope == .inUse {
+                    if scope != .all {
                         Text("当前显示 \(shownUsage.count) 条模板（共 \(store.templates.count) 条）。筛选只影响列表显示，模板、账号备注和 Muse 会话不会改变。")
                     }
                 }
@@ -128,7 +134,7 @@ struct NoteTemplateUsageView: View {
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     } else if scopedUsage.isEmpty {
-                        Text("还没有账号的备注使用任何模板。")
+                        Text(scopeEmptyMessage)
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     } else if shownUsage.isEmpty {
@@ -287,6 +293,18 @@ struct NoteTemplateUsageView: View {
         .contentShape(Rectangle())
     }
 
+    /// Explains an empty filtered list.
+    private var scopeEmptyMessage: String {
+        switch scope {
+        case .all:
+            return "还没有备注模板。"
+        case .inUse:
+            return "还没有账号的备注使用任何模板。"
+        case .unused:
+            return "每条模板都正被账号的备注使用。"
+        }
+    }
+
     /// The share of all accounts whose note matches this template.
     private func fraction(for count: Int) -> CGFloat {
         guard !profiles.isEmpty else { return 0 }
@@ -294,11 +312,12 @@ struct NoteTemplateUsageView: View {
     }
 }
 
-/// Which templates the usage sheet lists: every saved template, or only those at
-/// least one account's note uses.
+/// Which templates the usage sheet lists: every saved template, only those at
+/// least one account's note uses, or only those none of them uses.
 enum NoteTemplateUsageScope: String, CaseIterable, Identifiable {
     case all
     case inUse
+    case unused
 
     static let storageKey = "muse-accounts:ios:template-usage-scope:v1"
 
@@ -310,6 +329,8 @@ enum NoteTemplateUsageScope: String, CaseIterable, Identifiable {
             return "全部模板"
         case .inUse:
             return "正在使用"
+        case .unused:
+            return "未使用"
         }
     }
 }
