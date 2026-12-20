@@ -124,6 +124,7 @@ struct ContentView: View {
     @State private var isShowingNotebook = false
     @State private var isShowingRoom = false
     @State private var isShowingLocalTransfer = false
+    @State private var isShowingBrain = false
     @State private var isShowingWebDAV = false
     @State private var profileForHistory: MuseProfile?
     @State private var profileForCookieImport: MuseProfile?
@@ -1114,6 +1115,9 @@ struct ContentView: View {
         }
         .sheet(isPresented: $isShowingRoom) {
             RoomView(profiles: store.profiles.filter { !$0.isArchived })
+        }
+        .sheet(isPresented: $isShowingBrain) {
+            BrainView()
         }
         .sheet(isPresented: $isShowingWebDAV) {
             WebDAVBackupView(
@@ -4034,6 +4038,12 @@ extension ContentView {
                 isShowingRoom = true
             } label: {
                 Label("AI 群聊", systemImage: "person.3")
+            }
+            Button {
+                Haptics.buttonTap()
+                isShowingBrain = true
+            } label: {
+                Label("内置大脑", systemImage: "brain")
             }
             Button {
                 Haptics.buttonTap()
