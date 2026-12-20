@@ -1,5 +1,6 @@
 import PhotosUI
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 struct AccountListSettingsView: View {
@@ -71,6 +72,51 @@ struct AccountListSettingsView: View {
     @State private var pendingImportNotesMatchedCount = 0
     @State private var pendingImportNotesSkippedCount = 0
     @State private var isShowingNotesImportConfirmation = false
+
+    /// A small preview of the lock backdrop: the chosen picture, or the default dark one.
+    @ViewBuilder
+    private var lockBackgroundPreview: some View {
+        if let data = lockBackgroundStore.imageData, let image = UIImage(data: data) {
+            VStack(alignment: .leading, spacing: 6) {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 120)
+                    .clipped()
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .strokeBorder(.primary.opacity(0.1), lineWidth: 1)
+                    }
+                Text("当前锁定背景")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.vertical, 4)
+            .accessibilityElement(children: .combine)
+        } else {
+            ZStack {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(Color(red: 0.045, green: 0.045, blue: 0.055))
+                VStack(spacing: 6) {
+                    Image(systemName: "lock.fill")
+                        .foregroundStyle(.secondary)
+                    Text("默认深色背景")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 120)
+            .overlay {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(.primary.opacity(0.1), lineWidth: 1)
+            }
+            .padding(.vertical, 4)
+            .accessibilityElement(children: .combine)
+        }
+    }
 
     /// The chosen default template, falling back to 不套用 when it was deleted.
     private var defaultTemplateBinding: Binding<String> {
@@ -186,6 +232,7 @@ struct AccountListSettingsView: View {
                             Label("移除锁定背景", systemImage: "trash")
                         }
                     }
+                    lockBackgroundPreview
                 } header: {
                     Text("外观")
                 } footer: {
