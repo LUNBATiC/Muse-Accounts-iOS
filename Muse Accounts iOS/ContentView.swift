@@ -788,6 +788,7 @@ struct ContentView: View {
             }
         }
         .background(accountSwitcherShortcuts)
+        .tint(AppTint.activeColor)
         .task {
             Haptics.prepare()
             Task {
@@ -1969,7 +1970,7 @@ struct ContentView: View {
         } message: {
             Text("本地账号从 \(lastKnownProfileCount) 个变成 \(store.profileCount) 个，可能误删了账号。上传会用本地列表覆盖云端备份。")
         }
-        .tint(AppTint(rawValue: appTintName)?.color ?? AppTint.purple.color)
+        .tint(AppTint.activeColor)
         .overlay {
             if isHidingInSwitcher {
                 ZStack {

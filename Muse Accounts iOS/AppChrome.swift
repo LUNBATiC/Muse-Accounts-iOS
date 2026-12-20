@@ -493,6 +493,17 @@ struct ProfileHubView: View {
             .background(AmbientBackdrop())
             .navigationTitle("我的")
             .navigationBarTitleDisplayMode(.large)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        Haptics.buttonTap()
+                        actions.openTintSettings()
+                    } label: {
+                        Image(systemName: "paintpalette")
+                    }
+                    .accessibilityLabel("更改主题色")
+                }
+            }
         }
     }
 

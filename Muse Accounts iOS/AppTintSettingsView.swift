@@ -5,7 +5,18 @@ import SwiftUI
 struct AppTintSettingsView: View {
     @AppStorage(AppTint.appToneKey) private var appTintName = AppTint.purple.rawValue
     @AppStorage(AppTint.iconToneKey) private var iconTintName = AppTint.purple.rawValue
+    @AppStorage(AppTint.customToneKey) private var customToneHex = "#FF9F0A"
     @Environment(\.dismiss) private var dismiss
+
+    private var customTintBinding: Binding<Color> {
+        Binding(
+            get: { AppTint.color(fromHex: customToneHex) ?? .orange },
+            set: { color in
+                customToneHex = AppTint.hex(from: color)
+                appTintName = AppTint.customName
+            }
+        )
+    }
 
     var body: some View {
         NavigationStack {
@@ -20,6 +31,30 @@ struct AppTintSettingsView: View {
                     Text("软件内部色调")
                 } footer: {
                     Text("按钮、开关、链接和选中状态都会换成这个颜色。")
+                }
+
+                Section {
+                    ColorPicker(selection: customTintBinding, supportsOpacity: false) {
+                        HStack(spacing: 8) {
+                            Text("自定义颜色")
+                            if appTintName == AppTint.customName {
+                                Image(systemName: "checkmark")
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundStyle(AppTint.activeColor)
+                            }
+                        }
+                    }
+                    if appTintName == AppTint.customName {
+                        Button {
+                            appTintName = AppTint.purple.rawValue
+                        } label: {
+                            Label("恢复默认蓝紫色", systemImage: "arrow.counterclockwise")
+                        }
+                    }
+                } header: {
+                    Text("自定义")
+                } footer: {
+                    Text("点颜色可以挑任意颜色，按钮、图标、底部导航选中状态都会跟着换。")
                 }
 
                 Section {

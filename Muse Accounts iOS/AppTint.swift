@@ -35,6 +35,50 @@ enum AppTint: String, CaseIterable, Identifiable {
 
     static let appToneKey = "muse-accounts:ios:app-tint:v1"
     static let iconToneKey = "muse-accounts:ios:icon-tint:v1"
+    /// 自选颜色：存成 #RRGGBB，appToneKey 为 custom 时使用。
+    static let customToneKey = "muse-accounts:ios:custom-tint:v1"
+    static let customName = "custom"
+
+    /// 当前选中的内部色调，包含用户自选的颜色。
+    static var activeColor: Color {
+        let name = UserDefaults.standard.string(forKey: appToneKey) ?? AppTint.purple.rawValue
+        return color(for: name)
+    }
+
+    static func color(for name: String) -> Color {
+        if name == customName,
+           let hex = UserDefaults.standard.string(forKey: customToneKey),
+           let custom = color(fromHex: hex) {
+            return custom
+        }
+        return AppTint(rawValue: name)?.color ?? AppTint.purple.color
+    }
+
+    static func color(fromHex hex: String) -> Color? {
+        var text = hex.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        if text.hasPrefix("#") { text.removeFirst() }
+        guard text.count == 6, let value = UInt32(text, radix: 16) else { return nil }
+        return Color(
+            red: Double((value >> 16) & 0xFF) / 255,
+            green: Double((value >> 8) & 0xFF) / 255,
+            blue: Double(value & 0xFF) / 255
+        )
+    }
+
+    static func hex(from color: Color) -> String {
+        let uiColor = UIColor(color)
+        var red: CGFloat = 0
+        var green: CGFloat = 0
+        var blue: CGFloat = 0
+        var alpha: CGFloat = 0
+        uiColor.getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+        return String(
+            format: "#%02X%02X%02X",
+            Int(round(red * 255)),
+            Int(round(green * 255)),
+            Int(round(blue * 255))
+        )
+    }
 
     /// Tones that also ship an alternate home-screen icon.
     static var iconChoices: [AppTint] {
