@@ -509,7 +509,7 @@ struct ProfileHubView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity)
-        .glassSurface(cornerRadius: AppDesignTokens.cardCornerRadius, shadowOpacity: 0.20, shadowRadius: 10, shadowOffsetY: 4)
+        .hubCardBackground()
     }
 
     private func overviewStat(title: String, value: String) -> some View {
@@ -692,7 +692,7 @@ struct ProfileHubView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .glassSurface(cornerRadius: AppDesignTokens.cardCornerRadius, shadowOpacity: 0.18, shadowRadius: 10, shadowOffsetY: 4)
+        .hubCardBackground()
     }
 
     private func hubRow(
@@ -751,9 +751,19 @@ struct ProfileHubView: View {
 }
 
 private extension View {
+    /// 「我的」页的卡片：扁平半透明底加一条细描边，没有高光、反光和立体阴影，
+    /// 和账号页的玻璃卡片区分开。
     func hubCardBackground() -> some View {
         self
-            .glassSurface(cornerRadius: AppDesignTokens.cardCornerRadius, shadowOpacity: 0.18, shadowRadius: 10, shadowOffsetY: 4)
+            .background {
+                RoundedRectangle(cornerRadius: AppDesignTokens.cardCornerRadius, style: .continuous)
+                    .fill(Color.white.opacity(0.055))
+            }
+            .overlay {
+                RoundedRectangle(cornerRadius: AppDesignTokens.cardCornerRadius, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.09), lineWidth: 0.5)
+                    .allowsHitTesting(false)
+            }
     }
 }
 

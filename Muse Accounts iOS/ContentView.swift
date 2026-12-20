@@ -1092,28 +1092,26 @@ struct ContentView: View {
     }
 
     /// 底部两个入口：账号和「我的」，消息、群聊和笔记本从各自的入口弹出。
-    @ViewBuilder
-    private var shellContent: some View {
-        switch shellTab {
-        case .accounts:
+    /// 账号与「我的」两页，左右滑动就能切换。
+    private var shellPager: some View {
+        TabView(selection: Binding(
+            get: { shellTab },
+            set: { tab in
+                guard tab != shellTab else { return }
+                Haptics.selectionChanged()
+                switchShellTab(to: tab)
+            }
+        )) {
             accountList
-        case .me:
+                .tag(AppShellTab.accounts)
             profileHub
+                .tag(AppShellTab.me)
         }
+        .tabViewStyle(.page(indexDisplayMode: .never))
     }
 
     private var appShell: some View {
-        ZStack {
-            // 账号页始终留在视图层级里，这样「我的」页打开的各个面板（设置、备份、
-            // 大脑、MCP 等）在任何页面都能正常弹出。
-            if shellTab != .accounts {
-                accountList
-                    .opacity(0)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
-            shellContent
-        }
+        shellPager
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !(shellTab == .accounts && !navigationPath.isEmpty) {
                 AppBottomNavBar(
