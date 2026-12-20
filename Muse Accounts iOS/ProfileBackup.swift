@@ -23,6 +23,10 @@ struct AppSettingsBackup: Codable {
     let noteTemplates: [String]?
     /// The text of the template new accounts use by default, if one was chosen.
     let defaultNoteTemplate: String?
+    /// The 备注模板 sheet's filter, if one was saved.
+    let noteTemplateFilter: String?
+    /// The 备注模板 sheet's sort order, if one was saved.
+    let noteTemplateSort: String?
 }
 
 struct ProfileBackupContents {

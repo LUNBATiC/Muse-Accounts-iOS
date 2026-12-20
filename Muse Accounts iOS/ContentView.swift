@@ -3755,7 +3755,9 @@ struct ContentView: View {
             visitedPagesFilter: visitedPagesFilter.rawValue,
             lastVisitedFilter: lastVisitedFilter.rawValue,
             noteTemplates: noteTemplates.isEmpty ? nil : noteTemplates,
-            defaultNoteTemplate: DefaultNoteTemplate.current?.text
+            defaultNoteTemplate: DefaultNoteTemplate.current?.text,
+            noteTemplateFilter: UserDefaults.standard.string(forKey: NoteTemplateUsageFilter.storageKey),
+            noteTemplateSort: UserDefaults.standard.string(forKey: NoteTemplateSortOrder.storageKey)
         )
     }
 
@@ -3811,6 +3813,12 @@ struct ContentView: View {
             NoteTemplateStore.shared.merge(templates)
         }
         DefaultNoteTemplate.restore(text: settings.defaultNoteTemplate)
+        if let value = settings.noteTemplateFilter, NoteTemplateUsageFilter(rawValue: value) != nil {
+            UserDefaults.standard.set(value, forKey: NoteTemplateUsageFilter.storageKey)
+        }
+        if let value = settings.noteTemplateSort, NoteTemplateSortOrder(rawValue: value) != nil {
+            UserDefaults.standard.set(value, forKey: NoteTemplateSortOrder.storageKey)
+        }
         normalizeSelectedGroup()
         normalizeArchivedFilter()
     }
