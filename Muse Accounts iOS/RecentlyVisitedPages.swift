@@ -413,6 +413,26 @@ private struct AllVisitedPageAccount: Identifiable {
     var id: UUID { profileID }
 }
 
+/// How the 全部最近访问 sheet arranges its saved pages: grouped under each
+/// site, or every page together newest first.
+enum AllVisitedPagesGrouping: String, CaseIterable, Identifiable {
+    case bySite
+    case newestFirst
+
+    static let storageKey = "muse-accounts:ios:all-visited-grouping:v1"
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .bySite:
+            return "按网站分组"
+        case .newestFirst:
+            return "最新优先"
+        }
+    }
+}
+
 /// Remembers what the 全部最近访问 sheet was narrowed by, so it opens the
 /// same way next time and leaving it all behind shows every saved page again.
 enum AllVisitedPagesMemory {
@@ -435,6 +455,8 @@ struct AllVisitedPagesSheet: View {
     @AppStorage(AllVisitedPagesMemory.hostKey) private var storedHost = ""
     /// How recently a page was visited, or all times.
     @AppStorage(AllVisitedPagesMemory.timeRangeKey) private var storedTimeRange = VisitedPageTimeRange.all.rawValue
+    /// Whether the list is grouped by site, or lists every page newest first.
+    @AppStorage(AllVisitedPagesGrouping.storageKey) private var storedGrouping = AllVisitedPagesGrouping.bySite.rawValue
     @State private var exportDocument = VisitedPagesTextDocument()
     @State private var isExporting = false
     @State private var shareText = ""
@@ -461,6 +483,18 @@ struct AllVisitedPagesSheet: View {
     private var selectedProfileID: UUID? {
         get { UUID(uuidString: storedProfileID) }
         nonmutating set { storedProfileID = newValue?.uuidString ?? "" }
+    }
+
+    /// The grouping choice, restored when the sheet opens again.
+    private var grouping: AllVisitedPagesGrouping {
+        AllVisitedPagesGrouping(rawValue: storedGrouping) ?? .bySite
+    }
+
+    private var groupingBinding: Binding<AllVisitedPagesGrouping> {
+        Binding(
+            get: { grouping },
+            set: { storedGrouping = $0.rawValue }
+        )
     }
 
     /// Every saved page of every account, with the account's name beside it.
@@ -565,6 +599,68 @@ struct AllVisitedPagesSheet: View {
             .sorted { $0.host.localizedStandardCompare($1.host) == .orderedAscending }
     }
 
+    /// Every filtered page together, newest first, without any site sections.
+    private var newestEntries: [AllVisitedPageEntry] {
+        filteredEntries.sorted { first, second in
+            if first.page.visitedAt != second.page.visitedAt {
+                return first.page.visitedAt > second.page.visitedAt
+            }
+            return first.accountName.localizedStandardCompare(second.accountName) == .orderedAscending
+        }
+    }
+
+    /// One saved page: opens it, and offers copying its address.
+    private func entryRow(_ entry: AllVisitedPageEntry) -> some View {
+        HStack(spacing: 12) {
+            Button {
+                onOpen(entry.profileID, entry.page.address)
+                dismiss()
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "globe")
+                        .foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(entry.accountName)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                        Text(entry.page.displayTitle)
+                            .font(.subheadline)
+                            .lineLimit(2)
+                            .foregroundStyle(.primary)
+                        Text(entry.page.host)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                UIPasteboard.general.string = entry.page.address
+            } label: {
+                Image(systemName: "doc.on.doc")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 32, height: 32)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("复制网址：\(entry.page.host)")
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            Button(role: .destructive) {
+                entryToRemove = entry
+                isShowingRemoveConfirmation = true
+            } label: {
+                Label("删除", systemImage: "trash")
+            }
+        }
+    }
+
     var body: some View {
         NavigationStack {
             Group {
@@ -583,61 +679,33 @@ struct AllVisitedPagesSheet: View {
                 } else {
                     List {
                         Section {
+                            Picker("分组方式", selection: groupingBinding) {
+                                ForEach(AllVisitedPagesGrouping.allCases) { option in
+                                    Text(option.title).tag(option)
+                                }
+                            }
+                            .pickerStyle(.segmented)
+                        } footer: {
+                            Text("按网站分组把页面列在各自网站下；最新优先把所有已保存页面按访问时间从新到旧排列，不分段显示。分组只影响列表显示，账号、资料、设置、预览和会话不会改变。")
+                        }
+
+                        Section {
                             Text("\(filteredEntries.count) 个匹配页面")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
-                        ForEach(siteGroups) { group in
-                            Section(group.host) {
-                                ForEach(group.entries) { entry in
-                                    HStack(spacing: 12) {
-                                        Button {
-                                            onOpen(entry.profileID, entry.page.address)
-                                            dismiss()
-                                        } label: {
-                                            HStack(spacing: 12) {
-                                                Image(systemName: "globe")
-                                                    .foregroundStyle(.secondary)
-                                                VStack(alignment: .leading, spacing: 2) {
-                                                    Text(entry.accountName)
-                                                        .font(.caption.weight(.semibold))
-                                                        .foregroundStyle(.secondary)
-                                                        .lineLimit(1)
-                                                    Text(entry.page.displayTitle)
-                                                        .font(.subheadline)
-                                                        .lineLimit(2)
-                                                        .foregroundStyle(.primary)
-                                                    Text(entry.page.host)
-                                                        .font(.caption)
-                                                        .foregroundStyle(.secondary)
-                                                        .lineLimit(1)
-                                                }
-                                                Spacer(minLength: 0)
-                                            }
-                                            .contentShape(Rectangle())
-                                        }
-                                        .buttonStyle(.plain)
-
-                                        Button {
-                                            UIPasteboard.general.string = entry.page.address
-                                        } label: {
-                                            Image(systemName: "doc.on.doc")
-                                                .font(.footnote.weight(.semibold))
-                                                .foregroundStyle(.secondary)
-                                                .frame(width: 32, height: 32)
-                                                .contentShape(Rectangle())
-                                        }
-                                        .buttonStyle(.plain)
-                                        .accessibilityLabel("复制网址：\(entry.page.host)")
+                        if grouping == .bySite {
+                            ForEach(siteGroups) { group in
+                                Section(group.host) {
+                                    ForEach(group.entries) { entry in
+                                        entryRow(entry)
                                     }
-                                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                        Button(role: .destructive) {
-                                            entryToRemove = entry
-                                            isShowingRemoveConfirmation = true
-                                        } label: {
-                                            Label("删除", systemImage: "trash")
-                                        }
-                                    }
+                                }
+                            }
+                        } else {
+                            Section {
+                                ForEach(newestEntries) { entry in
+                                    entryRow(entry)
                                 }
                             }
                         }
