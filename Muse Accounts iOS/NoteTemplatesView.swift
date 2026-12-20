@@ -19,6 +19,7 @@ struct NoteTemplatesView: View {
     @State private var isShowingUsage = false
     @State private var draggedTemplateID: UUID?
     @State private var draftText = ""
+    @State private var searchText = ""
     @State private var exportDocument = VisitedPagesTextDocument()
     @State private var isExporting = false
     @State private var isImporting = false
@@ -30,12 +31,40 @@ struct NoteTemplatesView: View {
         NavigationStack {
             Form {
                 Section {
+                    HStack(spacing: 8) {
+                        Image(systemName: "magnifyingglass")
+                            .foregroundStyle(.secondary)
+                        TextField("搜索模板文字", text: $searchText)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        if !searchText.isEmpty {
+                            Button {
+                                searchText = ""
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                            }
+                            .buttonStyle(.borderless)
+                            .foregroundStyle(.secondary)
+                            .accessibilityLabel("清空搜索")
+                        }
+                    }
+                } footer: {
+                    if isSearching {
+                        Text("匹配 \(filteredTemplates.count) 条模板（共 \(store.templates.count) 条）。搜索只影响列表显示，模板本身和账号备注不会改变。")
+                    }
+                }
+
+                Section {
                     if store.templates.isEmpty {
                         Text("还没有备注模板。点右上角的加号添加一条可复用的私有备注。")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
+                    } else if filteredTemplates.isEmpty {
+                        Text("没有找到匹配的模板。")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
                     } else {
-                        ForEach(store.templates) { template in
+                        ForEach(filteredTemplates) { template in
                             HStack(spacing: 8) {
                                 Button {
                                     Haptics.buttonTap()
@@ -242,6 +271,20 @@ struct NoteTemplatesView: View {
             return "还没有账号的备注使用这条模板。确认后只删除这条模板，账号备注和使用状态都不会改变。"
         }
         return "有 \(count) 个账号的备注正在使用这条模板。确认后只删除这条模板，这些账号的备注、资料、设置、预览和 Muse 会话都不会改变。"
+    }
+
+    /// True while the search narrows the template list.
+    private var isSearching: Bool {
+        !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// The saved templates shown: everything while the search is empty, otherwise
+    /// only the templates whose text contains what was typed.
+    private var filteredTemplates: [NoteTemplate] {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return store.templates }
+        let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]
+        return store.templates.filter { $0.text.range(of: query, options: options) != nil }
     }
 
     /// True when the account's private note equals the template's text exactly.
