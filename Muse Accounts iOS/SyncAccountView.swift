@@ -3,6 +3,7 @@ import SwiftUI
 /// Login and sync controls for the remote backup server.
 struct SyncAccountView: View {
     @Environment(\.dismiss) private var dismiss
+    let profiles: [MuseProfile]
     let onUpload: () async -> String
     let onDownload: () async -> String
 
@@ -15,6 +16,7 @@ struct SyncAccountView: View {
     @State private var isShowingVaultPassphrase = false
     @State private var isReplacingVaultPassphrase = false
     @AppStorage("muse-accounts:ios:sync-message-previews:v1") private var syncsMessagePreviews = true
+    @AppStorage(SyncScope.storageKey) private var syncScopeRaw = ""
 
     var body: some View {
         NavigationStack {
@@ -62,6 +64,21 @@ struct SyncAccountView: View {
                     Toggle("上传消息预览", isOn: $syncsMessagePreviews)
                 } footer: {
                     Text("开启时消息预览会随账号一起上传；关闭后只上传账号资料，预览只留在本机。账号列表和设置会备份到云端，重装 App 后登录同一个邮箱即可找回。网站本身的登录状态不包含在内。")
+                }
+
+                Section {
+                    NavigationLink {
+                        SyncScopeView(profiles: profiles)
+                    } label: {
+                        HStack {
+                            Label("同步范围", systemImage: "checklist")
+                            Spacer()
+                            Text(scopeSummary)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                } footer: {
+                    Text("默认同步全部账号；只勾选几个账号时，其他账号只留在这台手机上，不会上传。")
                 }
 
                 Section {
@@ -153,6 +170,13 @@ struct SyncAccountView: View {
                 }
             }
         }
+    }
+
+    /// 同步范围的短说明，跟着勾选实时变化。
+    private var scopeSummary: String {
+        guard !syncScopeRaw.isEmpty else { return "全部账号" }
+        let count = SyncScope.accounts(from: profiles).count
+        return count == 0 ? "未选择" : "已选 \(count) 个"
     }
 
     /// Says when the saved login runs out, so an expired token is not a mystery.

@@ -1032,6 +1032,7 @@ struct ContentView: View {
         }
         .sheet(isPresented: $isShowingSyncSheet) {
             SyncAccountView(
+                profiles: store.profiles,
                 onUpload: { await uploadToSync() },
                 onDownload: { await downloadFromSync() }
             )
@@ -3144,7 +3145,7 @@ struct ContentView: View {
     /// Builds what goes to the cloud: cached message previews are left out when
     /// the user turned off uploading them, so conversations stay on the phone.
     private func currentSyncPayload() -> SyncClient.Payload {
-        var accounts = store.profiles
+        var accounts = SyncScope.accounts(from: store.profiles)
         if !syncsMessagePreviews {
             accounts = accounts.map { profile -> MuseProfile in
                 var copy = profile
@@ -3226,10 +3227,16 @@ struct ContentView: View {
             }
             pendingCloudRestore = payload
             pendingCloudRestoreUpdatedAt = remote.updatedAt
-            let localOnly = store.profiles.filter { local in
-                !payload.accounts.contains { $0.name == local.name && $0.group == local.group }
-            }.count
-            cloudRestoreSummary = "云端有 \(payload.accounts.count) 个账号，本地有 \(store.profileCount) 个账号；本地有而云端没有的 \(localOnly) 个账号会被替换掉。"
+            if SyncScope.isLimited {
+                let cloudIDs = Set(payload.accounts.map(\.id))
+                let kept = store.profiles.filter { !cloudIDs.contains($0.id) }
+                cloudRestoreSummary = "云端有 \(payload.accounts.count) 个账号（只同步了勾选的账号），本地有 \(store.profileCount) 个账号；没勾选同步的 \(kept.count) 个账号会保留在本机。"
+            } else {
+                let localOnly = store.profiles.filter { local in
+                    !payload.accounts.contains { $0.name == local.name && $0.group == local.group }
+                }.count
+                cloudRestoreSummary = "云端有 \(payload.accounts.count) 个账号，本地有 \(store.profileCount) 个账号；本地有而云端没有的 \(localOnly) 个账号会被替换掉。"
+            }
             isShowingCloudRestoreConfirm = true
             syncStatusMessage = "请确认是否从云端恢复 \(payload.accounts.count) 个账号"
             return syncStatusMessage
@@ -3246,7 +3253,14 @@ struct ContentView: View {
         guard let payload = pendingCloudRestore else { return }
         pendingCloudRestore = nil
         store.backUpBeforeRestore()
-        store.replaceFromSync(payload.accounts)
+        // 只同步了部分账号时，没勾选的那些是本机独有的，恢复时不能一起丢掉。
+        if SyncScope.isLimited {
+            let cloudIDs = Set(payload.accounts.map(\.id))
+            let localOnly = store.profiles.filter { !cloudIDs.contains($0.id) }
+            store.replaceFromSync(localOnly + payload.accounts)
+        } else {
+            store.replaceFromSync(payload.accounts)
+        }
         if let settings = payload.settings {
             applyImportedSettings(settings)
         }
