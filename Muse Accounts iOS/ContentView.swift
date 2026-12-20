@@ -1111,7 +1111,12 @@ struct ContentView: View {
     }
 
     private var appShell: some View {
-        shellPager
+        ZStack {
+            // 背景铺满整屏，包括状态栏和底部导航下方的安全区，
+            // 这样每个版面上下都没有黑边，整页通透。
+            AppPageBackdrop()
+            shellPager
+        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !(shellTab == .accounts && !navigationPath.isEmpty) {
                 AppBottomNavBar(
