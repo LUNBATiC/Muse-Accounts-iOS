@@ -142,12 +142,130 @@ enum MuseQuotaObserver {
             return best;
           }
 
-          function report() {
-            lastRun = Date.now();
-            const text = readQuota();
+          function send(text) {
             if (!text || text === lastSent) return;
             lastSent = text;
             handler.postMessage(text);
+          }
+
+          function report() {
+            lastRun = Date.now();
+            send(readQuota());
+          }
+
+          // ---- Muse 自己的用量接口 --------------------------------------------
+          // 用量面板没打开过时页面上没有那段文字，所以直接叫 Muse 自己的
+          // fetchSubscriptionAction，从返回的用量数据里读出套餐、百分比、
+          // 重置时间和额外额度（和「叠号」用的是同一份数据）。
+          const ACTION_RE = /createServerReference\)\("([0-9a-f]{32,64})"[^)]*"fetchSubscriptionAction"\)/;
+          const FALLBACK_ACTION = "40e0249eeae158685b6a8d0c3b203f53dd4f2c7d63";
+
+          function isMuseHost() {
+            const host = (location.hostname || "").toLowerCase();
+            return host === "muse.ai" || host.endsWith(".muse.ai");
+          }
+
+          function jsonValue(text, key) {
+            const idx = text.indexOf('"' + key + '"');
+            if (idx < 0) return null;
+            let i = idx + key.length + 2;
+            while (i < text.length && /[\s:]/.test(text[i])) i++;
+            if (text[i] === '"') {
+              let j = i + 1;
+              let out = "";
+              while (j < text.length && text[j] !== '"' && out.length < 80) {
+                if (text[j] === "\\") { j++; }
+                if (j < text.length && text[j] !== '"') out += text[j];
+                j++;
+              }
+              return out;
+            }
+            let num = "";
+            while (i < text.length && /[-0-9.]/.test(text[i]) && num.length < 24) {
+              num += text[i];
+              i++;
+            }
+            return num ? Number(num) : null;
+          }
+
+          function buildMuseText(raw) {
+            const parts = [];
+            const rowLabel = jsonValue(raw, "usageRowLabel");
+            const rowValue = jsonValue(raw, "usageRowValueLabel");
+            const rowFooter = jsonValue(raw, "usageRowFooter");
+            if (rowLabel || rowValue) {
+              parts.push((rowLabel || "") + (rowValue || ""));
+            } else {
+              const pct = jsonValue(raw, "percentUsed");
+              if (typeof pct === "number") {
+                const free = jsonValue(raw, "subscriptionType") === "FREE";
+                parts.push((free ? "免费版" : "") + "已使用 " + Math.round(pct) + "%");
+              }
+            }
+            if (rowFooter) parts.push(rowFooter);
+            const topupLabel = jsonValue(raw, "topupRowLabel");
+            const topupValue = jsonValue(raw, "topupRowValueLabel");
+            const topupFooter = jsonValue(raw, "topupRowFooter");
+            if (topupLabel || topupValue) {
+              parts.push((topupLabel || "") + (topupValue || ""));
+            }
+            if (topupFooter) parts.push(topupFooter);
+            if (parts.length === 0) return "";
+            return parts.join("，").slice(0, 140);
+          }
+
+          async function findMuseActionId() {
+            const urls = [];
+            const scripts = document.querySelectorAll("script[src]");
+            for (let i = 0; i < scripts.length && urls.length < 30; i++) {
+              if (scripts[i].src) urls.push(scripts[i].src);
+            }
+            try {
+              const entries = performance.getEntriesByType("resource") || [];
+              for (let i = 0; i < entries.length && urls.length < 60; i++) {
+                const name = entries[i].name || "";
+                if (/\.js(\?|$)/.test(name) && urls.indexOf(name) < 0) urls.push(name);
+              }
+            } catch (_) {}
+            for (let i = 0; i < urls.length; i++) {
+              try {
+                const res = await fetch(urls[i], { cache: "force-cache" });
+                if (!res || !res.ok) continue;
+                const src = await res.text();
+                const m = ACTION_RE.exec(src);
+                if (m) return m[1];
+              } catch (_) {}
+            }
+            return "";
+          }
+
+          async function refreshMuseQuota() {
+            if (!isMuseHost() || document.hidden) return;
+            const now = Date.now();
+            if (window.__maamQuotaAt && now - window.__maamQuotaAt < 60000) return;
+            window.__maamQuotaAt = now;
+            let actionId = window.__maamQuotaAction || "";
+            if (!actionId) {
+              actionId = await findMuseActionId();
+              if (actionId) window.__maamQuotaAction = actionId;
+            }
+            if (!actionId) actionId = FALLBACK_ACTION;
+            try {
+              const res = await fetch(location.href, {
+                method: "POST",
+                credentials: "include",
+                cache: "no-store",
+                headers: {
+                  Accept: "text/x-component",
+                  "Content-Type": "text/plain;charset=UTF-8",
+                  "Next-Action": actionId
+                },
+                body: JSON.stringify([{ includeAgreement: true }])
+              });
+              if (!res || !res.ok) return;
+              const raw = (await res.text()).replace(/\\"/g, '"');
+              send(buildMuseText(raw));
+            } catch (_) {}
           }
 
           function schedule() {
@@ -161,9 +279,14 @@ enum MuseQuotaObserver {
           const root = document.querySelector("main") || document.body;
           observer.observe(root, { childList: true, subtree: true, characterData: true });
           document.addEventListener("visibilitychange", () => {
-            if (!document.hidden) schedule();
+            if (!document.hidden) {
+              schedule();
+              refreshMuseQuota();
+            }
           });
           setTimeout(report, 1200);
+          setTimeout(refreshMuseQuota, 1600);
+          setInterval(refreshMuseQuota, 120000);
         })();
         """#
     }
