@@ -12,7 +12,7 @@ struct NoteTemplateUsageView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var templateForDetail: NoteTemplate?
     @State private var searchText = ""
-    @State private var scope = NoteTemplateUsageScope.all
+    @AppStorage(NoteTemplateUsageScope.storageKey) private var storedScope = NoteTemplateUsageScope.all.rawValue
     @State private var exportDocument = VisitedPagesTextDocument()
     @State private var isExporting = false
     @State private var isShowingShareSheet = false
@@ -45,6 +45,18 @@ struct NoteTemplateUsageView: View {
         !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    /// The saved filter, restored when the sheet opens again.
+    private var scope: NoteTemplateUsageScope {
+        NoteTemplateUsageScope(rawValue: storedScope) ?? .all
+    }
+
+    private var scopeBinding: Binding<NoteTemplateUsageScope> {
+        Binding(
+            get: { scope },
+            set: { storedScope = $0.rawValue }
+        )
+    }
+
     /// The rows before the search: every template, or only those at least one
     /// account's note uses.
     private var scopedUsage: [(template: NoteTemplate, count: Int)] {
@@ -65,7 +77,7 @@ struct NoteTemplateUsageView: View {
         NavigationStack {
             List {
                 Section {
-                    Picker("筛选模板", selection: $scope) {
+                    Picker("筛选模板", selection: scopeBinding) {
                         ForEach(NoteTemplateUsageScope.allCases) { option in
                             Text(option.title).tag(option)
                         }
@@ -251,6 +263,8 @@ struct NoteTemplateUsageView: View {
 enum NoteTemplateUsageScope: String, CaseIterable, Identifiable {
     case all
     case inUse
+
+    static let storageKey = "muse-accounts:ios:template-usage-scope:v1"
 
     var id: String { rawValue }
 
