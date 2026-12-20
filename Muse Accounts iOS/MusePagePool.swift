@@ -44,17 +44,18 @@ final class MusePage {
                 forMainFrameOnly: false
             )
         )
-        // Scripts belong to Muse pages only; other sites get no injected code at all.
-        if isMusePage {
-            // Registered once per page: registering the same name twice throws.
-            userContentController.add(coordinator, name: "latestMessage")
-            userContentController.addUserScript(
-                WKUserScript(
-                    source: MuseMessageObserver.script,
-                    injectionTime: .atDocumentEnd,
-                    forMainFrameOnly: true
-                )
+        // Reading the newest message works on every site: Muse and the common AI sites
+        // use their own selectors, and anything else falls back to the generic ones.
+        // Only Muse gets the chrome cleanup, which is specific to its own layout.
+        userContentController.add(coordinator, name: "latestMessage")
+        userContentController.addUserScript(
+            WKUserScript(
+                source: MuseMessageObserver.script(adapter: SiteAdapter.forAddress(siteAddress)),
+                injectionTime: .atDocumentEnd,
+                forMainFrameOnly: true
             )
+        )
+        if isMusePage {
             userContentController.addUserScript(
                 WKUserScript(
                     source: MuseWebView.chromeCleanupScript,

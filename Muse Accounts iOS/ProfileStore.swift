@@ -432,6 +432,7 @@ final class ProfileStore: ObservableObject {
         updatedProfile.latestMessagePreview = preview
         updatedProfile.latestMessagePreviewUpdatedAt = Date()
         profiles[index] = updatedProfile
+        PreviewHistoryStore.shared.record(profileID: id, text: preview)
         schedulePreviewPersist()
     }
 

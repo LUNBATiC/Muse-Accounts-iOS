@@ -41,6 +41,13 @@ struct AccountListSettingsView: View {
     @State private var isExporting = false
     @State private var isShowingClearAllNotesConfirmation = false
     @State private var isShowingNoteTemplates = false
+    @State private var isShowingSiteAdapters = false
+    @State private var isCheckingUpdate = false
+    @State private var updateMessage = ""
+    @State private var isShowingUpdateAlert = false
+    @State private var isShowingClearPreviewHistoryConfirmation = false
+
+    @ObservedObject private var previewHistory = PreviewHistoryStore.shared
     @State private var isShowingNotesShareSheet = false
     @State private var isImportingNotes = false
     @State private var notesImportAlertTitle = "导入完成"
@@ -221,6 +228,19 @@ struct AccountListSettingsView: View {
                     } else {
                         Text("还没有捕获到任何消息预览。")
                     }
+                    Text("已为 \(previewHistory.accountCount) 个账号保存了 \(previewHistory.entries.count) 条消息记录。")
+                }
+                Section {
+                    Button(role: .destructive) {
+                        isShowingClearPreviewHistoryConfirmation = true
+                    } label: {
+                        Label("清除全部消息记录", systemImage: "eraser")
+                    }
+                    .disabled(previewHistory.entries.isEmpty)
+                } header: {
+                    Text("消息记录")
+                } footer: {
+                    Text("消息记录是每次预览变化时留下的历史文字，只保存在本机，最多为每个账号保留 40 条。清除它不会改动账号、会话或当前缓存的预览。")
                 }
 
                 Section {
@@ -297,11 +317,25 @@ struct AccountListSettingsView: View {
                             .font(.footnote)
                             .foregroundStyle(.orange)
                     }
+                    Button {
+                        Haptics.buttonTap()
+                        isShowingSiteAdapters = true
+                    } label: {
+                        Label("站点适配", systemImage: "square.grid.2x2")
+                    }
+                    Button {
+                        checkForUpdate()
+                    } label: {
+                        Label(isCheckingUpdate ? "正在检查更新…" : "检查更新", systemImage: "arrow.down.circle")
+                    }
+                    .disabled(isCheckingUpdate)
                     LabeledContent("版本") {
                         Text(appVersion)
                     }
                 } header: {
                     Text("关于")
+                } footer: {
+                    Text("站点适配决定每个网站的消息从哪里读取；网站改版导致读不到预览时，可以在这里改选择器，不用等新版本。")
                 }
             }
             .navigationTitle("设置")
@@ -356,6 +390,26 @@ struct AccountListSettingsView: View {
             }
             .sheet(isPresented: $isShowingNoteTemplates) {
                 NoteTemplatesView()
+            }
+            .sheet(isPresented: $isShowingSiteAdapters) {
+                SiteAdapterSettingsView()
+            }
+            .confirmationDialog(
+                "清除全部 \(previewHistory.entries.count) 条消息记录？",
+                isPresented: $isShowingClearPreviewHistoryConfirmation,
+                titleVisibility: .visible
+            ) {
+                Button("清除记录", role: .destructive) {
+                    previewHistory.clearAll()
+                }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("只删除本机保存的历史文字；账号、备注、资料、设置、缓存的消息预览和 Muse 会话都会保留。")
+            }
+            .alert("检查更新", isPresented: $isShowingUpdateAlert) {
+                Button("好", role: .cancel) {}
+            } message: {
+                Text(updateMessage)
             }
             .sheet(isPresented: $isShowingNotesShareSheet) {
                 ActivityShareSheet(items: [allNotesText])
@@ -459,6 +513,26 @@ struct AccountListSettingsView: View {
             notesImportAlertTitle = "导入失败"
             notesImportMessage = "无法读取所选文件。"
             isShowingNotesImportAlert = true
+        }
+    }
+
+    /// Asks GitHub for the newest release and says what it found.
+    private func checkForUpdate() {
+        guard !isCheckingUpdate else { return }
+        isCheckingUpdate = true
+        Task {
+            defer { isCheckingUpdate = false }
+            do {
+                let info = try await UpdateChecker.check()
+                if info.isNewer {
+                    updateMessage = "有新版本 \(info.latestVersion)，当前是 \(info.currentVersion)。\n\n可在 GitHub 的 Releases 页面下载后自签安装。"
+                } else {
+                    updateMessage = "已经是最新版本（\(info.currentVersion)）。"
+                }
+            } catch {
+                updateMessage = error.localizedDescription
+            }
+            isShowingUpdateAlert = true
         }
     }
 

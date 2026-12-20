@@ -116,6 +116,20 @@ struct ContentView: View {
     @AppStorage("muse-accounts:ios:keychain-backup-failed:v1") private var keychainBackupFailed = false
     @State private var isHidingInSwitcher = false
 
+    // Extras added alongside the existing features. Each one is opened from its own entry
+    // and leaves every existing setting, account and session as it is.
+    @State private var isShowingInbox = false
+    @State private var isShowingSessionCheck = false
+    @State private var isShowingSyncQRCode = false
+    @State private var isShowingWebDAV = false
+    @State private var profileForHistory: MuseProfile?
+    @State private var profileForCookieImport: MuseProfile?
+    @State private var isShowingEncryptedExportPassword = false
+    @State private var isShowingEncryptedImportPassword = false
+    @State private var pendingEncryptedProfiles: [MuseProfile] = []
+    @State private var pendingEncryptedExportName = "Muse-Accounts-Backup"
+    @State private var pendingEncryptedImportData: Data?
+
     private var selectedGroup: String? {
         guard !storedSelectedGroup.isEmpty, groups.contains(storedSelectedGroup) else { return nil }
         return storedSelectedGroup
@@ -664,11 +678,18 @@ struct ContentView: View {
                 batchFavoriteMessage = notice
                 store.loadNotice = nil
             }
+            // A request left by a Siri or Shortcuts action is acted on once per launch.
+            if let pending = PendingDeepLink.takePending() {
+                handleDeepLink(pending)
+            }
             await automaticSyncOnLaunch()
         }
         .onChange(of: store.contentVersion) { _, _ in
             saveToICloud()
             scheduleUploadToSync()
+        }
+        .onOpenURL { url in
+            handleDeepLink(AccountDeepLink.action(for: url))
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
             MusePagePool.shared.evictAllButActive()
@@ -1021,6 +1042,86 @@ struct ContentView: View {
         .sheet(isPresented: $isShowingTintSettings) {
             AppTintSettingsView()
         }
+        .sheet(isPresented: $isShowingInbox) {
+            MessageInboxView(
+                profiles: store.profiles,
+                areMessagePreviewsRevealed: areMessagePreviewsRevealed,
+                onOpenAccount: { profileID in
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(320))
+                        openAccount(profileID)
+                    }
+                }
+            )
+        }
+        .sheet(item: $profileForHistory) { profile in
+            PreviewHistoryView(profile: profile) { markdown in
+                notesExportDocument = VisitedPagesTextDocument(text: markdown)
+                notesExportFilename = "\(sanitizedFilename(profile.name))-消息记录"
+                isExportingNotes = true
+            }
+        }
+        .sheet(item: $profileForCookieImport) { profile in
+            CookieImportView(profile: profile) { written in
+                if written > 0 {
+                    batchFavoriteMessage = "已为 \(profile.name) 写入 \(written) 条 Cookie，重新打开账号即可生效"
+                    MusePagePool.shared.evict(profile.id)
+                }
+            }
+        }
+        .sheet(isPresented: $isShowingSessionCheck) {
+            SessionCheckView(profiles: store.profiles) { outcomes in
+                finishSessionCheck(outcomes)
+            }
+        }
+        .sheet(isPresented: $isShowingSyncQRCode) {
+            SyncQRCodeSheet()
+        }
+        .sheet(isPresented: $isShowingWebDAV) {
+            WebDAVBackupView(
+                makeBackupData: {
+                    try ProfileBackupDocument(
+                        profiles: store.profiles,
+                        settings: currentAppSettingsBackup,
+                        visitedPages: VisitedPageStore.shared.pagesByProfileID(for: store.profiles)
+                    ).data
+                },
+                onDownload: { data in
+                    // The same path a chosen file takes: an encrypted file asks for its
+                    // password, anything else opens the workspace picker.
+                    if EncryptedBackup.isEncrypted(data) {
+                        pendingEncryptedImportData = data
+                        isShowingEncryptedImportPassword = true
+                    } else {
+                        do {
+                            try applyImportedBackupData(data)
+                        } catch {
+                            presentBackupError(error)
+                        }
+                    }
+                }
+            )
+        }
+        .sheet(isPresented: $isShowingEncryptedExportPassword) {
+            BackupPasswordSheet(
+                title: "设置备份密码",
+                message: "这份加密备份会连同账号资料、备注、最近访问和设置一起封进文件；只有输入同一密码才能打开。密码不会保存在任何地方。",
+                confirmTitle: "加密导出",
+                profileCount: nil
+            ) { password in
+                writeEncryptedBackup(password: password)
+            }
+        }
+        .sheet(isPresented: $isShowingEncryptedImportPassword) {
+            BackupPasswordSheet(
+                title: "输入备份密码",
+                message: "这是一个加密备份，请输入当初导出时设置的密码。",
+                confirmTitle: "打开",
+                profileCount: pendingEncryptedImportData.flatMap { EncryptedBackup.profileCount(in: $0) }
+            ) { password in
+                openEncryptedBackup(password: password)
+            }
+        }
         .alert("从云端恢复？", isPresented: $isShowingCloudRestoreConfirm) {
             Button("取消", role: .cancel) {
                 pendingCloudRestore = nil
@@ -1344,6 +1445,7 @@ struct ContentView: View {
                 reverseSortButton
                 sortMenu
                 profileOptionsMenu
+                accountExtrasMenu
                 if !isSelectingProfiles {
                     Text("\(visibleProfiles.count)/\(scopedAccountCount)")
                         .font(.caption.monospacedDigit())
@@ -2765,6 +2867,22 @@ struct ContentView: View {
                 profileToClearVisitedPages = profile
             }
         )
+        Button {
+            Haptics.buttonTap()
+            if PreviewHistoryStore.shared.count(for: profile.id) > 0 {
+                profileForHistory = profile
+            } else {
+                batchFavoriteMessage = "这个账号还没有保存的消息记录"
+            }
+        } label: {
+            Label("消息记录", systemImage: "clock.arrow.circlepath")
+        }
+        Button {
+            Haptics.buttonTap()
+            profileForCookieImport = profile
+        } label: {
+            Label("导入登录（Cookie）", systemImage: "key.horizontal")
+        }
         ProfileSummaryMenuItems(
             profile: profile,
             summary: profileSummary(profile),
@@ -3547,20 +3665,16 @@ struct ContentView: View {
 
             do {
                 let data = try Data(contentsOf: url)
-                let backup = try ProfileBackupDocument.decode(from: data)
-                let importedProfiles = backup.profiles
-                guard !importedProfiles.isEmpty else {
-                    backupErrorMessage = "这个备份文件里没有账号。"
-                    isShowingBackupError = true
+                // A file sealed with a password asks for it first; everything else goes
+                // straight to the existing workspace picker.
+                if EncryptedBackup.isEncrypted(data) {
+                    pendingEncryptedImportData = data
+                    DispatchQueue.main.async {
+                        isShowingEncryptedImportPassword = true
+                    }
                     return
                 }
-                pendingImportProfiles = importedProfiles
-                pendingImportSettings = backup.settings
-                pendingImportVisitedPages = backup.visitedPages
-                selectedImportWorkspaces = Set(importedProfiles.map(\.group))
-                DispatchQueue.main.async {
-                    isShowingImportPicker = true
-                }
+                try applyImportedBackupData(data)
             } catch {
                 presentBackupError(error)
             }
@@ -3811,6 +3925,165 @@ private enum ProfileSortOrder: String, CaseIterable, Identifiable {
             return "最近访问"
         case .manual:
             return "手动排序"
+        }
+    }
+}
+
+// MARK: - Extras
+
+/// Everything added alongside the existing features lives here: one toolbar menu with its
+/// own entries, so the account list, its settings and its sessions stay exactly as they were.
+extension ContentView {
+    var accountExtrasMenu: some View {
+        Menu {
+            Button {
+                Haptics.buttonTap()
+                isShowingInbox = true
+            } label: {
+                Label("消息", systemImage: "text.bubble")
+            }
+            Button {
+                Haptics.buttonTap()
+                isShowingSessionCheck = true
+            } label: {
+                Label("检查登录状态", systemImage: "checkmark.shield")
+            }
+            Divider()
+            Button {
+                Haptics.buttonTap()
+                beginEncryptedBackupExport()
+            } label: {
+                Label("导出加密备份", systemImage: "lock.doc")
+            }
+            Button {
+                Haptics.buttonTap()
+                isShowingSyncQRCode = true
+            } label: {
+                Label("同步二维码", systemImage: "qrcode")
+            }
+            Button {
+                Haptics.buttonTap()
+                isShowingWebDAV = true
+            } label: {
+                Label("WebDAV 备份", systemImage: "externaldrive")
+            }
+        } label: {
+            Image(systemName: "sparkles")
+        }
+        .accessibilityLabel("更多功能")
+    }
+
+    /// Opens one account from anywhere — a deep link, Siri, or the inbox.
+    func openAccount(_ profileID: UUID) {
+        guard store.profile(with: profileID) != nil else { return }
+        pendingVisitedAddress = nil
+        if navigationPath.last != profileID {
+            navigationPath.append(profileID)
+        }
+    }
+
+    func handleDeepLink(_ action: AccountDeepLink.Action) {
+        switch action {
+        case .openAccount(let profileID):
+            // The list may still be behind a locked first screen, so opening an account
+            // waits until the lock is out of the way.
+            if isLocked {
+                authenticateForLockIfNeeded()
+            }
+            openAccount(profileID)
+        case .addAccount:
+            presentEditor(for: nil)
+        case .showAccounts, .none:
+            break
+        }
+    }
+
+    /// Marks the accounts the check found on a sign-in page, and clears the mark on the
+    /// ones that are fine. Nothing else about an account changes.
+    func finishSessionCheck(_ outcomes: [SessionCheckOutcome]) {
+        var changed = 0
+        for outcome in outcomes {
+            guard let profile = store.profile(with: outcome.profileID) else { continue }
+            if profile.needsReLogin != outcome.needsReLogin {
+                store.setNeedsReLogin(outcome.profileID, outcome.needsReLogin)
+                changed += 1
+            }
+        }
+        let needing = outcomes.filter(\.needsReLogin).count
+        if outcomes.isEmpty {
+            batchFavoriteMessage = "没有可检查的账号"
+        } else if changed > 0 {
+            batchFavoriteMessage = needing == 0
+                ? "所有账号都还登录着"
+                : "\(needing) 个账号需要重新登录"
+        }
+    }
+
+    /// Starts an encrypted export: the profiles are gathered now, the password comes next.
+    func beginEncryptedBackupExport() {
+        guard !store.profiles.isEmpty else {
+            batchFavoriteMessage = "还没有账号可以导出"
+            return
+        }
+        pendingEncryptedProfiles = store.profiles
+        pendingEncryptedExportName = "Muse-Accounts-Backup-加密"
+        isShowingEncryptedExportPassword = true
+    }
+
+    /// Seals the current accounts and settings with the chosen password and exports them.
+    func writeEncryptedBackup(password: String) {
+        let profiles = pendingEncryptedProfiles
+        pendingEncryptedProfiles = []
+        guard !profiles.isEmpty else { return }
+        do {
+            let plain = try ProfileBackupDocument(
+                profiles: profiles,
+                settings: currentAppSettingsBackup,
+                visitedPages: VisitedPageStore.shared.pagesByProfileID(for: profiles)
+            )
+            let sealed = try EncryptedBackup.encrypt(
+                plain.data,
+                password: password,
+                profileCount: profiles.count
+            )
+            backupDocument = ProfileBackupDocument(data: sealed)
+            backupExportFilename = pendingEncryptedExportName
+            isExportingBackup = true
+            batchFavoriteMessage = "正在导出加密备份（\(profiles.count) 个账号）"
+        } catch {
+            presentBackupError(error)
+        }
+    }
+
+    /// Opens an encrypted file after the password sheet, then reuses the normal import flow.
+    func openEncryptedBackup(password: String) {
+        guard let data = pendingEncryptedImportData else { return }
+        do {
+            let plain = try EncryptedBackup.decrypt(data, password: password)
+            pendingEncryptedImportData = nil
+            try applyImportedBackupData(plain)
+        } catch {
+            // Keep the data so the sheet can be opened again with another password.
+            backupErrorMessage = error.localizedDescription
+            isShowingBackupError = true
+        }
+    }
+
+    /// Decodes a plain backup and hands it to the existing workspace picker.
+    func applyImportedBackupData(_ data: Data) throws {
+        let backup = try ProfileBackupDocument.decode(from: data)
+        let importedProfiles = backup.profiles
+        guard !importedProfiles.isEmpty else {
+            backupErrorMessage = "这个备份文件里没有账号。"
+            isShowingBackupError = true
+            return
+        }
+        pendingImportProfiles = importedProfiles
+        pendingImportSettings = backup.settings
+        pendingImportVisitedPages = backup.visitedPages
+        selectedImportWorkspaces = Set(importedProfiles.map(\.group))
+        DispatchQueue.main.async {
+            isShowingImportPicker = true
         }
     }
 }

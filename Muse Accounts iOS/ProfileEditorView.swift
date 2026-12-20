@@ -90,6 +90,16 @@ struct ProfileEditorView: View {
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             .keyboardType(.URL)
+                        Menu {
+                            ForEach(SiteAdapter.sitePresets, id: \.address) { preset in
+                                Button(preset.name) {
+                                    usesCustomSite = true
+                                    siteAddress = preset.address
+                                }
+                            }
+                        } label: {
+                            Label("选择常见站点", systemImage: "square.grid.2x2")
+                        }
                         if let siteAddressError {
                             Text(siteAddressError)
                                 .font(.caption)
