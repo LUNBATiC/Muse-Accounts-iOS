@@ -7,6 +7,7 @@ struct AppTintSettingsView: View {
     @AppStorage(AppTint.iconToneKey) private var iconTintName = AppTint.purple.rawValue
     @AppStorage(AppTint.customToneKey) private var customToneHex = "#FF9F0A"
     @Environment(\.dismiss) private var dismiss
+    @State private var isShowingPalette = false
 
     private var customTintBinding: Binding<Color> {
         Binding(
@@ -51,10 +52,15 @@ struct AppTintSettingsView: View {
                             Label("恢复默认蓝紫色", systemImage: "arrow.counterclockwise")
                         }
                     }
+                    Button {
+                        isShowingPalette = true
+                    } label: {
+                        Label("打开自定义调色板", systemImage: "paintpalette")
+                    }
                 } header: {
                     Text("自定义")
                 } footer: {
-                    Text("点颜色可以挑任意颜色，按钮、图标、底部导航选中状态都会跟着换。")
+                    Text("点颜色可以挑任意颜色，也可以打开自定义调色板，用取色器、红绿蓝滑杆或色值挑任意颜色；按钮、图标和底部导航选中状态都会跟着换。")
                 }
 
                 Section {
@@ -78,6 +84,9 @@ struct AppTintSettingsView: View {
                         dismiss()
                     }
                 }
+            }
+            .sheet(isPresented: $isShowingPalette) {
+                CustomTintPaletteView()
             }
         }
     }

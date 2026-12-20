@@ -55,13 +55,18 @@ enum AppTint: String, CaseIterable, Identifiable {
     }
 
     static func color(fromHex hex: String) -> Color? {
+        guard let parts = components(fromHex: hex) else { return nil }
+        return Color(red: parts.red, green: parts.green, blue: parts.blue)
+    }
+
+    static func components(fromHex hex: String) -> (red: Double, green: Double, blue: Double)? {
         var text = hex.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         if text.hasPrefix("#") { text.removeFirst() }
         guard text.count == 6, let value = UInt32(text, radix: 16) else { return nil }
-        return Color(
-            red: Double((value >> 16) & 0xFF) / 255,
-            green: Double((value >> 8) & 0xFF) / 255,
-            blue: Double(value & 0xFF) / 255
+        return (
+            Double((value >> 16) & 0xFF) / 255,
+            Double((value >> 8) & 0xFF) / 255,
+            Double(value & 0xFF) / 255
         )
     }
 

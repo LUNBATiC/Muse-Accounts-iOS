@@ -160,6 +160,7 @@ struct ContentView: View {
     @State private var isShowingClearHistoryConfirmation = false
     @State private var isShowingClearVisitedConfirmation = false
     @State private var isShowingImportNotesPicker = false
+    @State private var isShowingCustomTintPalette = false
 
     private var shellTab: AppShellTab {
         AppShellTab(rawValue: storedShellTab) ?? .accounts
@@ -1222,6 +1223,7 @@ struct ContentView: View {
         actions.openImportBackup = { isImportingBackup = true }
         actions.importCookies = { storedShellTab = AppShellTab.accounts.rawValue }
         actions.openTintSettings = { isShowingTintSettings = true }
+        actions.openCustomTintPalette = { isShowingCustomTintPalette = true }
         actions.openBackgroundSettings = { isShowingBackgroundSettings = true }
         actions.openSettings = { isShowingSettings = true }
         actions.openNoteTemplates = { isShowingNoteTemplates = true }
@@ -1882,6 +1884,9 @@ struct ContentView: View {
         }
         .sheet(isPresented: $isShowingFilterSheet) {
             AppFilterSheet(sections: filterSheetSections)
+        }
+        .sheet(isPresented: $isShowingCustomTintPalette) {
+            CustomTintPaletteView()
         }
         .confirmationDialog(
             "清除全部消息记录？",
