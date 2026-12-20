@@ -40,6 +40,7 @@ struct AccountListSettingsView: View {
     @State private var exportFilename = "Muse-Accounts-全部最近访问"
     @State private var isExporting = false
     @State private var isShowingClearAllNotesConfirmation = false
+    @State private var isShowingNoteTemplates = false
     @State private var isShowingNotesShareSheet = false
     @State private var isImportingNotes = false
     @State private var notesImportAlertTitle = "导入完成"
@@ -165,6 +166,12 @@ struct AccountListSettingsView: View {
                         isImportingNotes = true
                     } label: {
                         Label("导入账号备注", systemImage: "square.and.arrow.down")
+                    }
+                    Button {
+                        Haptics.buttonTap()
+                        isShowingNoteTemplates = true
+                    } label: {
+                        Label("备注模板", systemImage: "note.text.badge.plus")
                     }
                     Button(role: .destructive) {
                         isShowingClearAllNotesConfirmation = true
@@ -346,6 +353,9 @@ struct AccountListSettingsView: View {
             }
             .sheet(isPresented: $isShowingAllVisitedPages) {
                 AllVisitedPagesSheet(profiles: accountProfiles, onOpen: onOpenVisitedPage)
+            }
+            .sheet(isPresented: $isShowingNoteTemplates) {
+                NoteTemplatesView()
             }
             .sheet(isPresented: $isShowingNotesShareSheet) {
                 ActivityShareSheet(items: [allNotesText])
