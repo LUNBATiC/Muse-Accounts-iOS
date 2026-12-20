@@ -15,6 +15,7 @@ struct NoteTemplateDetailView: View {
     @State private var copiedNoticeToken: UUID?
     @State private var exportDocument = VisitedPagesTextDocument()
     @State private var isExporting = false
+    @State private var isShowingShareSheet = false
     @State private var searchText = ""
 
     var body: some View {
@@ -115,10 +116,22 @@ struct NoteTemplateDetailView: View {
                     .accessibilityLabel("导出使用这条模板的账号")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        isShowingShareSheet = true
+                    } label: {
+                        Image(systemName: "square.and.arrow.up")
+                    }
+                    .disabled(filteredProfiles.isEmpty)
+                    .accessibilityLabel("分享使用这条模板的账号")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
                     Button("Done") {
                         dismiss()
                     }
                 }
+            }
+            .sheet(isPresented: $isShowingShareSheet) {
+                ActivityShareSheet(items: [accountsShareText])
             }
             .fileExporter(
                 isPresented: $isExporting,
@@ -145,7 +158,16 @@ struct NoteTemplateDetailView: View {
 
     /// One line per matched account: its name and the note matching the template.
     private var accountsExportText: String {
-        profiles.map { profile in
+        accountLines(profiles)
+    }
+
+    /// One line per shown account: its name and the note matching the template.
+    private var accountsShareText: String {
+        accountLines(filteredProfiles)
+    }
+
+    private func accountLines(_ accounts: [MuseProfile]) -> String {
+        accounts.map { profile in
             let name = flattened(profile.name)
             let note = flattened(profile.note.trimmingCharacters(in: .whitespacesAndNewlines))
             return "\(name)｜\(note)"
