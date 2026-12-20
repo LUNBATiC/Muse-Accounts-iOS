@@ -505,6 +505,21 @@ struct AllVisitedPagesSheet: View {
         return selectedProfileID
     }
 
+    /// True while the search field, site filter or time filter narrows the list.
+    private var isNarrowing: Bool {
+        !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || activeSelectedHost != nil
+            || selectedTimeRange != .all
+    }
+
+    /// Clears the search text, site filter and time filter at once, so every
+    /// saved page is listed again.
+    private func resetFilters() {
+        searchText = ""
+        selectedHost = nil
+        selectedTimeRange = .all
+    }
+
     /// The saved pages the account, site and time filters and the search field
     /// let through by account, title, address or site.
     private var filteredEntries: [AllVisitedPageEntry] {
@@ -707,6 +722,15 @@ struct AllVisitedPagesSheet: View {
                     }
                     .disabled(allEntries.isEmpty)
                     .accessibilityLabel("筛选访问时间：\(selectedTimeRange.title)")
+                }
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        resetFilters()
+                    } label: {
+                        Image(systemName: "line.3.horizontal.decrease.circle")
+                    }
+                    .disabled(!isNarrowing)
+                    .accessibilityLabel("清除搜索与筛选")
                 }
                 ToolbarItem(placement: .topBarLeading) {
                     Button {
