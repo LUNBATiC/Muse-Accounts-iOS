@@ -387,6 +387,20 @@ struct MuseWebView: UIViewRepresentable {
             _ userContentController: WKUserContentController,
             didReceive message: WKScriptMessage
         ) {
+            if message.name == "fileDownload" {
+                guard let body = message.body as? [String: Any],
+                      let base64 = body["base64"] as? String,
+                      let data = Data(base64Encoded: base64) else {
+                    return
+                }
+                let name = (body["name"] as? String) ?? "下载文件"
+                if let saved = MuseDownloadStore.save(data, named: name) {
+                    controls.recordDownloadNotice("已下载 \(saved)，已存到“文件”App")
+                } else {
+                    controls.recordDownloadNotice("下载失败：无法写入文件")
+                }
+                return
+            }
             if message.name == "quotaInfo" {
                 guard let text = message.body as? String,
                       let profileID = page?.profileID else {
@@ -520,6 +534,13 @@ struct MuseWebView: UIViewRepresentable {
                 decisionHandler(.download)
                 return
             }
+            // 服务器标了附件的响应也当下载，哪怕是图片或 PDF。
+            if let http = navigationResponse.response as? HTTPURLResponse,
+               let disposition = http.value(forHTTPHeaderField: "Content-Disposition"),
+               disposition.lowercased().contains("attachment") {
+                decisionHandler(.download)
+                return
+            }
             decisionHandler(.allow)
         }
 
@@ -586,17 +607,9 @@ extension MuseWebView.Coordinator: WKDownloadDelegate {
     ) {
         // Documents is the only folder the app may write to without the user picking one,
         // and it is where the Files app shows what was downloaded.
-        guard let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
+        guard let destination = MuseDownloadStore.destinationURL(named: suggestedFilename) else {
             completionHandler(nil)
             return
-        }
-        var destination = directory.appendingPathComponent(suggestedFilename)
-        if FileManager.default.fileExists(atPath: destination.path) {
-            let base = destination.deletingPathExtension().lastPathComponent
-            let extensionName = destination.pathExtension
-            let stamp = Int(Date().timeIntervalSince1970)
-            let name = extensionName.isEmpty ? "\(base)-\(stamp)" : "\(base)-\(stamp).\(extensionName)"
-            destination = directory.appendingPathComponent(name)
         }
         completionHandler(destination)
         DownloadNoticeNames.shared.set(destination.lastPathComponent, for: download)

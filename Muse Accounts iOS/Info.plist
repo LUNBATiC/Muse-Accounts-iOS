@@ -75,9 +75,9 @@
 		</dict>
 	</dict>
 	<key>CFBundleShortVersionString</key>
-	<string>1.11.90</string>
+	<string>1.11.91</string>
 	<key>CFBundleVersion</key>
-	<string>350</string>
+	<string>351</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -102,6 +102,10 @@
 	<string>用于解锁账号列表，保护账号名称、头像和消息预览。</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Muse 语音通话需要访问麦克风。</string>
+	<key>UIFileSharingEnabled</key>
+	<true/>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<true/>
 	<key>UIDeviceFamily</key>
 	<array>
 		<integer>1</integer>

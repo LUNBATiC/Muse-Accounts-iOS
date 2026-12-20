@@ -48,6 +48,15 @@ final class MusePage {
         // use their own selectors, and anything else falls back to the generic ones.
         // Only Muse gets the chrome cleanup, which is specific to its own layout.
         userContentController.add(coordinator, name: "latestMessage")
+        // 网页里的下载（blob:、data:、跨域的 download 链接）交给 App 存进“文件”App。
+        userContentController.add(coordinator, name: "fileDownload")
+        userContentController.addUserScript(
+            WKUserScript(
+                source: MuseDownloadObserver.script(),
+                injectionTime: .atDocumentEnd,
+                forMainFrameOnly: true
+            )
+        )
         userContentController.addUserScript(
             WKUserScript(
                 source: MuseMessageObserver.script(adapter: SiteAdapter.forAddress(siteAddress)),
@@ -134,6 +143,7 @@ final class MusePage {
         coordinator.stopObservingProgress()
         webView.configuration.userContentController.removeScriptMessageHandler(forName: "latestMessage")
         webView.configuration.userContentController.removeScriptMessageHandler(forName: "quotaInfo")
+        webView.configuration.userContentController.removeScriptMessageHandler(forName: "fileDownload")
         webView.navigationDelegate = nil
         webView.uiDelegate = nil
         webView.removeFromSuperview()
