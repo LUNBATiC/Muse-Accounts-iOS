@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The native “备注模板” sheet: a locally saved list of reusable private note
 /// templates, with adding, renaming and swipe-to-delete, closed by Done.
@@ -9,6 +10,12 @@ struct NoteTemplatesView: View {
     @State private var isShowingNewTemplatePrompt = false
     @State private var templateToRename: NoteTemplate?
     @State private var draftText = ""
+    @State private var exportDocument = VisitedPagesTextDocument()
+    @State private var isExporting = false
+    @State private var isImporting = false
+    @State private var importAlertTitle = ""
+    @State private var importAlertMessage = ""
+    @State private var isShowingImportAlert = false
 
     var body: some View {
         NavigationStack {
@@ -54,6 +61,27 @@ struct NoteTemplatesView: View {
                         Image(systemName: "plus")
                     }
                     .accessibilityLabel("新建模板")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button {
+                            exportDocument = VisitedPagesTextDocument(
+                                text: store.templates.map(\.text).joined(separator: "\n")
+                            )
+                            isExporting = true
+                        } label: {
+                            Label("导出模板", systemImage: "square.and.arrow.up")
+                        }
+                        .disabled(store.templates.isEmpty)
+                        Button {
+                            isImporting = true
+                        } label: {
+                            Label("导入模板", systemImage: "square.and.arrow.down")
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .accessibilityLabel("更多")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("完成") {
@@ -102,6 +130,52 @@ struct NoteTemplatesView: View {
             } message: {
                 Text("只会修改这条模板，现有账号的备注不会改变。")
             }
+            .fileExporter(
+                isPresented: $isExporting,
+                document: exportDocument,
+                contentType: .plainText,
+                defaultFilename: "Muse-Accounts-Note-Templates"
+            ) { _ in }
+            .fileImporter(
+                isPresented: $isImporting,
+                allowedContentTypes: [.plainText],
+                allowsMultipleSelection: false,
+                onCompletion: importTemplates
+            )
+            .alert(importAlertTitle, isPresented: $isShowingImportAlert) {
+                Button("好", role: .cancel) {}
+            } message: {
+                Text(importAlertMessage)
+            }
+        }
+    }
+
+    /// Reads one template per line from the chosen text file and merges only the
+    /// new ones, skipping duplicates and blank lines, then reports the result.
+    private func importTemplates(_ result: Result<[URL], Error>) {
+        switch result {
+        case .success(let urls):
+            guard let url = urls.first else { return }
+            let hasScopedAccess = url.startAccessingSecurityScopedResource()
+            defer {
+                if hasScopedAccess {
+                    url.stopAccessingSecurityScopedResource()
+                }
+            }
+            do {
+                let data = try Data(contentsOf: url)
+                let text = String(data: data, encoding: .utf8) ?? String(decoding: data, as: UTF8.self)
+                let lines = text.split(whereSeparator: \.isNewline).map(String.init)
+                let summary = store.merge(lines)
+                importAlertTitle = "导入完成"
+                importAlertMessage = "已新增 \(summary.added) 条模板，跳过 \(summary.skipped) 行重复或空白内容。现有账号的备注没有改变。"
+            } catch {
+                importAlertTitle = "无法读取文件"
+                importAlertMessage = "请选择每行一条模板的纯文本文件后重试。"
+            }
+            isShowingImportAlert = true
+        case .failure:
+            break
         }
     }
 }
