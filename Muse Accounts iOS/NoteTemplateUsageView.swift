@@ -12,6 +12,7 @@ struct NoteTemplateUsageView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var templateForDetail: NoteTemplate?
     @State private var searchText = ""
+    @State private var scope = NoteTemplateUsageScope.all
     @State private var exportDocument = VisitedPagesTextDocument()
     @State private var isExporting = false
     @State private var isShowingShareSheet = false
@@ -44,18 +45,38 @@ struct NoteTemplateUsageView: View {
         !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    /// The rows before the search: every template, or only those at least one
+    /// account's note uses.
+    private var scopedUsage: [(template: NoteTemplate, count: Int)] {
+        guard scope == .inUse else { return usage }
+        return usage.filter { $0.count > 0 }
+    }
+
     /// The rows shown: everything while the search is empty, otherwise only the
     /// templates whose text contains what was typed, busiest first as before.
     private var shownUsage: [(template: NoteTemplate, count: Int)] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return usage }
+        guard !query.isEmpty else { return scopedUsage }
         let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]
-        return usage.filter { $0.template.text.range(of: query, options: options) != nil }
+        return scopedUsage.filter { $0.template.text.range(of: query, options: options) != nil }
     }
 
     var body: some View {
         NavigationStack {
             List {
+                Section {
+                    Picker("筛选模板", selection: $scope) {
+                        ForEach(NoteTemplateUsageScope.allCases) { option in
+                            Text(option.title).tag(option)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                } footer: {
+                    if scope == .inUse {
+                        Text("当前显示 \(shownUsage.count) 条模板（共 \(store.templates.count) 条）。筛选只影响列表显示，模板、账号备注和 Muse 会话不会改变。")
+                    }
+                }
+
                 Section {
                     HStack(spacing: 8) {
                         Image(systemName: "magnifyingglass")
@@ -89,6 +110,10 @@ struct NoteTemplateUsageView: View {
                 Section {
                     if usage.isEmpty {
                         Text("还没有备注模板。先在「备注模板」里添加一条。")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    } else if scopedUsage.isEmpty {
+                        Text("还没有账号的备注使用任何模板。")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     } else if shownUsage.isEmpty {
@@ -218,5 +243,23 @@ struct NoteTemplateUsageView: View {
     private func fraction(for count: Int) -> CGFloat {
         guard !profiles.isEmpty else { return 0 }
         return min(1, CGFloat(count) / CGFloat(profiles.count))
+    }
+}
+
+/// Which templates the usage sheet lists: every saved template, or only those at
+/// least one account's note uses.
+enum NoteTemplateUsageScope: String, CaseIterable, Identifiable {
+    case all
+    case inUse
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .all:
+            return "全部模板"
+        case .inUse:
+            return "正在使用"
+        }
     }
 }
