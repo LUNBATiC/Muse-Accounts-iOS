@@ -195,7 +195,9 @@ enum SyncClient {
         guard !(rawValue is NSNull) else {
             return RemoteData(payload: nil, updatedAt: updatedAt)
         }
-        let payloadData = try JSONSerialization.data(withJSONObject: rawValue)
+        // 云端字段可能是密文，先在这台手机上解开，再按原来的结构解码。
+        let openedValue = try SyncVault.openedPayloadObject(rawValue)
+        let payloadData = try JSONSerialization.data(withJSONObject: openedValue)
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         return RemoteData(payload: try decoder.decode(Payload.self, from: payloadData), updatedAt: updatedAt)
@@ -211,7 +213,9 @@ enum SyncClient {
         encoder.dateEncodingStrategy = .iso8601
         let payloadData = try encoder.encode(payload)
         let payloadObject = try JSONSerialization.jsonObject(with: payloadData)
-        let body = try JSONSerialization.data(withJSONObject: ["data": payloadObject])
+        // 设了加密口令时，备注和预览离开手机前就是密文。
+        let sealedObject = try SyncVault.sealedPayloadObject(payloadObject)
+        let body = try JSONSerialization.data(withJSONObject: ["data": sealedObject])
         var request = URLRequest(url: baseURL.appendingPathComponent("/api/data"))
         request.httpMethod = "PUT"
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")

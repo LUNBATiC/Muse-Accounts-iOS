@@ -11,6 +11,9 @@ struct SyncAccountView: View {
     @State private var loggedInEmail: String?
     @State private var statusMessage = ""
     @State private var isWorking = false
+    @State private var hasVaultPassphrase = SyncVault.hasPassphrase
+    @State private var isShowingVaultPassphrase = false
+    @State private var isReplacingVaultPassphrase = false
     @AppStorage("muse-accounts:ios:sync-message-previews:v1") private var syncsMessagePreviews = true
 
     var body: some View {
@@ -61,6 +64,36 @@ struct SyncAccountView: View {
                     Text("开启时消息预览会随账号一起上传；关闭后只上传账号资料，预览只留在本机。账号列表和设置会备份到云端，重装 App 后登录同一个邮箱即可找回。网站本身的登录状态不包含在内。")
                 }
 
+                Section {
+                    if hasVaultPassphrase {
+                        Label("已开启", systemImage: "lock.shield")
+                        Button {
+                            isReplacingVaultPassphrase = true
+                            isShowingVaultPassphrase = true
+                        } label: {
+                            Label("更换加密口令", systemImage: "key")
+                        }
+                        Button(role: .destructive) {
+                            SyncVault.clearPassphrase()
+                            hasVaultPassphrase = false
+                            statusMessage = "已关闭加密，下一次上传会是明文备份"
+                        } label: {
+                            Label("关闭加密", systemImage: "lock.open")
+                        }
+                    } else {
+                        Button {
+                            isReplacingVaultPassphrase = false
+                            isShowingVaultPassphrase = true
+                        } label: {
+                            Label("设置加密口令", systemImage: "lock.shield")
+                        }
+                    }
+                } header: {
+                    Text("端到端加密")
+                } footer: {
+                    Text("开启后，备注、消息预览和头像会先在手机上加密再上传，服务器只能看到密文。账号名称、分组和网站地址仍是明文，方便在其他设备上认出列表。换新手机时填写同一个口令即可解开。")
+                }
+
                 if !statusMessage.isEmpty {
                     Section {
                         Text(statusMessage)
@@ -106,6 +139,18 @@ struct SyncAccountView: View {
             }
             .onAppear {
                 loggedInEmail = SyncClient.storedEmail()
+                hasVaultPassphrase = SyncVault.hasPassphrase
+            }
+            .sheet(isPresented: $isShowingVaultPassphrase) {
+                SyncVaultPassphraseView(isReplacing: isReplacingVaultPassphrase) {
+                    hasVaultPassphrase = SyncVault.hasPassphrase
+                    // 存好口令就立刻上传一次，云端马上变成密文。
+                    Task {
+                        isWorking = true
+                        statusMessage = await onUpload()
+                        isWorking = false
+                    }
+                }
             }
         }
     }
