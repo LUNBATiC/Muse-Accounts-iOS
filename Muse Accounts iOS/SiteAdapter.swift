@@ -18,6 +18,10 @@ struct SiteAdapter: Codable, Equatable, Identifiable {
     /// Status words that are not real messages ("正在搜索…", "Thinking…"), so a card never
     /// shows a spinner as if it were the message.
     var transientWords: [String]
+    /// 输入框：多 AI 群聊替用户把话填进去的地方。
+    var inputSelectors: [String]
+    /// 发送按钮：填好文字后点它；找不到时退回回车键。
+    var sendSelectors: [String]
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -26,6 +30,8 @@ struct SiteAdapter: Codable, Equatable, Identifiable {
         case messageSelectors
         case assistantSelectors
         case transientWords
+        case inputSelectors
+        case sendSelectors
     }
 
     init(
@@ -34,7 +40,9 @@ struct SiteAdapter: Codable, Equatable, Identifiable {
         hostPatterns: [String],
         messageSelectors: [String],
         assistantSelectors: [String],
-        transientWords: [String] = []
+        transientWords: [String] = [],
+        inputSelectors: [String] = SiteAdapter.defaultInputSelectors,
+        sendSelectors: [String] = SiteAdapter.defaultSendSelectors
     ) {
         self.id = id
         self.name = name
@@ -42,6 +50,8 @@ struct SiteAdapter: Codable, Equatable, Identifiable {
         self.messageSelectors = messageSelectors
         self.assistantSelectors = assistantSelectors
         self.transientWords = transientWords
+        self.inputSelectors = inputSelectors
+        self.sendSelectors = sendSelectors
     }
 
     init(from decoder: Decoder) throws {
@@ -52,7 +62,29 @@ struct SiteAdapter: Codable, Equatable, Identifiable {
         messageSelectors = try container.decodeIfPresent([String].self, forKey: .messageSelectors) ?? []
         assistantSelectors = try container.decodeIfPresent([String].self, forKey: .assistantSelectors) ?? []
         transientWords = try container.decodeIfPresent([String].self, forKey: .transientWords) ?? []
+        inputSelectors = try container.decodeIfPresent([String].self, forKey: .inputSelectors)
+            ?? SiteAdapter.defaultInputSelectors
+        sendSelectors = try container.decodeIfPresent([String].self, forKey: .sendSelectors)
+            ?? SiteAdapter.defaultSendSelectors
     }
+
+    /// 各站输入框的共同写法：contenteditable 或 textarea 的富文本输入。
+    static let defaultInputSelectors = [
+        "textarea[placeholder]",
+        "div[contenteditable='true'][role='textbox']",
+        "[contenteditable='true'][data-lexical-editor='true']",
+        "div[contenteditable='true']",
+        "textarea"
+    ]
+
+    /// 发送按钮：先找带 send 标记的，再找 aria-label 是发送的。
+    static let defaultSendSelectors = [
+        "button[data-testid*='send' i]",
+        "button[aria-label*='发送' i]",
+        "button[aria-label*='send' i]",
+        "button[id*='send' i]",
+        "button[class*='send' i]"
+    ]
 
     /// True when this adapter's host patterns name the given host.
     func matches(host: String) -> Bool {
@@ -135,7 +167,17 @@ extension SiteAdapter {
             "[data-message-author-role='assistant']",
             "[data-testid*='conversation-turn' i]"
         ],
-        transientWords: ["Thinking", "Working", "Searching", "正在思考"]
+        transientWords: ["Thinking", "Working", "Searching", "正在思考"],
+        inputSelectors: [
+            "div[contenteditable='true'][id='prompt-textarea']",
+            "div[contenteditable='true']",
+            "textarea"
+        ],
+        sendSelectors: [
+            "button[data-testid='send-button']",
+            "button[aria-label*='Send' i]",
+            "button[aria-label*='发送' i]"
+        ]
     )
 
     static let doubao = SiteAdapter(
@@ -148,7 +190,16 @@ extension SiteAdapter {
             "[data-role='assistant']",
             "[class*='assistant' i]"
         ],
-        transientWords: ["正在思考", "思考中", "正在生成", "生成中"]
+        transientWords: ["正在思考", "思考中", "正在生成", "生成中"],
+        inputSelectors: [
+            "textarea[data-testid='chat_input_input']",
+            "div[contenteditable='true'][role='textbox']",
+            "textarea"
+        ],
+        sendSelectors: [
+            "button[data-testid='chat_input_send_button']",
+            "button[aria-label*='发送' i]"
+        ]
     )
 
     /// The fallback: broad selectors that fit most chat pages closely enough to read.

@@ -155,12 +155,23 @@ final class MusePagePool {
     var onQuotaCaptured: ((UUID, String) -> Void)?
 
     /// Three chat pages is roughly 200–450MB; more than that and iOS starts killing
-    /// processes under memory pressure.
-    private let capacity = 3
+    /// processes under memory pressure. A room in progress pins its own pages, and the
+    /// pool grows just enough to hold them.
+    private let baseCapacity = 3
     private var pages: [UUID: MusePage] = [:]
     private var activeProfileID: UUID?
+    /// Pages that must not be evicted while a room is using them.
+    private var pinnedIDs: Set<UUID> = []
+
+    private var capacity: Int { max(baseCapacity, pinnedIDs.count + 1) }
 
     private init() {}
+
+    /// 多 AI 群聊进行中，把这些账号的页面钉住，不让它们被换出。
+    func pin(_ profileIDs: Set<UUID>) {
+        pinnedIDs = profileIDs
+        evictBeyondCapacity()
+    }
 
     func page(for profile: MuseProfile) -> MusePage {
         let profileID = profile.id
@@ -209,7 +220,9 @@ final class MusePagePool {
 
     private func evictBeyondCapacity() {
         while pages.count > capacity {
-            let candidates = pages.filter { $0.key != activeProfileID }
+            let candidates = pages.filter {
+                $0.key != activeProfileID && !pinnedIDs.contains($0.key)
+            }
             guard let oldest = candidates.min(by: { $0.value.lastUsed < $1.value.lastUsed }) else {
                 return
             }

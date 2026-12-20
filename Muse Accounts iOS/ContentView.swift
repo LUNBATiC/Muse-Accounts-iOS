@@ -122,6 +122,7 @@ struct ContentView: View {
     @State private var isShowingSessionCheck = false
     @State private var isShowingSyncQRCode = false
     @State private var isShowingNotebook = false
+    @State private var isShowingRoom = false
     @State private var isShowingWebDAV = false
     @State private var profileForHistory: MuseProfile?
     @State private var profileForCookieImport: MuseProfile?
@@ -1109,6 +1110,9 @@ struct ContentView: View {
         }
         .sheet(isPresented: $isShowingNotebook) {
             NotebookView()
+        }
+        .sheet(isPresented: $isShowingRoom) {
+            RoomView(profiles: store.profiles.filter { !$0.isArchived })
         }
         .sheet(isPresented: $isShowingWebDAV) {
             WebDAVBackupView(
@@ -4000,6 +4004,12 @@ extension ContentView {
                 isShowingNotebook = true
             } label: {
                 Label("笔记本", systemImage: "book.closed")
+            }
+            Button {
+                Haptics.buttonTap()
+                isShowingRoom = true
+            } label: {
+                Label("AI 群聊", systemImage: "person.3")
             }
             Button {
                 Haptics.buttonTap()
