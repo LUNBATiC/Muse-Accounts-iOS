@@ -46,6 +46,8 @@ struct AccountListSettingsView: View {
     @State private var updateMessage = ""
     @State private var isShowingUpdateAlert = false
     @State private var isShowingClearPreviewHistoryConfirmation = false
+    @State private var noticesEnabled = LocalNotices.isEnabled
+    @State private var isShowingNoticePermissionAlert = false
 
     @ObservedObject private var previewHistory = PreviewHistoryStore.shared
     @State private var isShowingNotesShareSheet = false
@@ -218,6 +220,9 @@ struct AccountListSettingsView: View {
                         Label("导出全部消息预览", systemImage: "square.and.arrow.up")
                     }
                     .disabled(accountsWithCachedPreview == 0)
+                    Toggle(isOn: localNoticesBinding) {
+                        Label("新消息通知", systemImage: "bell.badge")
+                    }
                 } header: {
                     Text("消息预览")
                 } footer: {
@@ -229,6 +234,7 @@ struct AccountListSettingsView: View {
                         Text("还没有捕获到任何消息预览。")
                     }
                     Text("已为 \(previewHistory.accountCount) 个账号保存了 \(previewHistory.entries.count) 条消息记录。")
+                    Text("「新消息通知」在 App 还在运行时（包括切到后台或锁屏）用系统通知提醒其他账号收到的消息；App 被完全关掉后不会提醒。")
                 }
                 Section {
                     Button(role: .destructive) {
@@ -411,6 +417,11 @@ struct AccountListSettingsView: View {
             } message: {
                 Text(updateMessage)
             }
+            .alert("需要通知权限", isPresented: $isShowingNoticePermissionAlert) {
+                Button("好", role: .cancel) {}
+            } message: {
+                Text("系统还没有允许通知，请在「设置 → 通知 → Muse Accounts」里打开权限后重试。")
+            }
             .sheet(isPresented: $isShowingNotesShareSheet) {
                 ActivityShareSheet(items: [allNotesText])
             }
@@ -540,6 +551,27 @@ struct AccountListSettingsView: View {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—"
         return "\(version)（build \(build)）"
+    }
+
+    /// 打开时向系统申请一次通知权限；被拒绝了就把开关退回并说明去哪里打开。
+    private var localNoticesBinding: Binding<Bool> {
+        Binding(
+            get: { noticesEnabled },
+            set: { isEnabled in
+                guard isEnabled != noticesEnabled else { return }
+                noticesEnabled = isEnabled
+                LocalNotices.isEnabled = isEnabled
+                guard isEnabled else { return }
+                Task {
+                    guard await LocalNotices.shared.requestAuthorization() else {
+                        LocalNotices.isEnabled = false
+                        noticesEnabled = false
+                        isShowingNoticePermissionAlert = true
+                        return
+                    }
+                }
+            }
+        )
     }
 
     /// Enabling and disabling both verify the device owner, so the lock cannot simply be

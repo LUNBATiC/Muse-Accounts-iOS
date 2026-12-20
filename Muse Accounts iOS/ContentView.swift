@@ -667,6 +667,11 @@ struct ContentView: View {
             await restoreFromICloudIfNeeded()
             MusePagePool.shared.onPreviewCaptured = { profileID, text in
                 store.updateLatestMessagePreview(profileID, text: text)
+                LocalNotices.shared.notify(
+                    profileID: profileID,
+                    name: store.profile(with: profileID)?.name ?? "账号",
+                    preview: text
+                )
             }
             MusePagePool.shared.onLoginRequired = { profileID, needsReLogin in
                 store.setNeedsReLogin(profileID, needsReLogin)
@@ -674,6 +679,8 @@ struct ContentView: View {
             MusePagePool.shared.onQuotaCaptured = { profileID, text in
                 store.updateQuota(profileID, text: text)
             }
+            LocalNotices.shared.install()
+            LocalNotices.shared.activeProfileID = navigationPath.last
             authenticateForLockIfNeeded()
             startSyncRetryMonitor()
             ICloudBackup.refreshAvailability()
@@ -708,6 +715,9 @@ struct ContentView: View {
             }
         }
         .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                LocalNotices.shared.markActive()
+            }
             if phase != .active {
                 handleLeavingApp()
             } else {
@@ -954,6 +964,7 @@ struct ContentView: View {
                 normalizeSelectedSite()
             }
             .onChange(of: navigationPath) { previousPath, newPath in
+                LocalNotices.shared.activeProfileID = newPath.last
                 if newPath.isEmpty {
                     pendingVisitedAddress = nil
                 }
