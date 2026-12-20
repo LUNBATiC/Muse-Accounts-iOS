@@ -22,10 +22,22 @@ struct NoteTemplateDetailView: View {
     @State private var templateExportDocument = VisitedPagesTextDocument()
     @State private var isExportingTemplate = false
     @State private var searchText = ""
+    @AppStorage(NoteTemplateDetailSort.storageKey) private var storedSort = NoteTemplateDetailSort.listOrder.rawValue
 
     var body: some View {
         NavigationStack {
             List {
+                Section {
+                    Picker("排序方式", selection: sortOrderBinding) {
+                        ForEach(NoteTemplateDetailSort.allCases) { option in
+                            Text(option.title).tag(option)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                } footer: {
+                    Text("列表顺序保持账号原本的排列；账号名 A–Z 按账号名排序。排序只影响列表顺序，模板文字、账号备注、资料、设置和 Muse 会话不会改变。")
+                }
+
                 Section {
                     HStack(spacing: 8) {
                         Image(systemName: "magnifyingglass")
@@ -202,13 +214,49 @@ struct NoteTemplateDetailView: View {
         !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    /// The saved sort order, restored when the sheet opens again.
+    private var sortOrder: NoteTemplateDetailSort {
+        NoteTemplateDetailSort(rawValue: storedSort) ?? .listOrder
+    }
+
+    private var sortOrderBinding: Binding<NoteTemplateDetailSort> {
+        Binding(
+            get: { sortOrder },
+            set: { storedSort = $0.rawValue }
+        )
+    }
+
     /// The matched accounts shown: narrowed by account name when searching,
-    /// keeping their original order.
+    /// then ordered as chosen — the original order, or by account name A–Z.
     private var filteredProfiles: [MuseProfile] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return profiles }
-        let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]
-        return profiles.filter { $0.name.range(of: query, options: options) != nil }
+        let matched: [MuseProfile]
+        if query.isEmpty {
+            matched = profiles
+        } else {
+            let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]
+            matched = profiles.filter { $0.name.range(of: query, options: options) != nil }
+        }
+        switch sortOrder {
+        case .listOrder:
+            return matched
+        case .name:
+            let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]
+            let entries = Array(matched.enumerated())
+            return entries
+                .sorted { first, second in
+                    switch first.element.name
+                        .compare(second.element.name, options: options) {
+                    case .orderedAscending:
+                        return true
+                    case .orderedDescending:
+                        return false
+                    case .orderedSame:
+                        return first.offset < second.offset
+                    }
+                }
+                .map { $0.element }
+        }
     }
 
     /// The template's text with how many accounts' notes use it.
@@ -278,6 +326,26 @@ struct NoteTemplateDetailView: View {
             withAnimation {
                 isShowingCopiedNotice = false
             }
+        }
+    }
+}
+
+/// How the template detail sheet orders its matched accounts: as they come,
+/// or by account name from A to Z.
+enum NoteTemplateDetailSort: String, CaseIterable, Identifiable {
+    case listOrder
+    case name
+
+    static let storageKey = "muse-accounts:ios:template-detail-sort:v1"
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .listOrder:
+            return "列表顺序"
+        case .name:
+            return "账号名 A–Z"
         }
     }
 }
