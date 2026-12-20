@@ -419,6 +419,7 @@ enum AllVisitedPagesMemory {
     static let searchKey = "muse-accounts:ios:all-visited-search:v1"
     static let hostKey = "muse-accounts:ios:all-visited-host:v1"
     static let timeRangeKey = "muse-accounts:ios:all-visited-time-range:v1"
+    static let profileKey = "muse-accounts:ios:all-visited-account:v1"
 }
 
 /// Every account's saved pages, grouped by site and searchable, so one can be
@@ -438,8 +439,8 @@ struct AllVisitedPagesSheet: View {
     @State private var isExporting = false
     @State private var shareText = ""
     @State private var isShowingShareSheet = false
-    /// The account the list is narrowed to, or nil for all accounts.
-    @State private var selectedProfileID: UUID?
+    /// The account the list is narrowed to, or empty for all accounts.
+    @AppStorage(AllVisitedPagesMemory.profileKey) private var storedProfileID = ""
     /// The saved page about to be removed after confirmation.
     @State private var entryToRemove: AllVisitedPageEntry?
     @State private var isShowingRemoveConfirmation = false
@@ -454,6 +455,12 @@ struct AllVisitedPagesSheet: View {
     private var selectedTimeRange: VisitedPageTimeRange {
         get { VisitedPageTimeRange(rawValue: storedTimeRange) ?? .all }
         nonmutating set { storedTimeRange = newValue.rawValue }
+    }
+
+    /// The account the list is narrowed to, or nil for all accounts.
+    private var selectedProfileID: UUID? {
+        get { UUID(uuidString: storedProfileID) }
+        nonmutating set { storedProfileID = newValue?.uuidString ?? "" }
     }
 
     /// Every saved page of every account, with the account's name beside it.
