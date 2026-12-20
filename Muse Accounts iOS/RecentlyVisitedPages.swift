@@ -405,6 +405,14 @@ private struct AllVisitedPageSite: Identifiable {
     var id: String { host }
 }
 
+/// Remembers what the 全部最近访问 sheet was narrowed by, so it opens the
+/// same way next time and leaving it all behind shows every saved page again.
+private enum AllVisitedPagesMemory {
+    static let searchKey = "muse-accounts:ios:all-visited-search:v1"
+    static let hostKey = "muse-accounts:ios:all-visited-host:v1"
+    static let timeRangeKey = "muse-accounts:ios:all-visited-time-range:v1"
+}
+
 /// Every account's saved pages, grouped by site and searchable, so one can be
 /// opened or copied without changing any account or its saved data.
 struct AllVisitedPagesSheet: View {
@@ -413,16 +421,28 @@ struct AllVisitedPagesSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var visitedPageStore = VisitedPageStore.shared
-    @State private var searchText = ""
-    /// The site the list is narrowed to, or nil for all sites.
-    @State private var selectedHost: String?
+    @AppStorage(AllVisitedPagesMemory.searchKey) private var searchText = ""
+    /// The site the list is narrowed to, or empty for all sites.
+    @AppStorage(AllVisitedPagesMemory.hostKey) private var storedHost = ""
     /// How recently a page was visited, or all times.
-    @State private var selectedTimeRange = VisitedPageTimeRange.all
+    @AppStorage(AllVisitedPagesMemory.timeRangeKey) private var storedTimeRange = VisitedPageTimeRange.all.rawValue
     @State private var exportDocument = VisitedPagesTextDocument()
     @State private var isExporting = false
     /// The saved page about to be removed after confirmation.
     @State private var entryToRemove: AllVisitedPageEntry?
     @State private var isShowingRemoveConfirmation = false
+
+    /// The site the list is narrowed to, or nil for all sites.
+    private var selectedHost: String? {
+        get { storedHost.isEmpty ? nil : storedHost }
+        nonmutating set { storedHost = newValue ?? "" }
+    }
+
+    /// The saved time range, restored when the sheet opens again.
+    private var selectedTimeRange: VisitedPageTimeRange {
+        get { VisitedPageTimeRange(rawValue: storedTimeRange) ?? .all }
+        nonmutating set { storedTimeRange = newValue.rawValue }
+    }
 
     /// Every saved page of every account, with the account's name beside it.
     private var allEntries: [AllVisitedPageEntry] {
