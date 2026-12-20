@@ -18,6 +18,7 @@ struct NoteTemplateDetailView: View {
     @State private var exportDocument = VisitedPagesTextDocument()
     @State private var isExporting = false
     @State private var isShowingShareSheet = false
+    @State private var isShowingTemplateShareSheet = false
     @State private var searchText = ""
 
     var body: some View {
@@ -140,6 +141,15 @@ struct NoteTemplateDetailView: View {
                     .accessibilityLabel("分享使用这条模板的账号")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        isShowingTemplateShareSheet = true
+                    } label: {
+                        Image(systemName: "square.and.arrow.up.on.square")
+                    }
+                    .disabled(profiles.isEmpty)
+                    .accessibilityLabel("分享模板文字")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
                     Button("Done") {
                         dismiss()
                     }
@@ -147,6 +157,9 @@ struct NoteTemplateDetailView: View {
             }
             .sheet(isPresented: $isShowingShareSheet) {
                 ActivityShareSheet(items: [accountsShareText])
+            }
+            .sheet(isPresented: $isShowingTemplateShareSheet) {
+                ActivityShareSheet(items: [templateShareText])
             }
             .fileExporter(
                 isPresented: $isExporting,
@@ -169,6 +182,11 @@ struct NoteTemplateDetailView: View {
         guard !query.isEmpty else { return profiles }
         let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]
         return profiles.filter { $0.name.range(of: query, options: options) != nil }
+    }
+
+    /// The template's text with how many accounts' notes use it.
+    private var templateShareText: String {
+        "模板文字：\(template.text)\n有 \(profiles.count) 个账号使用这条模板"
     }
 
     /// One line per matched account: its name and the note matching the template.
