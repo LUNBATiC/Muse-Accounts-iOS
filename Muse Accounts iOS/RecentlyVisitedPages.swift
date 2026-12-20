@@ -493,6 +493,10 @@ struct AllVisitedPagesSheet: View {
     /// The plain-text pages of one account being shared.
     @State private var sharedAccountPages = ""
     @State private var isShowingAccountShareSheet = false
+    /// The plain-text pages of one account being exported.
+    @State private var accountExportDocument = VisitedPagesTextDocument()
+    @State private var isExportingAccountPages = false
+    @State private var accountExportProfileID: UUID?
 
     /// The site the list is narrowed to, or nil for all sites.
     private var selectedHost: String? {
@@ -782,6 +786,19 @@ struct AllVisitedPagesSheet: View {
                             }
                             .disabled(displayedAccountEntries(activeSelectedProfileID).isEmpty)
                             Button {
+                                accountExportProfileID = activeSelectedProfileID
+                                accountExportDocument = VisitedPagesTextDocument(
+                                    text: displayedAccountText(activeSelectedProfileID)
+                                )
+                                isExportingAccountPages = true
+                            } label: {
+                                Label(
+                                    "导出此账号的 \(displayedAccountEntries(activeSelectedProfileID).count) 个页面",
+                                    systemImage: "square.and.arrow.down"
+                                )
+                            }
+                            .disabled(displayedAccountEntries(activeSelectedProfileID).isEmpty)
+                            Button {
                                 sharedAccountPages = accountShareText(activeSelectedProfileID)
                                 isShowingAccountShareSheet = true
                             } label: {
@@ -916,6 +933,12 @@ struct AllVisitedPagesSheet: View {
             ActivityShareSheet(items: [sharedAccountPages])
         }
         .fileExporter(
+            isPresented: $isExportingAccountPages,
+            document: accountExportDocument,
+            contentType: .plainText,
+            defaultFilename: accountExportFilename(accountExportProfileID)
+        ) { _ in }
+        .fileExporter(
             isPresented: $isExporting,
             document: exportDocument,
             contentType: .plainText,
@@ -1016,6 +1039,22 @@ struct AllVisitedPagesSheet: View {
             ordered = newestEntries
         }
         return ordered.filter { $0.profileID == profileID }
+    }
+
+    /// One plain-text line per shown page of this account: title and address.
+    private func displayedAccountText(_ profileID: UUID) -> String {
+        displayedAccountEntries(profileID)
+            .map { "\($0.page.displayTitle)｜\($0.page.address)" }
+            .joined(separator: "\n")
+    }
+
+    /// The account name, kept safe as a suggested file name.
+    private func accountExportFilename(_ profileID: UUID?) -> String {
+        let cleaned = accountName(for: profileID)
+            .replacingOccurrences(of: "/", with: "-")
+            .replacingOccurrences(of: ":", with: "-")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return "\(cleaned.isEmpty ? "Muse-Accounts" : cleaned)-最近访问"
     }
 
     private var clearAccountButtonTitle: String {
