@@ -1,10 +1,9 @@
 import AppKit
 import CoreGraphics
-import CoreImage
 import ImageIO
 
-// Makes the dark, tinted and alternate-colour versions of the app icon from the
-// light one, so the user can pick a home-screen icon tone in the app.
+// Turns the original icon photos into the app's 1024x1024 icon sets, so the
+// home-screen icon and the picker in the app look exactly like the originals.
 guard CommandLine.arguments.count == 2 else {
     print("Usage: swift make-icon-variants.swift <AppIcon.appiconset folder>")
     exit(1)
@@ -12,12 +11,7 @@ guard CommandLine.arguments.count == 2 else {
 
 let folder = URL(fileURLWithPath: CommandLine.arguments[1])
 let assets = folder.deletingLastPathComponent()
-let source = folder.appendingPathComponent("AppIcon.png")
-guard let image = NSImage(contentsOf: source),
-      let cgSource = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
-    print("AppIcon.png not found")
-    exit(1)
-}
+let repoRoot = assets.deletingLastPathComponent().deletingLastPathComponent()
 
 let side = 1024
 let bounds = CGRect(x: 0, y: 0, width: side, height: side)
@@ -34,91 +28,7 @@ func write(_ image: CGImage, to url: URL) {
     }
 }
 
-let tints: [(name: String, red: CGFloat, green: CGFloat, blue: CGFloat)] = [
-    ("blue", 0.204, 0.451, 0.949),
-    ("teal", 0.157, 0.659, 0.800),
-    ("green", 0.204, 0.722, 0.451),
-    ("orange", 0.949, 0.553, 0.161),
-    ("pink", 0.949, 0.380, 0.659),
-    ("red", 0.922, 0.298, 0.298),
-    ("graphite", 0.451, 0.471, 0.521)
-]
-
-// Dark: the same artwork over a much darker backdrop.
-if let context = CGContext(
-    data: nil,
-    width: side,
-    height: side,
-    bitsPerComponent: 8,
-    bytesPerRow: 0,
-    space: CGColorSpaceCreateDeviceRGB(),
-    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-) {
-    context.interpolationQuality = .high
-    context.draw(cgSource, in: bounds)
-    context.setBlendMode(.multiply)
-    context.setFillColor(CGColor(red: 0.34, green: 0.34, blue: 0.40, alpha: 1))
-    context.fill(bounds)
-    if let output = context.makeImage() {
-        write(output, to: folder.appendingPathComponent("AppIcon-dark.png"))
-    }
-}
-
-// Tinted: grayscale artwork that iOS colours with the user's chosen tint.
-if let context = CGContext(
-    data: nil,
-    width: side,
-    height: side,
-    bitsPerComponent: 8,
-    bytesPerRow: 0,
-    space: CGColorSpaceCreateDeviceGray(),
-    bitmapInfo: CGImageAlphaInfo.none.rawValue
-) {
-    context.interpolationQuality = .high
-    context.draw(cgSource, in: bounds)
-    if let output = context.makeImage() {
-        write(output, to: folder.appendingPathComponent("AppIcon-tinted.png"))
-    }
-}
-
-// Alternate icons: one app icon set per look the user can pick in the app.
-let ciContext = CIContext()
-let ciSource = CIImage(cgImage: cgSource)
-let backdrop = CIImage(color: CIColor(red: 0.02, green: 0.02, blue: 0.03, alpha: 1))
-    .cropped(to: ciSource.extent)
-
-func writeIconSet(_ name: String, _ image: CGImage) {
-    let iconSet = assets.appendingPathComponent("AppIcon-\(name).appiconset", isDirectory: true)
-    try? FileManager.default.createDirectory(at: iconSet, withIntermediateDirectories: true)
-    write(image, to: iconSet.appendingPathComponent("AppIcon-\(name).png"))
-
-    let contents = """
-    {
-      "images" : [
-        {
-          "filename" : "AppIcon-\(name).png",
-          "idiom" : "universal",
-          "platform" : "ios",
-          "size" : "1024x1024"
-        }
-      ],
-      "info" : {
-        "author" : "xcode",
-        "version" : 1
-      }
-    }
-
-    """
-    try? contents.write(
-        to: iconSet.appendingPathComponent("Contents.json"),
-        atomically: true,
-        encoding: .utf8
-    )
-    writePreview(name, image)
-}
-
-/// A small copy for the in-app icon picker: app icon sets are not loaded by
-/// `UIImage(named:)`, so the picker reads these ordinary images instead.
+/// A small copy for the in-app icon picker, which reads ordinary images.
 func writePreview(_ name: String, _ image: CGImage) {
     let previewSide = 180
     guard let context = CGContext(
@@ -160,94 +70,191 @@ func writePreview(_ name: String, _ image: CGImage) {
     )
 }
 
-func colourised(_ red: CGFloat, _ green: CGFloat, _ blue: CGFloat) -> CIImage? {
-    guard let filter = CIFilter(name: "CIColorMonochrome", parameters: [
-        kCIInputImageKey: ciSource,
-        kCIInputColorKey: CIColor(red: red, green: green, blue: blue),
-        "inputIntensity": 1.0
-    ]) else { return nil }
-    return filter.outputImage
-}
+func writeIconSet(_ name: String, _ image: CGImage) {
+    let iconSet = assets.appendingPathComponent("AppIcon-\(name).appiconset", isDirectory: true)
+    try? FileManager.default.createDirectory(at: iconSet, withIntermediateDirectories: true)
+    write(image, to: iconSet.appendingPathComponent("AppIcon-\(name).png"))
 
-/// Adds a soft white sheen at the top-left of the letter and a darker shade at
-/// the bottom-right, so the glossy icons look lit instead of flat.
-func glossed(_ colour: CIImage) -> CIImage? {
-    guard
-        let brightness = CIFilter(name: "CIColorMatrix", parameters: [
-            kCIInputImageKey: ciSource,
-            "inputRVector": CIVector(x: 0.3, y: 0.59, z: 0.11, w: 0),
-            "inputGVector": CIVector(x: 0.3, y: 0.59, z: 0.11, w: 0),
-            "inputBVector": CIVector(x: 0.3, y: 0.59, z: 0.11, w: 0),
-            "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 1)
-        ])?.outputImage,
-        let mask = CIFilter(name: "CIMaskToAlpha", parameters: [
-            kCIInputImageKey: brightness
-        ])?.outputImage,
-        let sheen = CIFilter(name: "CILinearGradient", parameters: [
-            "inputPoint0": CIVector(x: CGFloat(side) * 0.18, y: CGFloat(side) * 0.92),
-            "inputColor0": CIColor(red: 1, green: 1, blue: 1, alpha: 0.55),
-            "inputPoint1": CIVector(x: CGFloat(side) * 0.82, y: CGFloat(side) * 0.18),
-            "inputColor1": CIColor(red: 1, green: 1, blue: 1, alpha: 0)
-        ])?.outputImage,
-        let shade = CIFilter(name: "CILinearGradient", parameters: [
-            "inputPoint0": CIVector(x: CGFloat(side) * 0.82, y: CGFloat(side) * 0.92),
-            "inputColor0": CIColor(red: 0, green: 0, blue: 0, alpha: 0),
-            "inputPoint1": CIVector(x: CGFloat(side) * 0.18, y: CGFloat(side) * 0.08),
-            "inputColor1": CIColor(red: 0, green: 0, blue: 0, alpha: 0.32)
-        ])?.outputImage,
-        let lit = CIFilter(name: "CIBlendWithMask", parameters: [
-            kCIInputImageKey: sheen,
-            kCIInputBackgroundImageKey: colour,
-            kCIInputMaskImageKey: mask
-        ])?.outputImage,
-        let finished = CIFilter(name: "CIBlendWithMask", parameters: [
-            kCIInputImageKey: shade,
-            kCIInputBackgroundImageKey: lit,
-            kCIInputMaskImageKey: mask
-        ])?.outputImage
-    else { return nil }
-    return finished.composited(over: backdrop)
-}
-
-for tint in tints {
-    guard let output = colourised(tint.red, tint.green, tint.blue),
-          let cgOutput = ciContext.createCGImage(output, from: ciSource.extent) else {
-        print("Could not colour AppIcon-\(tint.name)")
-        exit(1)
+    let contents = """
+    {
+      "images" : [
+        {
+          "filename" : "AppIcon-\(name).png",
+          "idiom" : "universal",
+          "platform" : "ios",
+          "size" : "1024x1024"
+        }
+      ],
+      "info" : {
+        "author" : "xcode",
+        "version" : 1
+      }
     }
-    writeIconSet(tint.name, cgOutput)
+
+    """
+    try? contents.write(
+        to: iconSet.appendingPathComponent("Contents.json"),
+        atomically: true,
+        encoding: .utf8
+    )
+    writePreview(name, image)
 }
 
-// The looks the user sent: glossy and matte versions in each colour.
-let icons: [(name: String, red: CGFloat, green: CGFloat, blue: CGFloat, glossy: Bool)] = [
-    ("blueGloss", 0.118, 0.353, 0.902, true),
-    ("greenGloss", 0.235, 0.769, 0.325, true),
-    ("mintGloss", 0.204, 0.812, 0.294, true),
-    ("roseGoldGloss", 0.796, 0.627, 0.529, true),
-    ("greenMatte", 0.235, 0.686, 0.275, false),
-    ("forestMatte", 0.176, 0.365, 0.231, false),
-    ("navyMatte", 0.173, 0.247, 0.490, false),
-    ("blueMatte", 0.145, 0.420, 0.925, false),
-    ("skyMatte", 0.357, 0.553, 0.902, false),
-    ("black", 0.110, 0.110, 0.118, false),
-    ("pearl", 0.910, 0.898, 0.875, false),
-    ("wine", 0.557, 0.106, 0.173, false)
+/// Crops the photo around the letter with a little breathing room, then draws it
+/// on the same near-black backdrop at 1024x1024 so it fills the icon cleanly.
+func appIcon(from file: String) -> CGImage? {
+    let url = repoRoot.appendingPathComponent("IconSources").appendingPathComponent(file)
+    guard let photo = NSImage(contentsOf: url),
+          let source = photo.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+        print("\(file) not found")
+        return nil
+    }
+    let width = source.width
+    let height = source.height
+    let small = 256
+    guard let reading = CGContext(
+        data: nil,
+        width: small,
+        height: small,
+        bitsPerComponent: 8,
+        bytesPerRow: small * 4,
+        space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+    ) else { return nil }
+    reading.interpolationQuality = .high
+    reading.draw(source, in: CGRect(x: 0, y: 0, width: small, height: small))
+    guard let pixels = reading.data?.bindMemory(to: UInt8.self, capacity: small * small * 4) else {
+        return nil
+    }
+
+    var minX = small
+    var minY = small
+    var maxX = 0
+    var maxY = 0
+    for y in 0..<small {
+        for x in 0..<small {
+            let index = (y * small + x) * 4
+            let brightness = Int(pixels[index]) + Int(pixels[index + 1]) + Int(pixels[index + 2])
+            if brightness > 90 {
+                minX = min(minX, x)
+                maxX = max(maxX, x)
+                minY = min(minY, y)
+                maxY = max(maxY, y)
+            }
+        }
+    }
+    guard maxX >= minX, maxY >= minY else {
+        print("\(file) has no letter")
+        return nil
+    }
+
+    let scaleX = Double(width) / Double(small)
+    let scaleY = Double(height) / Double(small)
+    let boxX = Double(minX) * scaleX
+    let boxY = Double(minY) * scaleY
+    let boxWidth = Double(maxX - minX + 1) * scaleX
+    let boxHeight = Double(maxY - minY + 1) * scaleY
+    let centreX = boxX + boxWidth / 2
+    let centreY = boxY + boxHeight / 2
+    let cropSide = min(max(boxWidth, boxHeight) * 1.16, Double(min(width, height)))
+    let cropX = min(max(centreX - cropSide / 2, 0), Double(width) - cropSide)
+    let cropY = min(max(centreY - cropSide / 2, 0), Double(height) - cropSide)
+    let cropRect = CGRect(
+        x: cropX.rounded(),
+        y: cropY.rounded(),
+        width: cropSide.rounded(),
+        height: cropSide.rounded()
+    )
+    guard let cropped = source.cropping(to: cropRect) else {
+        print("Could not crop \(file)")
+        return nil
+    }
+    guard let context = CGContext(
+        data: nil,
+        width: side,
+        height: side,
+        bitsPerComponent: 8,
+        bytesPerRow: 0,
+        space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+    ) else { return nil }
+    context.interpolationQuality = .high
+    context.setFillColor(CGColor(red: 0.02, green: 0.02, blue: 0.03, alpha: 1))
+    context.fill(bounds)
+    context.draw(cropped, in: bounds)
+    return context.makeImage()
+}
+
+// The primary icon is the bright blue original; every other photo is an
+// alternate the user can pick inside the app.
+guard let primary = appIcon(from: "IMG_1013.jpeg") else {
+    print("Could not make the primary icon")
+    exit(1)
+}
+write(primary, to: folder.appendingPathComponent("AppIcon.png"))
+
+// Dark: the same artwork over a much darker backdrop.
+if let context = CGContext(
+    data: nil,
+    width: side,
+    height: side,
+    bitsPerComponent: 8,
+    bytesPerRow: 0,
+    space: CGColorSpaceCreateDeviceRGB(),
+    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+) {
+    context.interpolationQuality = .high
+    context.draw(primary, in: bounds)
+    context.setBlendMode(.multiply)
+    context.setFillColor(CGColor(red: 0.34, green: 0.34, blue: 0.40, alpha: 1))
+    context.fill(bounds)
+    if let output = context.makeImage() {
+        write(output, to: folder.appendingPathComponent("AppIcon-dark.png"))
+    }
+}
+
+// Tinted: grayscale artwork that iOS colours with the user's chosen tint.
+if let context = CGContext(
+    data: nil,
+    width: side,
+    height: side,
+    bitsPerComponent: 8,
+    bytesPerRow: 0,
+    space: CGColorSpaceCreateDeviceGray(),
+    bitmapInfo: CGImageAlphaInfo.none.rawValue
+) {
+    context.interpolationQuality = .high
+    context.draw(primary, in: bounds)
+    if let output = context.makeImage() {
+        write(output, to: folder.appendingPathComponent("AppIcon-tinted.png"))
+    }
+}
+writePreview("default", primary)
+
+let alternates: [(file: String, name: String)] = [
+    ("IMG_0989.jpeg", "skyBlue"),
+    ("IMG_1011.jpeg", "azure"),
+    ("IMG_1012.jpeg", "cobalt"),
+    ("IMG_0999.jpeg", "sapphire"),
+    ("IMG_1009.jpeg", "nightBlue"),
+    ("IMG_0990.jpeg", "green"),
+    ("IMG_1007.jpeg", "leafGreen"),
+    ("IMG_1008.jpeg", "brightGreen"),
+    ("IMG_1005.jpeg", "emerald"),
+    ("IMG_1001.jpeg", "forest"),
+    ("IMG_1004.jpeg", "navy"),
+    ("IMG_0997.jpeg", "roseGold"),
+    ("IMG_0998.jpeg", "wine"),
+    ("IMG_1002.jpeg", "pearl"),
+    ("IMG_1003.jpeg", "black")
 ]
 
-for icon in icons {
-    guard let base = colourised(icon.red, icon.green, icon.blue) else {
-        print("Could not colour AppIcon-\(icon.name)")
+for icon in alternates {
+    guard let image = appIcon(from: icon.file) else {
+        print("Could not make AppIcon-\(icon.name)")
         exit(1)
     }
-    let finished = icon.glossy ? glossed(base) : base
-    guard let output = finished,
-          let cgOutput = ciContext.createCGImage(output, from: ciSource.extent) else {
-        print("Could not finish AppIcon-\(icon.name)")
-        exit(1)
-    }
-    writeIconSet(icon.name, cgOutput)
+    writeIconSet(icon.name, image)
 }
 
-writePreview("default", cgSource)
-
-print("Generated icon variants and alternate tone icons")
+print("Generated the primary icon, dark/tinted variants and alternate icons")

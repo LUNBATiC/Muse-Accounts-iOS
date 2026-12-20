@@ -2,22 +2,26 @@ import SwiftUI
 import UIKit
 
 /// 主屏幕图标：单独挑选、单独保存，和按钮、开关的色调互不影响。
+/// 每个图标都来自用户给的原图。
 enum AppIconChoice: String, CaseIterable, Identifiable {
-    case bluePurple = "default"
-    case glossBlue = "blueGloss"
-    case glossGreen = "greenGloss"
-    case glossMint = "mintGloss"
-    case glossRoseGold = "roseGoldGloss"
-    case matteGreen = "greenMatte"
-    case matteForest = "forestMatte"
-    case matteNavy = "navyMatte"
-    case matteBlue = "blueMatte"
-    case matteSky = "skyMatte"
-    case inkBlack = "black"
-    case pearlWhite = "pearl"
-    case wineRed = "wine"
+    case blue = "default"
+    case skyBlue
+    case azure
+    case cobalt
+    case sapphire
+    case nightBlue
+    case green
+    case leafGreen
+    case brightGreen
+    case emerald
+    case forest
+    case navy
+    case roseGold
+    case wine
+    case pearl
+    case black
 
-    static let storageKey = "muse-accounts:ios:app-icon:v1"
+    static let storageKey = "muse-accounts:ios:app-icon:v2"
     /// 旧版本把图标色调和内部色调存在一起，升级时按旧值找回最接近的一款。
     private static let legacyToneKey = "muse-accounts:ios:icon-tint:v1"
 
@@ -25,48 +29,55 @@ enum AppIconChoice: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .bluePurple: return "默认蓝紫"
-        case .glossBlue: return "亮蓝"
-        case .glossGreen: return "亮绿"
-        case .glossMint: return "翠绿"
-        case .glossRoseGold: return "玫瑰金"
-        case .matteGreen: return "绿"
-        case .matteForest: return "墨绿"
-        case .matteNavy: return "藏蓝"
-        case .matteBlue: return "蓝"
-        case .matteSky: return "天蓝"
-        case .inkBlack: return "黑"
-        case .pearlWhite: return "珍珠白"
-        case .wineRed: return "酒红"
+        case .blue: return "蓝色"
+        case .skyBlue: return "湖蓝"
+        case .azure: return "亮蓝"
+        case .cobalt: return "湛蓝"
+        case .sapphire: return "宝蓝"
+        case .nightBlue: return "深蓝"
+        case .green: return "绿色"
+        case .leafGreen: return "草绿"
+        case .brightGreen: return "亮绿"
+        case .emerald: return "墨绿"
+        case .forest: return "深墨绿"
+        case .navy: return "藏蓝"
+        case .roseGold: return "玫瑰金"
+        case .wine: return "酒红"
+        case .pearl: return "珍珠白"
+        case .black: return "黑色"
         }
     }
 
-    /// 图标的主要颜色，取不到图片时用它画个预览。
+    /// 图标的主要颜色，取不到预览图时用它画个底。
     var color: Color {
         switch self {
-        case .bluePurple, .matteBlue: return Color(red: 0.145, green: 0.420, blue: 0.925)
-        case .glossBlue: return Color(red: 0.118, green: 0.353, blue: 0.902)
-        case .glossGreen: return Color(red: 0.235, green: 0.769, blue: 0.325)
-        case .glossMint: return Color(red: 0.204, green: 0.812, blue: 0.294)
-        case .glossRoseGold: return Color(red: 0.796, green: 0.627, blue: 0.529)
-        case .matteGreen: return Color(red: 0.235, green: 0.686, blue: 0.275)
-        case .matteForest: return Color(red: 0.176, green: 0.365, blue: 0.231)
-        case .matteNavy: return Color(red: 0.173, green: 0.247, blue: 0.490)
-        case .matteSky: return Color(red: 0.357, green: 0.553, blue: 0.902)
-        case .inkBlack: return Color(red: 0.110, green: 0.110, blue: 0.118)
-        case .pearlWhite: return Color(red: 0.910, green: 0.898, blue: 0.875)
-        case .wineRed: return Color(red: 0.557, green: 0.106, blue: 0.173)
+        case .blue: return Color(red: 0.180, green: 0.353, blue: 0.914)
+        case .skyBlue: return Color(red: 0.133, green: 0.435, blue: 0.796)
+        case .azure: return Color(red: 0.153, green: 0.298, blue: 0.847)
+        case .cobalt: return Color(red: 0.161, green: 0.322, blue: 0.843)
+        case .sapphire: return Color(red: 0.094, green: 0.255, blue: 0.796)
+        case .nightBlue: return Color(red: 0.094, green: 0.271, blue: 0.627)
+        case .green: return Color(red: 0.227, green: 0.620, blue: 0.294)
+        case .leafGreen: return Color(red: 0.294, green: 0.580, blue: 0.345)
+        case .brightGreen: return Color(red: 0.341, green: 0.651, blue: 0.357)
+        case .emerald: return Color(red: 0.141, green: 0.365, blue: 0.204)
+        case .forest: return Color(red: 0.184, green: 0.275, blue: 0.231)
+        case .navy: return Color(red: 0.145, green: 0.251, blue: 0.443)
+        case .roseGold: return Color(red: 0.718, green: 0.584, blue: 0.475)
+        case .wine: return Color(red: 0.435, green: 0.098, blue: 0.149)
+        case .pearl: return Color(red: 0.800, green: 0.788, blue: 0.792)
+        case .black: return Color(red: 0.220, green: 0.220, blue: 0.227)
         }
     }
 
     /// 图标选择器里显示的预览图名字。
     var previewName: String {
-        "IconLook-\(self == .bluePurple ? "default" : rawValue)"
+        "IconLook-\(self == .blue ? "default" : rawValue)"
     }
 
     /// 资源目录里的图标集名字；nil 表示 App 自带的默认图标。
     var alternateIconName: String? {
-        self == .bluePurple ? nil : "AppIcon-\(rawValue)"
+        self == .blue ? nil : "AppIcon-\(rawValue)"
     }
 
     /// 现在用的图标，没选过就按旧版本的图标色调找回接近的一款。
@@ -81,13 +92,12 @@ enum AppIconChoice: String, CaseIterable, Identifiable {
 
     private static func legacy(_ name: String?) -> AppIconChoice {
         switch name {
-        case "blue": return .matteBlue
-        case "teal": return .matteSky
-        case "green": return .matteGreen
-        case "orange": return .glossRoseGold
-        case "pink", "red": return .wineRed
-        case "graphite": return .inkBlack
-        default: return .bluePurple
+        case "blue", "teal": return .blue
+        case "green": return .emerald
+        case "orange", "pink": return .roseGold
+        case "red": return .wine
+        case "graphite": return .black
+        default: return .blue
         }
     }
 

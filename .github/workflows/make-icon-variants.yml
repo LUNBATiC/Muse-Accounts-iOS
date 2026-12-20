@@ -6,6 +6,7 @@ on:
       - "scripts/make-icon-variants.swift"
       - ".github/workflows/make-icon-variants.yml"
       - "Muse Accounts iOS/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
+      - "IconSources/**"
   workflow_dispatch: {}
 
 permissions:
