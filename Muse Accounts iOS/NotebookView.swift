@@ -43,6 +43,7 @@ struct NotebookView: View {
                             }
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 16)
+                            .glassPanelRow()
                         } else {
                             VStack(spacing: 10) {
                                 Image(systemName: "magnifyingglass")
@@ -59,6 +60,7 @@ struct NotebookView: View {
                             }
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 16)
+                            .glassPanelRow()
                         }
                     }
                 } else {
@@ -85,12 +87,16 @@ struct NotebookView: View {
                                 }
                                 .tint(.orange)
                             }
+                            .glassPanelRow()
                         }
                     } footer: {
                         Text("笔记本只保存在这台手机上，不会跟云同步，也不会上传到任何服务器。")
                     }
                 }
             }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background(AppPageBackdrop())
             .navigationTitle("笔记本")
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $searchText, prompt: "搜索标题、正文或标签")

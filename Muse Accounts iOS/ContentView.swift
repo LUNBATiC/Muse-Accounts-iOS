@@ -8,7 +8,7 @@ struct ContentView: View {
 
     @StateObject private var store = ProfileStore()
     @ObservedObject private var visitedPageStore = VisitedPageStore.shared
-    @StateObject private var backgroundStore = AccountListBackgroundStore()
+    @StateObject private var backgroundStore = AccountListBackgroundStore.shared
     @State private var navigationPath: [UUID] = []
     @State private var pendingVisitedAddress: PendingVisitedAddress?
     @AppStorage("muse-accounts:ios:selected-workspace:v1") private var storedSelectedGroup = ""
@@ -1104,6 +1104,10 @@ struct ContentView: View {
                 isEmbedded: true,
                 onOpenAccount: { profileID in
                     openAccountFromShell(profileID)
+                },
+                onOpenInPlace: { profileID in
+                    markInboxSeen()
+                    store.markOpened(profileID)
                 }
             )
         case .rooms:
@@ -2404,41 +2408,7 @@ struct ContentView: View {
 
     @ViewBuilder
     private var listBackground: some View {
-        if let data = backgroundStore.imageData, let image = UIImage(data: data) {
-            GeometryReader { geometry in
-                ZStack {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: geometry.size.width, height: geometry.size.height)
-                        .clipped()
-                        .blur(radius: backgroundIntensity * 20)
-
-                    LinearGradient(
-                        colors: [
-                            Color.black.opacity(backgroundIntensity * 0.55),
-                            Color.black.opacity(backgroundIntensity * 0.70)
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-
-                    RadialGradient(
-                        colors: [
-                            Color(red: 0.26, green: 0.32, blue: 0.66).opacity(0.24 * backgroundIntensity),
-                            Color(red: 0.10, green: 0.44, blue: 0.62).opacity(0.10 * backgroundIntensity),
-                            .clear
-                        ],
-                        center: .top,
-                        startRadius: 0,
-                        endRadius: 480
-                    )
-                }
-            }
-            .ignoresSafeArea()
-        } else {
-            AmbientBackdrop()
-        }
+        AppPageBackdrop()
     }
 
     @ViewBuilder

@@ -46,7 +46,7 @@ struct AccountListBackgroundSettingsView: View {
                 } header: {
                     Text("背景图片")
                 } footer: {
-                    Text("图片会保存在此设备上，并显示在账号列表后方。")
+                    Text("图片会保存在此设备上，并显示在账号、我的、消息、群聊与笔记本页面的背景后方。")
                 }
             }
             .onChange(of: selectedPhoto) { _, photo in

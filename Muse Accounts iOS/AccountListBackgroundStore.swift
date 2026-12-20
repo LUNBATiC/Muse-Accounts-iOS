@@ -4,6 +4,8 @@ import UIKit
 
 @MainActor
 final class AccountListBackgroundStore: ObservableObject {
+    static let shared = AccountListBackgroundStore()
+
     @Published private(set) var imageData: Data?
 
     private let storageURL = FileManager.default

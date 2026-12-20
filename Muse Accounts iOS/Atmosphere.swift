@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// The calm, static backdrop behind the account list when no custom background
 /// image is set. It is purely visual: it never receives touches and hides
@@ -46,6 +47,52 @@ struct AmbientBackdrop: View {
         .ignoresSafeArea()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+}
+
+/// 主页面统一背景：设置过背景图片时按背景强度显示这张图，否则显示环境光。
+struct AppPageBackdrop: View {
+    @ObservedObject private var backgroundStore = AccountListBackgroundStore.shared
+    @AppStorage("muse-accounts:ios:background-intensity:v1") private var backgroundIntensity = 0.5
+
+    var body: some View {
+        if let data = backgroundStore.imageData, let image = UIImage(data: data) {
+            GeometryReader { geometry in
+                ZStack {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: geometry.size.width, height: geometry.size.height)
+                        .clipped()
+                        .blur(radius: backgroundIntensity * 20)
+
+                    LinearGradient(
+                        colors: [
+                            Color.black.opacity(backgroundIntensity * 0.55),
+                            Color.black.opacity(backgroundIntensity * 0.70)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+
+                    RadialGradient(
+                        colors: [
+                            Color(red: 0.26, green: 0.32, blue: 0.66).opacity(0.24 * backgroundIntensity),
+                            Color(red: 0.10, green: 0.44, blue: 0.62).opacity(0.10 * backgroundIntensity),
+                            .clear
+                        ],
+                        center: .top,
+                        startRadius: 0,
+                        endRadius: 480
+                    )
+                }
+            }
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        } else {
+            AmbientBackdrop()
+        }
     }
 }
 

@@ -10,10 +10,24 @@ struct MessageInboxView: View {
     let areMessagePreviewsRevealed: Bool
     var isEmbedded = false
     let onOpenAccount: (UUID) -> Void
+    /// 消息页自己打开账号时调用：记下已读并更新最近访问。
+    var onOpenInPlace: (UUID) -> Void = { _ in }
 
     @State private var searchText = ""
     @State private var showsUnreadOnly = false
+    @State private var openedProfileID: UUID?
     @AppStorage("muse-accounts:ios:inbox-seen:v1") private var inboxSeenTimestamp = 0.0
+    @AppStorage("muse-accounts:ios:inbox-groups:v1") private var storedInboxGroups = "[]"
+    @AppStorage(WorkspaceOrdering.storageKey) private var storedGroupOrder = "[]"
+
+    /// 允许进入消息列表的编组；空集合表示全部编组都进来。
+    private var inboxGroups: Set<String> {
+        Set(WorkspaceOrdering.decode(storedInboxGroups))
+    }
+
+    private var groups: [String] {
+        WorkspaceOrdering.names(from: profiles, storedOrder: storedGroupOrder)
+    }
 
     private func isUnread(_ entry: (profile: MuseProfile, text: String, updatedAt: Date?)) -> Bool {
         guard let updatedAt = entry.updatedAt else { return false }
@@ -25,10 +39,12 @@ struct MessageInboxView: View {
     }
 
     private var entries: [(profile: MuseProfile, text: String, updatedAt: Date?)] {
-        profiles
+        let allowed = inboxGroups
+        return profiles
             .compactMap { profile -> (MuseProfile, String, Date?)? in
                 guard let preview = profile.latestMessagePreview else { return nil }
                 guard !profile.isMessagePreviewHidden else { return nil }
+                guard allowed.isEmpty || allowed.contains(profile.group) else { return nil }
                 return (profile, preview, profile.latestMessagePreviewUpdatedAt)
             }
             .sorted { first, second in
@@ -50,6 +66,21 @@ struct MessageInboxView: View {
         }
     }
 
+    private var inboxGroupsLabel: String {
+        let count = inboxGroups.count
+        return count == 0 ? "全部编组" : "已选 \(count) 个"
+    }
+
+    private func toggleInboxGroup(_ group: String) {
+        var selected = inboxGroups
+        if selected.contains(group) {
+            selected.remove(group)
+        } else {
+            selected.insert(group)
+        }
+        storedInboxGroups = WorkspaceOrdering.encode(groups.filter { selected.contains($0) }) ?? "[]"
+    }
+
     var body: some View {
         NavigationStack {
             Group {
@@ -57,9 +88,14 @@ struct MessageInboxView: View {
                     ContentUnavailableView {
                         Label("还没有消息", systemImage: "text.bubble")
                     } description: {
-                        Text("打开账号收到消息后，这里会按时间列出每个账号的最新一条。")
+                        Text(inboxGroups.isEmpty
+                            ? "打开账号收到消息后，这里会按时间列出每个账号的最新一条。"
+                            : "已选编组里还没有缓存到消息，可以调宽编组范围。")
                     } actions: {
-                        if !isEmbedded {
+                        if !inboxGroups.isEmpty {
+                            Button("查看全部编组") { storedInboxGroups = "[]" }
+                                .buttonStyle(.bordered)
+                        } else if !isEmbedded {
                             Button("完成") { dismiss() }
                                 .buttonStyle(.bordered)
                         }
@@ -81,19 +117,50 @@ struct MessageInboxView: View {
                             Toggle(isOn: $showsUnreadOnly) {
                                 Label("只看未读（\(unreadCount)）", systemImage: "circle.badge.exclamationmark")
                             }
-                            .tint(Color.accentColor)
+                            .tint(AppTint.activeColor)
+                            .glassPanelRow()
+
+                            Menu {
+                                Button {
+                                    storedInboxGroups = "[]"
+                                } label: {
+                                    Label("全部编组", systemImage: inboxGroups.isEmpty ? "checkmark" : "folder")
+                                }
+                                if !groups.isEmpty {
+                                    Divider()
+                                    ForEach(groups, id: \.self) { group in
+                                        Button {
+                                            toggleInboxGroup(group)
+                                        } label: {
+                                            Label(
+                                                "\(group)（\(workspaceCount(group))）",
+                                                systemImage: inboxGroups.contains(group) ? "checkmark" : "folder"
+                                            )
+                                        }
+                                    }
+                                }
+                            } label: {
+                                HStack {
+                                    Label("进入消息的编组", systemImage: "folder.badge.gearshape")
+                                    Spacer(minLength: 8)
+                                    Text(inboxGroupsLabel)
+                                        .foregroundStyle(.secondary)
+                                    Image(systemName: "chevron.up.chevron.down")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            .glassPanelRow()
                         }
                         Section {
                             ForEach(visibleEntries, id: \.profile.id) { entry in
                                 Button {
-                                    onOpenAccount(entry.profile.id)
-                                    if !isEmbedded {
-                                        dismiss()
-                                    }
+                                    open(entry.profile.id)
                                 } label: {
                                     row(entry)
                                 }
                                 .buttonStyle(.plain)
+                                .glassPanelRow()
                             }
                         } footer: {
                             Text(areMessagePreviewsRevealed
@@ -101,8 +168,17 @@ struct MessageInboxView: View {
                                 : "消息预览当前是隐藏的，可在账号列表选项中打开显示。")
                         }
                     }
+                    .listStyle(.plain)
+                    .scrollContentBackground(.hidden)
+                    .background(AppPageBackdrop())
                     .searchable(text: $searchText, prompt: "搜索账号或消息")
                     .contentMargins(.bottom, 96, for: .scrollContent)
+                    .navigationDestination(item: $openedProfileID) { profileID in
+                        if let profile = profiles.first(where: { $0.id == profileID }) {
+                            MuseAccountView(profile: profile)
+                                .onAppear { onOpenInPlace(profileID) }
+                        }
+                    }
                 }
             }
             .navigationTitle("消息")
@@ -120,6 +196,20 @@ struct MessageInboxView: View {
                 }
             }
         }
+    }
+
+    /// 嵌在标签页里时直接在消息页内打开 Muse 页面，不再跳回首页。
+    private func open(_ profileID: UUID) {
+        if isEmbedded {
+            openedProfileID = profileID
+        } else {
+            onOpenAccount(profileID)
+            dismiss()
+        }
+    }
+
+    private func workspaceCount(_ group: String) -> Int {
+        profiles.filter { $0.group == group }.count
     }
 
     private func row(_ entry: (profile: MuseProfile, text: String, updatedAt: Date?)) -> some View {
@@ -145,7 +235,7 @@ struct MessageInboxView: View {
                     if !entry.profile.group.isEmpty {
                         Text(entry.profile.group)
                             .font(.caption2)
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(AppTint.activeColor)
                             .lineLimit(1)
                     }
                     Spacer(minLength: 6)

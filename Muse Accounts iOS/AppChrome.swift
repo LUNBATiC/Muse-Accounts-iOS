@@ -492,7 +492,7 @@ struct ProfileHubView: View {
             }
             .scrollIndicators(.hidden)
             .contentMargins(.bottom, 104, for: .scrollContent)
-            .background(AmbientBackdrop())
+            .background(AppPageBackdrop())
             .navigationTitle("我的")
             .navigationBarTitleDisplayMode(.large)
             .toolbar {
@@ -569,7 +569,7 @@ struct ProfileHubView: View {
                 hubDivider
                 hubRow("自定义调色板", icon: "eyedropper", detail: "任意颜色、滑杆与色值", action: actions.openCustomTintPalette)
                 hubDivider
-                hubRow("卡片背景图片", icon: "photo", detail: nil, action: actions.openBackgroundSettings)
+                hubRow("页面背景图片", icon: "photo", detail: nil, action: actions.openBackgroundSettings)
                 hubDivider
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 10) {

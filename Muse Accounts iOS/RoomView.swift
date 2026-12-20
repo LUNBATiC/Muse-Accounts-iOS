@@ -60,10 +60,11 @@ struct RoomView: View {
     // MARK: 设置
 
     private var setupForm: some View {
-        Form {
+        List {
             Section {
                 TextEditor(text: $topic)
                     .frame(minHeight: 90)
+                    .glassPanelRow()
             } header: {
                 Text("这次要讨论什么")
             } footer: {
@@ -74,6 +75,7 @@ struct RoomView: View {
                 if profiles.isEmpty {
                     Text("还没有账号")
                         .foregroundStyle(.secondary)
+                        .glassPanelRow()
                 } else {
                     ForEach(profiles) { profile in
                         Button {
@@ -111,6 +113,7 @@ struct RoomView: View {
                                 .tint(.purple)
                             }
                         }
+                        .glassPanelRow()
                     }
                 }
             } header: {
@@ -121,6 +124,7 @@ struct RoomView: View {
 
             Section {
                 Stepper("轮数：\(rounds)", value: $rounds, in: 1...10)
+                    .glassPanelRow()
             } footer: {
                 Text("每一轮由每个账号各说一次，后说的人能看到前面这一轮和上一轮的发言。")
             }
@@ -129,6 +133,7 @@ struct RoomView: View {
                 PhotosPicker(selection: $photoItem, matching: .images) {
                     Label(attachment == nil ? "附一张图（可选）" : "换一张图", systemImage: "photo")
                 }
+                .glassPanelRow()
                 if let attachment, let image = UIImage(data: attachment.data) {
                     HStack(spacing: 10) {
                         Image(uiImage: image)
@@ -150,6 +155,7 @@ struct RoomView: View {
                         .buttonStyle(.plain)
                         .accessibilityLabel("去掉图片")
                     }
+                    .glassPanelRow()
                 }
             } header: {
                 Text("附件")
@@ -167,6 +173,7 @@ struct RoomView: View {
                         Text(profile.name).tag(UUID?.some(profile.id))
                     }
                 }
+                .glassPanelRow()
             } header: {
                 Text("派活方式")
             } footer: {
@@ -178,6 +185,7 @@ struct RoomView: View {
                     Text(runner.statusLine)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
+                        .glassPanelRow()
                 }
             }
 
@@ -197,10 +205,14 @@ struct RoomView: View {
                 }
                 .disabled(selectedProfiles.count < 2
                     || topic.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .glassPanelRow()
             } footer: {
                 Text("只能在没有被网站挡住的情况下自动发言：需要验证码、二次确认或者页面结构变了时，会在记录里标出来，不会假装成功。")
             }
         }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .background(AppPageBackdrop())
         .contentMargins(.bottom, 96, for: .scrollContent)
     }
 
@@ -227,21 +239,27 @@ struct RoomView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 12) {
                         ForEach(runner.turns) { turn in
-                            VStack(alignment: .leading, spacing: 4) {
+                            VStack(alignment: .leading, spacing: 6) {
                                 HStack(spacing: 6) {
                                     Text(turn.name)
                                         .font(.caption.weight(.semibold))
                                     Text("第 \(turn.round) 轮")
                                         .font(.caption2)
                                         .foregroundStyle(.secondary)
+                                    Spacer(minLength: 0)
                                 }
                                 Text(turn.text)
                                     .font(.callout)
                                     .textSelection(.enabled)
                                     .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(10)
-                                    .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
                             }
+                            .glassSurface(
+                                cornerRadius: 18,
+                                shadowOpacity: 0.16,
+                                shadowRadius: 8,
+                                shadowOffsetY: 3,
+                                shimmerSeed: turn.round
+                            )
                             .id(turn.id)
                         }
                         Color.clear
@@ -250,6 +268,7 @@ struct RoomView: View {
                     }
                     .padding(16)
                 }
+                .background(AppPageBackdrop())
                 .onChange(of: runner.turns.count) { _, _ in
                     withAnimation(.easeOut(duration: 0.2)) {
                         proxy.scrollTo("room-bottom", anchor: .bottom)

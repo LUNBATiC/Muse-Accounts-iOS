@@ -61,14 +61,18 @@ struct GlassSurfaceModifier: ViewModifier {
                         LinearGradient(
                             colors: [
                                 .clear,
-                                .white.opacity(0.16),
+                                .white.opacity(glintOpacity),
                                 .clear
                             ],
                             startPoint: .leading,
                             endPoint: .trailing
                         )
-                        .frame(width: geometry.size.width * 0.7)
-                        .offset(x: isShimmering ? geometry.size.width : -geometry.size.width * 0.7)
+                        .frame(
+                            width: geometry.size.width * glintWidthRatio,
+                            height: geometry.size.height * 2.2
+                        )
+                        .rotationEffect(.degrees(glintAngle))
+                        .offset(x: glintOffset(for: geometry.size.width))
                     }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
@@ -98,10 +102,10 @@ struct GlassSurfaceModifier: ViewModifier {
             }
             .onAppear {
                 guard !reduceMotion, !isShimmering else { return }
-                // Each card gets its own phase and speed, so the glints never
-                // sweep in perfect lockstep.
-                let phase = Double(abs(shimmerSeed) % 100) / 100
-                let duration = 4.4 + phase * 2.4
+                // Each card gets its own phase, speed and direction, so the glints
+                // never sweep in perfect lockstep.
+                let phase = Double(seedValue % 100) / 100
+                let duration = 4.0 + phase * 3.2
                 withAnimation(
                     .easeInOut(duration: duration)
                     .repeatForever(autoreverses: false)
@@ -119,6 +123,32 @@ struct GlassSurfaceModifier: ViewModifier {
                 x: 0,
                 y: glow == nil ? -1 : 3
             )
+    }
+
+    /// 扫光按卡片种子取自己的角度、宽度、亮度与方向，走向不整齐。
+    private var seedValue: Int { abs(shimmerSeed) }
+
+    private var glintAngle: Double {
+        let degrees = 22 + Double(seedValue % 7) * 9
+        return seedValue % 2 == 0 ? -degrees : degrees
+    }
+
+    private var glintWidthRatio: CGFloat {
+        0.45 + CGFloat(seedValue % 5) * 0.14
+    }
+
+    private var glintOpacity: Double {
+        0.09 + Double(seedValue % 4) * 0.025
+    }
+
+    private var glintSweepsRight: Bool {
+        (seedValue / 2) % 2 == 0
+    }
+
+    private func glintOffset(for width: CGFloat) -> CGFloat {
+        let distance = width * 1.1
+        let target = glintSweepsRight ? distance : -distance
+        return isShimmering ? target : -target
     }
 }
 
@@ -168,5 +198,28 @@ extension View {
                 glow: glow
             )
         )
+    }
+
+    /// 消息、群聊、笔记本页面里的玻璃面板卡片，和账号卡片、我的页一致。
+    func glassPanelCard() -> some View {
+        self
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .glassSurface(
+                cornerRadius: AppDesignTokens.cardCornerRadius,
+                shadowOpacity: 0.18,
+                shadowRadius: 10,
+                shadowOffsetY: 4
+            )
+    }
+
+    /// 同上，但作为 List 的一行，自带留白与隐藏的系统行背景。
+    func glassPanelRow() -> some View {
+        self
+            .glassPanelCard()
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
     }
 }
