@@ -201,6 +201,7 @@ struct RoomView: View {
                 Text("只能在没有被网站挡住的情况下自动发言：需要验证码、二次确认或者页面结构变了时，会在记录里标出来，不会假装成功。")
             }
         }
+        .contentMargins(.bottom, 96, for: .scrollContent)
     }
 
     // MARK: 记录
@@ -244,7 +245,7 @@ struct RoomView: View {
                             .id(turn.id)
                         }
                         Color.clear
-                            .frame(height: 1)
+                            .frame(height: 92)
                             .id("room-bottom")
                     }
                     .padding(16)

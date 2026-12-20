@@ -94,6 +94,7 @@ struct NotebookView: View {
             .navigationTitle("笔记本")
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $searchText, prompt: "搜索标题、正文或标签")
+            .contentMargins(.bottom, 96, for: .scrollContent)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     if !isEmbedded {

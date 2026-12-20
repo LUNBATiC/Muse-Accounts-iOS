@@ -52,67 +52,92 @@ enum AppShellTab: String, CaseIterable, Identifiable {
     }
 }
 
-/// The glass bottom navigation bar: five entries with icon and title, the chosen
-/// one in the accent tint and the rest in grey, over the same glass as the cards.
+/// The floating glass bottom navigation bar: five entries with icon and title,
+/// the chosen one in the accent tint over a small glass pill, the rest grey.
 struct AppBottomNavBar: View {
     let selection: AppShellTab
     let messageBadge: Int
     let onSelect: (AppShellTab) -> Void
 
     var body: some View {
-        VStack(spacing: 0) {
-            Rectangle()
-                .fill(.white.opacity(0.18))
-                .frame(height: 0.5)
-            HStack(spacing: 0) {
-                ForEach(AppShellTab.allCases) { tab in
-                    Button {
-                        Haptics.selectionChanged()
-                        onSelect(tab)
-                    } label: {
-                        VStack(spacing: 3) {
-                            ZStack(alignment: .topTrailing) {
-                                Image(systemName: tab.icon)
-                                    .font(.system(size: 19, weight: .semibold))
-                                if tab == .messages, messageBadge > 0 {
-                                    Text(messageBadge > 99 ? "99+" : "\(messageBadge)")
-                                        .font(.system(size: 9, weight: .bold))
-                                        .foregroundStyle(.white)
-                                        .padding(.horizontal, 4)
-                                        .frame(minWidth: 16, minHeight: 16)
-                                        .background(Capsule().fill(.red))
-                                        .offset(x: 11, y: -7)
-                                        .accessibilityHidden(true)
-                                }
+        HStack(spacing: 0) {
+            ForEach(AppShellTab.allCases) { tab in
+                Button {
+                    Haptics.selectionChanged()
+                    onSelect(tab)
+                } label: {
+                    VStack(spacing: 3) {
+                        ZStack(alignment: .topTrailing) {
+                            Image(systemName: tab.icon)
+                                .font(.system(size: 20, weight: .semibold))
+                            if tab == .messages, messageBadge > 0 {
+                                Text(messageBadge > 99 ? "99+" : "\(messageBadge)")
+                                    .font(.system(size: 9, weight: .bold))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 4)
+                                    .frame(minWidth: 16, minHeight: 16)
+                                    .background(Capsule().fill(.red))
+                                    .offset(x: 11, y: -7)
+                                    .accessibilityHidden(true)
                             }
-                            Text(tab.title)
-                                .font(.system(size: 10, weight: selection == tab ? .semibold : .medium))
-                                .lineLimit(1)
                         }
-                        .foregroundStyle(selection == tab ? Color.accentColor : Color.white.opacity(0.56))
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 9)
-                        .padding(.bottom, 6)
-                        .contentShape(Rectangle())
+                        Text(tab.title)
+                            .font(.system(size: 10, weight: selection == tab ? .semibold : .medium))
+                            .lineLimit(1)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(
-                        tab == .messages && messageBadge > 0
-                            ? "\(tab.title)，\(messageBadge) 条新消息"
-                            : tab.title
-                    )
-                    .accessibilityAddTraits(selection == tab ? .isSelected : [])
+                    .foregroundStyle(selection == tab ? Color.accentColor : Color.white.opacity(0.60))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .background {
+                        if selection == tab {
+                            Capsule()
+                                .fill(Color.accentColor.opacity(0.16))
+                                .overlay {
+                                    Capsule()
+                                        .strokeBorder(Color.accentColor.opacity(0.45), lineWidth: 0.5)
+                                }
+                        }
+                    }
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel(
+                    tab == .messages && messageBadge > 0
+                        ? "\(tab.title)，\(messageBadge) 条新消息"
+                        : tab.title
+                )
+                .accessibilityAddTraits(selection == tab ? .isSelected : [])
             }
-            .padding(.horizontal, 4)
         }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 5)
         .background {
-            ZStack {
-                Rectangle().fill(.ultraThinMaterial)
-                Rectangle().fill(Color.black.opacity(0.30))
+            if #available(iOS 26.0, *) {
+                Capsule()
+                    .fill(.clear)
+                    .glassEffect(.clear, in: Capsule())
+            } else {
+                Capsule()
+                    .fill(.ultraThinMaterial)
+                    .overlay(Capsule().fill(Color.black.opacity(0.28)))
             }
-            .ignoresSafeArea(edges: .bottom)
         }
+        .overlay {
+            Capsule()
+                .strokeBorder(
+                    LinearGradient(
+                        colors: [.white.opacity(0.55), .white.opacity(0.08), .black.opacity(0.22)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 1
+                )
+                .allowsHitTesting(false)
+        }
+        .shadow(color: .black.opacity(0.40), radius: 20, x: 0, y: 8)
+        .padding(.horizontal, 14)
+        .padding(.top, 4)
+        .padding(.bottom, 4)
     }
 }
 
@@ -464,6 +489,7 @@ struct ProfileHubView: View {
                 .padding(.bottom, 16)
             }
             .scrollIndicators(.hidden)
+            .contentMargins(.bottom, 104, for: .scrollContent)
             .background(AmbientBackdrop())
             .navigationTitle("我的")
             .navigationBarTitleDisplayMode(.large)

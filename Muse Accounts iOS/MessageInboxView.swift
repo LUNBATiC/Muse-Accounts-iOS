@@ -102,6 +102,7 @@ struct MessageInboxView: View {
                         }
                     }
                     .searchable(text: $searchText, prompt: "搜索账号或消息")
+                    .contentMargins(.bottom, 96, for: .scrollContent)
                 }
             }
             .navigationTitle("消息")

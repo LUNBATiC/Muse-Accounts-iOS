@@ -2389,6 +2389,7 @@ struct ContentView: View {
             }
         }
         .scrollIndicators(.hidden)
+        .contentMargins(.bottom, 96, for: .scrollContent)
         .background {
             listBackground
         }

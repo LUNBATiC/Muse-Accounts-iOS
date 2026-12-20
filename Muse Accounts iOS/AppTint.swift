@@ -20,6 +20,18 @@ enum AppTint: String, CaseIterable, Identifiable {
     case red
     case brown
     case graphite
+    case white
+    case silver
+    case gold
+    case yellow
+    case emerald
+    case cyan
+    case azure
+    case violet
+    case magenta
+    case plum
+    case peach
+    case sand
 
     static let appToneKey = "muse-accounts:ios:app-tint:v1"
     static let iconToneKey = "muse-accounts:ios:icon-tint:v1"
@@ -49,6 +61,18 @@ enum AppTint: String, CaseIterable, Identifiable {
         case .red: return "红色"
         case .brown: return "棕色"
         case .graphite: return "石墨"
+        case .white: return "纯白"
+        case .silver: return "银色"
+        case .gold: return "金色"
+        case .yellow: return "明黄"
+        case .emerald: return "翡翠绿"
+        case .cyan: return "湖青"
+        case .azure: return "湖蓝"
+        case .violet: return "紫罗兰"
+        case .magenta: return "品红"
+        case .plum: return "梅紫"
+        case .peach: return "蜜桃"
+        case .sand: return "沙金"
         }
     }
 
@@ -71,6 +95,18 @@ enum AppTint: String, CaseIterable, Identifiable {
         case .red: return Color(red: 0.922, green: 0.298, blue: 0.298)
         case .brown: return Color(red: 0.639, green: 0.463, blue: 0.337)
         case .graphite: return Color(red: 0.451, green: 0.471, blue: 0.521)
+        case .white: return Color(red: 0.960, green: 0.960, blue: 0.980)
+        case .silver: return Color(red: 0.720, green: 0.740, blue: 0.780)
+        case .gold: return Color(red: 0.920, green: 0.760, blue: 0.360)
+        case .yellow: return Color(red: 0.985, green: 0.840, blue: 0.220)
+        case .emerald: return Color(red: 0.090, green: 0.760, blue: 0.520)
+        case .cyan: return Color(red: 0.150, green: 0.820, blue: 0.820)
+        case .azure: return Color(red: 0.250, green: 0.620, blue: 0.980)
+        case .violet: return Color(red: 0.620, green: 0.380, blue: 0.960)
+        case .magenta: return Color(red: 0.900, green: 0.320, blue: 0.760)
+        case .plum: return Color(red: 0.680, green: 0.320, blue: 0.620)
+        case .peach: return Color(red: 0.980, green: 0.620, blue: 0.470)
+        case .sand: return Color(red: 0.820, green: 0.700, blue: 0.470)
         }
     }
 
