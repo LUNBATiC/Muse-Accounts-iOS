@@ -771,6 +771,17 @@ struct AllVisitedPagesSheet: View {
                         if let activeSelectedProfileID {
                             Divider()
                             Button {
+                                UIPasteboard.general.string = displayedAccountEntries(activeSelectedProfileID)
+                                    .map { $0.page.address }
+                                    .joined(separator: "\n")
+                            } label: {
+                                Label(
+                                    "复制此账号的 \(displayedAccountEntries(activeSelectedProfileID).count) 个页面地址",
+                                    systemImage: "doc.on.doc"
+                                )
+                            }
+                            .disabled(displayedAccountEntries(activeSelectedProfileID).isEmpty)
+                            Button {
                                 sharedAccountPages = accountShareText(activeSelectedProfileID)
                                 isShowingAccountShareSheet = true
                             } label: {
@@ -994,6 +1005,17 @@ struct AllVisitedPagesSheet: View {
         accountEntries(profileID)
             .map { "\($0.page.displayTitle)｜\($0.page.address)" }
             .joined(separator: "\n")
+    }
+
+    /// The pages the list currently shows for this account, in display order.
+    private func displayedAccountEntries(_ profileID: UUID) -> [AllVisitedPageEntry] {
+        let ordered: [AllVisitedPageEntry]
+        if grouping == .bySite {
+            ordered = siteGroups.flatMap { $0.entries }
+        } else {
+            ordered = newestEntries
+        }
+        return ordered.filter { $0.profileID == profileID }
     }
 
     private var clearAccountButtonTitle: String {
