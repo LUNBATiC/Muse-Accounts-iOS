@@ -29,6 +29,14 @@ struct AppSettingsBackup: Codable {
     let noteTemplateSort: String?
     /// The 模板使用情况 sheet's filter, if one was saved.
     let noteTemplateUsageScope: String?
+    /// The WebDAV folder address, if one was configured.
+    let webdavFolderURL: String?
+    /// The WebDAV username, if one was configured.
+    let webdavUsername: String?
+    /// The WebDAV backup file name, if one was configured.
+    let webdavFilename: String?
+    /// Whether the configured WebDAV host's self-signed certificate is trusted.
+    let webdavAllowSelfSigned: Bool?
 }
 
 struct ProfileBackupContents {

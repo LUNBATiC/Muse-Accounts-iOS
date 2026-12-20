@@ -3739,6 +3739,8 @@ struct ContentView: View {
     /// The list settings saved alongside profiles, so a backup can restore them.
     private var currentAppSettingsBackup: AppSettingsBackup {
         let noteTemplates = NoteTemplateStore.shared.templates.map(\.text)
+        let webdavFolder = WebDAVSettings.folder.trimmingCharacters(in: .whitespacesAndNewlines)
+        let webdavUsername = WebDAVSettings.username.trimmingCharacters(in: .whitespacesAndNewlines)
         return AppSettingsBackup(
             isGroupingByWorkspace: isGroupingByWorkspace,
             listLayout: storedListLayout,
@@ -3758,7 +3760,11 @@ struct ContentView: View {
             defaultNoteTemplate: DefaultNoteTemplate.current?.text,
             noteTemplateFilter: UserDefaults.standard.string(forKey: NoteTemplateUsageFilter.storageKey),
             noteTemplateSort: UserDefaults.standard.string(forKey: NoteTemplateSortOrder.storageKey),
-            noteTemplateUsageScope: UserDefaults.standard.string(forKey: NoteTemplateUsageScope.storageKey)
+            noteTemplateUsageScope: UserDefaults.standard.string(forKey: NoteTemplateUsageScope.storageKey),
+            webdavFolderURL: webdavFolder.isEmpty ? nil : webdavFolder,
+            webdavUsername: webdavUsername.isEmpty ? nil : webdavUsername,
+            webdavFilename: webdavFolder.isEmpty ? nil : WebDAVSettings.filename,
+            webdavAllowSelfSigned: WebDAVSettings.allowSelfSigned
         )
     }
 
@@ -3822,6 +3828,18 @@ struct ContentView: View {
         }
         if let value = settings.noteTemplateUsageScope, NoteTemplateUsageScope(rawValue: value) != nil {
             UserDefaults.standard.set(value, forKey: NoteTemplateUsageScope.storageKey)
+        }
+        if let value = settings.webdavFolderURL {
+            WebDAVSettings.folder = value
+        }
+        if let value = settings.webdavUsername {
+            WebDAVSettings.username = value
+        }
+        if let value = settings.webdavFilename {
+            WebDAVSettings.filename = value
+        }
+        if let value = settings.webdavAllowSelfSigned {
+            WebDAVSettings.allowSelfSigned = value
         }
         normalizeSelectedGroup()
         normalizeArchivedFilter()
