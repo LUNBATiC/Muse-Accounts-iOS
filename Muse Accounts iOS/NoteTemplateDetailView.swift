@@ -13,6 +13,8 @@ struct NoteTemplateDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var isShowingCopiedNotice = false
     @State private var copiedNoticeToken: UUID?
+    @State private var isShowingCopiedAccountsNotice = false
+    @State private var copiedAccountsToken: UUID?
     @State private var exportDocument = VisitedPagesTextDocument()
     @State private var isExporting = false
     @State private var isShowingShareSheet = false
@@ -99,7 +101,11 @@ struct NoteTemplateDetailView: View {
                         }
                     }
                 } footer: {
-                    Text("只列出备注文字与模板完全相同的账号；打开账号不会改动模板、备注或 Muse 会话。")
+                    if isShowingCopiedAccountsNotice {
+                        Text("已复制 \(filteredProfiles.count) 个匹配账号")
+                    } else {
+                        Text("只列出备注文字与模板完全相同的账号；打开账号不会改动模板、备注或 Muse 会话。")
+                    }
                 }
             }
             .navigationTitle("模板详情")
@@ -114,6 +120,15 @@ struct NoteTemplateDetailView: View {
                     }
                     .disabled(profiles.isEmpty)
                     .accessibilityLabel("导出使用这条模板的账号")
+                }
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        copyMatchedAccounts()
+                    } label: {
+                        Image(systemName: "doc.on.clipboard")
+                    }
+                    .disabled(filteredProfiles.isEmpty)
+                    .accessibilityLabel("复制使用这条模板的账号")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
@@ -180,6 +195,26 @@ struct NoteTemplateDetailView: View {
         text.replacingOccurrences(of: "\r\n", with: " ")
             .replacingOccurrences(of: "\r", with: " ")
             .replacingOccurrences(of: "\n", with: " ")
+    }
+
+    /// Copies the shown accounts to the clipboard and shows a short notice.
+    private func copyMatchedAccounts() {
+        guard !filteredProfiles.isEmpty else { return }
+        UIPasteboard.general.string = accountsShareText
+        Haptics.buttonTap()
+        let token = UUID()
+        copiedAccountsToken = token
+        withAnimation {
+            isShowingCopiedAccountsNotice = true
+        }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2))
+            guard copiedAccountsToken == token else { return }
+            copiedAccountsToken = nil
+            withAnimation {
+                isShowingCopiedAccountsNotice = false
+            }
+        }
     }
 
     /// Copies the template's text to the clipboard and shows a short notice.
