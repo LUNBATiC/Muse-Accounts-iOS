@@ -41,6 +41,8 @@ struct AccountListSettingsView: View {
     @ObservedObject private var noteTemplates = NoteTemplateStore.shared
     @ObservedObject private var lockBackgroundStore = LockBackgroundStore.shared
     @State private var lockBackgroundPhoto: PhotosPickerItem?
+    @State private var switcherBackgroundPhoto: PhotosPickerItem?
+    @State private var sharedBackgroundPhoto: PhotosPickerItem?
     @State private var isLoadingLockBackground = false
     @State private var isShowingLockBackgroundError = false
 
@@ -73,10 +75,34 @@ struct AccountListSettingsView: View {
     @State private var pendingImportNotesSkippedCount = 0
     @State private var isShowingNotesImportConfirmation = false
 
-    /// A small preview of the lock backdrop: the chosen picture, or the default dark one.
+    /// One screen's lock background: its own picture or the default dark one,
+    /// with the buttons to choose, replace or remove it.
     @ViewBuilder
-    private var lockBackgroundPreview: some View {
-        if let data = lockBackgroundStore.imageData, let image = UIImage(data: data) {
+    private func lockBackgroundRow(slot: LockBackgroundSlot, photo: Binding<PhotosPickerItem?>) -> some View {
+        let hasImage = lockBackgroundStore.imageData(for: slot) != nil
+        VStack(alignment: .leading, spacing: 8) {
+            Text(slot.title)
+                .font(.subheadline.weight(.semibold))
+            PhotosPicker(selection: photo, matching: .images) {
+                Label(hasImage ? "更换图片" : "选择图片", systemImage: "photo")
+            }
+            .disabled(isLoadingLockBackground)
+            if hasImage {
+                Button(role: .destructive) {
+                    lockBackgroundStore.removeImage(for: slot)
+                } label: {
+                    Label("移除图片", systemImage: "trash")
+                }
+            }
+            lockBackgroundPreview(for: slot)
+        }
+        .padding(.vertical, 4)
+    }
+
+    /// A small preview of one screen's lock backdrop: the chosen picture, or the default dark one.
+    @ViewBuilder
+    private func lockBackgroundPreview(for slot: LockBackgroundSlot) -> some View {
+        if let data = lockBackgroundStore.imageData(for: slot), let image = UIImage(data: data) {
             VStack(alignment: .leading, spacing: 6) {
                 Image(uiImage: image)
                     .resizable()
@@ -93,7 +119,6 @@ struct AccountListSettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            .padding(.vertical, 4)
             .accessibilityElement(children: .combine)
         } else {
             ZStack {
@@ -113,7 +138,6 @@ struct AccountListSettingsView: View {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .strokeBorder(.primary.opacity(0.1), lineWidth: 1)
             }
-            .padding(.vertical, 4)
             .accessibilityElement(children: .combine)
         }
     }
@@ -218,25 +242,16 @@ struct AccountListSettingsView: View {
                     Toggle(isOn: $isGroupingByWorkspace) {
                         Label("按工作区分组", systemImage: "folder")
                     }
-                    PhotosPicker(selection: $lockBackgroundPhoto, matching: .images) {
-                        Label(
-                            lockBackgroundStore.imageData == nil ? "选择锁定背景图片" : "更换锁定背景图片",
-                            systemImage: "photo"
-                        )
+                    lockBackgroundRow(slot: .lock, photo: $lockBackgroundPhoto)
+                    lockBackgroundRow(slot: .switcher, photo: $switcherBackgroundPhoto)
+                    PhotosPicker(selection: $sharedBackgroundPhoto, matching: .images) {
+                        Label("两处共用同一张图片", systemImage: "photo.on.rectangle")
                     }
                     .disabled(isLoadingLockBackground)
-                    if lockBackgroundStore.imageData != nil {
-                        Button(role: .destructive) {
-                            lockBackgroundStore.removeImage()
-                        } label: {
-                            Label("移除锁定背景", systemImage: "trash")
-                        }
-                    }
-                    lockBackgroundPreview
                 } header: {
                     Text("外观")
                 } footer: {
-                    Text("「锁定背景」会显示在隐私锁界面和应用切换器里的遮挡画面上；未选择时保持默认的深色背景。它只改变背景显示，不会改动账号、资料、设置、预览、会话或解锁方式。")
+                    Text("「锁定背景」的隐私锁界面和切换器遮挡画面可以各自选择图片或保持默认的深色背景，也可以两处共用同一张图片。它们只改变背景显示，不会改动账号、资料、设置、预览、会话或解锁方式。")
                 }
 
                 Section {
@@ -363,23 +378,44 @@ struct AccountListSettingsView: View {
             }
             .onChange(of: lockBackgroundPhoto) { _, photo in
                 guard let photo else { return }
-                isLoadingLockBackground = true
-                Task {
-                    defer {
-                        isLoadingLockBackground = false
-                        lockBackgroundPhoto = nil
-                    }
-                    guard let data = try? await photo.loadTransferable(type: Data.self),
-                          lockBackgroundStore.setImage(from: data) else {
-                        isShowingLockBackgroundError = true
-                        return
-                    }
+                loadLockBackgroundPhoto(photo) { data in
+                    lockBackgroundStore.setImage(from: data, for: .lock)
+                }
+            }
+            .onChange(of: switcherBackgroundPhoto) { _, photo in
+                guard let photo else { return }
+                loadLockBackgroundPhoto(photo) { data in
+                    lockBackgroundStore.setImage(from: data, for: .switcher)
+                }
+            }
+            .onChange(of: sharedBackgroundPhoto) { _, photo in
+                guard let photo else { return }
+                loadLockBackgroundPhoto(photo) { data in
+                    lockBackgroundStore.setBothImages(from: data)
                 }
             }
             .alert("无法设置锁定背景", isPresented: $isShowingLockBackgroundError) {
                 Button("好", role: .cancel) {}
             } message: {
                 Text("请尝试选择另一张图片。")
+            }
+        }
+    }
+
+    /// Loads the chosen photo and hands its data to the store, reporting a failure.
+    private func loadLockBackgroundPhoto(_ photo: PhotosPickerItem, apply: @escaping (Data) -> Bool) {
+        isLoadingLockBackground = true
+        Task {
+            defer {
+                isLoadingLockBackground = false
+                lockBackgroundPhoto = nil
+                switcherBackgroundPhoto = nil
+                sharedBackgroundPhoto = nil
+            }
+            guard let data = try? await photo.loadTransferable(type: Data.self),
+                  apply(data) else {
+                isShowingLockBackgroundError = true
+                return
             }
         }
     }

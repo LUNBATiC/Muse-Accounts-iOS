@@ -945,7 +945,7 @@ struct ContentView: View {
     private var privacyLockScreen: some View {
         ZStack {
             AmbientBackdrop()
-            LockBackgroundImage()
+            LockBackgroundImage(slot: .lock)
 
             VStack(spacing: 20) {
                 ZStack {
@@ -1320,7 +1320,7 @@ struct ContentView: View {
                 ZStack {
                     Color(red: 0.045, green: 0.045, blue: 0.055)
                         .ignoresSafeArea()
-                    LockBackgroundImage()
+                    LockBackgroundImage(slot: .switcher)
                     VStack(spacing: 12) {
                         Image(systemName: "lock.fill")
                             .font(.title)
