@@ -21,7 +21,7 @@ struct NoteTemplateDetailView: View {
     @State private var isShowingTemplateShareSheet = false
     @State private var templateExportDocument = VisitedPagesTextDocument()
     @State private var isExportingTemplate = false
-    @State private var searchText = ""
+    @AppStorage(NoteTemplateDetailSearchMemory.storageKey) private var searchText = ""
     @AppStorage(NoteTemplateDetailSort.storageKey) private var storedSort = NoteTemplateDetailSort.listOrder.rawValue
 
     var body: some View {
@@ -328,6 +328,12 @@ struct NoteTemplateDetailView: View {
             }
         }
     }
+}
+
+/// Remembers the search text typed in the 模板详情 sheet, so the matched
+/// accounts open narrowed the same way and clearing it shows them all again.
+enum NoteTemplateDetailSearchMemory {
+    static let storageKey = "muse-accounts:ios:template-detail-search:v1"
 }
 
 /// How the template detail sheet orders its matched accounts: as they come,
