@@ -63,16 +63,17 @@ final class MusePage {
                     forMainFrameOnly: true
                 )
             )
-        }
-        // 额度／用量那一行只从页面上读，读不到就不发任何东西。
-        userContentController.add(coordinator, name: "quotaInfo")
-        userContentController.addUserScript(
-            WKUserScript(
-                source: MuseQuotaObserver.script(),
-                injectionTime: .atDocumentEnd,
-                forMainFrameOnly: true
+            // 额度／用量只从 Muse 自己的页面上读，别家网站的“限额”之类文字不算，
+            // 读不到就不发任何东西。
+            userContentController.add(coordinator, name: "quotaInfo")
+            userContentController.addUserScript(
+                WKUserScript(
+                    source: MuseQuotaObserver.script(),
+                    injectionTime: .atDocumentEnd,
+                    forMainFrameOnly: true
+                )
             )
-        )
+        }
         configuration.userContentController = userContentController
 
         if #available(iOS 17.0, *) {
