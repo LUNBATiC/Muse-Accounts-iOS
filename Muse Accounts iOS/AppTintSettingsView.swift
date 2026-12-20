@@ -23,7 +23,7 @@ struct AppTintSettingsView: View {
                 }
 
                 Section {
-                    ForEach(AppTint.allCases) { tint in
+                    ForEach(AppTint.iconChoices) { tint in
                         toneRow(tint: tint, isSelected: iconTintName == tint.rawValue) {
                             iconTintName = tint.rawValue
                             AppTint.applyIcon(for: tint.rawValue)
