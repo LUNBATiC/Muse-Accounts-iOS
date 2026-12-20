@@ -137,6 +137,11 @@ struct AccountListSettingsView: View {
     }
 
     var body: some View {
+        formWithSharing
+    }
+
+    /// 设置页本身的表单、标题和完成按钮。拆开是为了让类型检查不被一整个巨大表达式卡住。
+    private var settingsForm: some View {
         NavigationStack {
             Form {
                 Section {
@@ -194,102 +199,8 @@ struct AccountListSettingsView: View {
                     Text("现在有 \(accountsWithNoteCount) 个账号保存了备注。")
                 }
 
-                Section {
-                    Toggle(isOn: $areMessagePreviewsRevealed) {
-                        Label("显示消息预览", systemImage: "eye")
-                    }
-                    Picker(selection: $storedMessagePreviewLength) {
-                        ForEach(MessagePreviewLength.allCases) { length in
-                            Text(length.title).tag(length.rawValue)
-                        }
-                    } label: {
-                        Label("消息预览长度", systemImage: "text.alignleft")
-                    }
-                    Picker(selection: $storedPreviewExpiry) {
-                        ForEach(PreviewExpiry.allCases) { expiry in
-                            Text(expiry.title).tag(expiry.rawValue)
-                        }
-                    } label: {
-                        Label("预览过期", systemImage: "hourglass")
-                    }
-                    Button {
-                        exportDocument = VisitedPagesTextDocument(text: allMessagePreviewsText)
-                        exportFilename = "Muse-Accounts-全部消息预览"
-                        isExporting = true
-                    } label: {
-                        Label("导出全部消息预览", systemImage: "square.and.arrow.up")
-                    }
-                    .disabled(accountsWithCachedPreview == 0)
-                    Toggle(isOn: localNoticesBinding) {
-                        Label("新消息通知", systemImage: "bell.badge")
-                    }
-                } header: {
-                    Text("消息预览")
-                } footer: {
-                    Text("长度设置只影响之后同步到的消息，已有预览保持不变。预览超过所选时间后，会在下次打开 App 时自动清除。")
-                    Text("现在有 \(accountsWithPreviewCount) 个账号保存了消息预览。")
-                    if let newestPreviewAt {
-                        Text("最新一条预览是在 \(newestPreviewAt, style: .relative) 到达的。")
-                    } else {
-                        Text("还没有捕获到任何消息预览。")
-                    }
-                    Text("已为 \(previewHistory.accountCount) 个账号保存了 \(previewHistory.entries.count) 条消息记录。")
-                    Text("「新消息通知」在 App 还在运行时（包括切到后台或锁屏）用系统通知提醒其他账号收到的消息；App 被完全关掉后不会提醒。")
-                }
-                Section {
-                    Button(role: .destructive) {
-                        isShowingClearPreviewHistoryConfirmation = true
-                    } label: {
-                        Label("清除全部消息记录", systemImage: "eraser")
-                    }
-                    .disabled(previewHistory.entries.isEmpty)
-                } header: {
-                    Text("消息记录")
-                } footer: {
-                    Text("消息记录是每次预览变化时留下的历史文字，只保存在本机，最多为每个账号保留 40 条。清除它不会改动账号、会话或当前缓存的预览。")
-                }
-
-                Section {
-                    Button {
-                        isShowingAllVisitedPages = true
-                    } label: {
-                        Label("查看全部最近访问", systemImage: "list.bullet")
-                    }
-                    .disabled(visitedPagesTotalCount == 0)
-                    Button {
-                        exportDocument = VisitedPagesTextDocument(text: allVisitedPagesText)
-                        exportFilename = "Muse-Accounts-全部最近访问"
-                        isExporting = true
-                    } label: {
-                        Label("导出全部最近访问", systemImage: "square.and.arrow.up")
-                    }
-                    .disabled(visitedPagesAccountCount == 0)
-                    Menu {
-                        Button("清除 7 天前的页面") {
-                            requestClearOlderPages(days: 7)
-                        }
-                        .disabled(olderPagesCount(days: 7) == 0)
-                        Button("清除 30 天前的页面") {
-                            requestClearOlderPages(days: 30)
-                        }
-                        .disabled(olderPagesCount(days: 30) == 0)
-                    } label: {
-                        Label("清除较旧的最近访问", systemImage: "clock.badge.xmark")
-                    }
-                    .disabled(visitedPagesTotalCount == 0)
-                    Button(role: .destructive) {
-                        isShowingClearVisitedPagesConfirmation = true
-                    } label: {
-                        Label("清除全部最近访问", systemImage: "eraser")
-                    }
-                    .disabled(visitedPagesAccountCount == 0)
-                } header: {
-                    Text("最近访问")
-                } footer: {
-                    Text("清除每个账号保存的最近访问页面，账号名称、备注、工作区、收藏、头像、置顶状态、消息预览、最近打开时间和 Muse 会话都会保留。")
-                    Text("现在有 \(visitedPagesAccountCount) 个账号保存了最近访问页面，一共保存了 \(visitedPagesTotalCount) 个页面。")
-                    Text("这些页面来自 \(visitedPagesSiteCount) 个网站。")
-                }
+                messagePreviewSections
+                visitedPagesSection
 
                 Section {
                     Toggle(isOn: privacyLockBinding) {
@@ -353,6 +264,12 @@ struct AccountListSettingsView: View {
                     }
                 }
             }
+        }
+    }
+
+    /// 清除类的确认框与三个子页面。
+    private var formWithConfirmations: some View {
+        settingsForm
             .confirmationDialog(
                 "清除全部 \(accountsWithNoteCount) 个账号的备注？",
                 isPresented: $isShowingClearAllNotesConfirmation,
@@ -412,6 +329,11 @@ struct AccountListSettingsView: View {
             } message: {
                 Text("只删除本机保存的历史文字；账号、备注、资料、设置、缓存的消息预览和 Muse 会话都会保留。")
             }
+    }
+
+    /// 提示、分享与导入备注。
+    private var formWithSharing: some View {
+        formWithConfirmations
             .alert("检查更新", isPresented: $isShowingUpdateAlert) {
                 Button("好", role: .cancel) {}
             } message: {
@@ -466,7 +388,6 @@ struct AccountListSettingsView: View {
                 contentType: .plainText,
                 defaultFilename: exportFilename
             ) { _ in }
-        }
     }
 
     /// Reads "账号名｜备注" lines from the chosen text file, shows how many lines
@@ -551,6 +472,117 @@ struct AccountListSettingsView: View {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—"
         return "\(version)（build \(build)）"
+    }
+
+    /// 消息预览与消息记录两段，单独拆出来，免得整个设置页的表达式太大。
+    private var messagePreviewSections: some View {
+        Group {
+            Section {
+                Toggle(isOn: $areMessagePreviewsRevealed) {
+                    Label("显示消息预览", systemImage: "eye")
+                }
+                Picker(selection: $storedMessagePreviewLength) {
+                    ForEach(MessagePreviewLength.allCases) { length in
+                        Text(length.title).tag(length.rawValue)
+                    }
+                } label: {
+                    Label("消息预览长度", systemImage: "text.alignleft")
+                }
+                Picker(selection: $storedPreviewExpiry) {
+                    ForEach(PreviewExpiry.allCases) { expiry in
+                        Text(expiry.title).tag(expiry.rawValue)
+                    }
+                } label: {
+                    Label("预览过期", systemImage: "hourglass")
+                }
+                Button {
+                    exportDocument = VisitedPagesTextDocument(text: allMessagePreviewsText)
+                    exportFilename = "Muse-Accounts-全部消息预览"
+                    isExporting = true
+                } label: {
+                    Label("导出全部消息预览", systemImage: "square.and.arrow.up")
+                }
+                .disabled(accountsWithCachedPreview == 0)
+                Toggle(isOn: localNoticesBinding) {
+                    Label("新消息通知", systemImage: "bell.badge")
+                }
+            } header: {
+                Text("消息预览")
+            } footer: {
+                messagePreviewFooter
+            }
+
+            Section {
+                Button(role: .destructive) {
+                    isShowingClearPreviewHistoryConfirmation = true
+                } label: {
+                    Label("清除全部消息记录", systemImage: "eraser")
+                }
+                .disabled(previewHistory.entries.isEmpty)
+            } header: {
+                Text("消息记录")
+            } footer: {
+                Text("消息记录是每次预览变化时留下的历史文字，只保存在本机，最多为每个账号保留 40 条。清除它不会改动账号、会话或当前缓存的预览。")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var messagePreviewFooter: some View {
+        Text("长度设置只影响之后同步到的消息，已有预览保持不变。预览超过所选时间后，会在下次打开 App 时自动清除。")
+        Text("现在有 \(accountsWithPreviewCount) 个账号保存了消息预览。")
+        if let newestPreviewAt {
+            Text("最新一条预览是在 \(newestPreviewAt, style: .relative) 到达的。")
+        } else {
+            Text("还没有捕获到任何消息预览。")
+        }
+        Text("已为 \(previewHistory.accountCount) 个账号保存了 \(previewHistory.entries.count) 条消息记录。")
+        Text("「新消息通知」在 App 还在运行时（包括切到后台或锁屏）用系统通知提醒其他账号收到的消息；App 被完全关掉后不会提醒。")
+    }
+
+    /// 最近访问的导出与清理。
+    private var visitedPagesSection: some View {
+        Section {
+            Button {
+                isShowingAllVisitedPages = true
+            } label: {
+                Label("查看全部最近访问", systemImage: "list.bullet")
+            }
+            .disabled(visitedPagesTotalCount == 0)
+            Button {
+                exportDocument = VisitedPagesTextDocument(text: allVisitedPagesText)
+                exportFilename = "Muse-Accounts-全部最近访问"
+                isExporting = true
+            } label: {
+                Label("导出全部最近访问", systemImage: "square.and.arrow.up")
+            }
+            .disabled(visitedPagesAccountCount == 0)
+            Menu {
+                Button("清除 7 天前的页面") {
+                    requestClearOlderPages(days: 7)
+                }
+                .disabled(olderPagesCount(days: 7) == 0)
+                Button("清除 30 天前的页面") {
+                    requestClearOlderPages(days: 30)
+                }
+                .disabled(olderPagesCount(days: 30) == 0)
+            } label: {
+                Label("清除较旧的最近访问", systemImage: "clock.badge.xmark")
+            }
+            .disabled(visitedPagesTotalCount == 0)
+            Button(role: .destructive) {
+                isShowingClearVisitedPagesConfirmation = true
+            } label: {
+                Label("清除全部最近访问", systemImage: "eraser")
+            }
+            .disabled(visitedPagesAccountCount == 0)
+        } header: {
+            Text("最近访问")
+        } footer: {
+            Text("清除每个账号保存的最近访问页面，账号名称、备注、工作区、收藏、头像、置顶状态、消息预览、最近打开时间和 Muse 会话都会保留。")
+            Text("现在有 \(visitedPagesAccountCount) 个账号保存了最近访问页面，一共保存了 \(visitedPagesTotalCount) 个页面。")
+            Text("这些页面来自 \(visitedPagesSiteCount) 个网站。")
+        }
     }
 
     /// 打开时向系统申请一次通知权限；被拒绝了就把开关退回并说明去哪里打开。
