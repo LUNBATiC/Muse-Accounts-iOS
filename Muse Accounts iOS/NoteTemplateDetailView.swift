@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// The native “模板详情” sheet: the accounts whose private note matches one
 /// saved template exactly. Opening a row only opens that account; templates,
@@ -9,13 +10,30 @@ struct NoteTemplateDetailView: View {
     let onOpenAccount: (UUID) -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @State private var isShowingCopiedNotice = false
+    @State private var copiedNoticeToken: UUID?
 
     var body: some View {
         NavigationStack {
             List {
                 Section {
-                    Text(template.text)
-                        .font(.body)
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(template.text)
+                            .font(.body)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Button {
+                            copyTemplateText()
+                        } label: {
+                            Image(systemName: "doc.on.doc")
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("复制模板文字")
+                    }
+                    if isShowingCopiedNotice {
+                        Text("已复制模板文字")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
                     Text("有 \(profiles.count) 个账号的备注与这条模板完全相同。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
@@ -59,6 +77,25 @@ struct NoteTemplateDetailView: View {
                         dismiss()
                     }
                 }
+            }
+        }
+    }
+
+    /// Copies the template's text to the clipboard and shows a short notice.
+    private func copyTemplateText() {
+        UIPasteboard.general.string = template.text
+        Haptics.buttonTap()
+        let token = UUID()
+        copiedNoticeToken = token
+        withAnimation {
+            isShowingCopiedNotice = true
+        }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2))
+            guard copiedNoticeToken == token else { return }
+            copiedNoticeToken = nil
+            withAnimation {
+                isShowingCopiedNotice = false
             }
         }
     }
