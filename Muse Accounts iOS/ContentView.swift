@@ -3764,7 +3764,8 @@ struct ContentView: View {
             webdavFolderURL: webdavFolder.isEmpty ? nil : webdavFolder,
             webdavUsername: webdavUsername.isEmpty ? nil : webdavUsername,
             webdavFilename: webdavFolder.isEmpty ? nil : WebDAVSettings.filename,
-            webdavAllowSelfSigned: WebDAVSettings.allowSelfSigned
+            webdavAllowSelfSigned: WebDAVSettings.allowSelfSigned,
+            webdavLastSyncAt: WebDAVSettings.lastSyncAt
         )
     }
 
@@ -3840,6 +3841,9 @@ struct ContentView: View {
         }
         if let value = settings.webdavAllowSelfSigned {
             WebDAVSettings.allowSelfSigned = value
+        }
+        if let value = settings.webdavLastSyncAt {
+            WebDAVSettings.lastSyncAt = value
         }
         normalizeSelectedGroup()
         normalizeArchivedFilter()

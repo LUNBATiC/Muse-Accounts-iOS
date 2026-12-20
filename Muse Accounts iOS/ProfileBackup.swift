@@ -37,6 +37,8 @@ struct AppSettingsBackup: Codable {
     let webdavFilename: String?
     /// Whether the configured WebDAV host's self-signed certificate is trusted.
     let webdavAllowSelfSigned: Bool?
+    /// When the last WebDAV upload or download succeeded, if one ever has.
+    let webdavLastSyncAt: Date?
 }
 
 struct ProfileBackupContents {
