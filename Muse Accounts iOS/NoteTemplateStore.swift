@@ -103,4 +103,17 @@ final class NoteTemplateStore: ObservableObject {
         templates.removeAll { $0.id == id }
         save()
     }
+
+    /// Deletes every template whose text no account's private note uses and
+    /// returns how many were removed; used templates stay as they are.
+    @discardableResult
+    func deleteUnused(usedTexts: Set<String>) -> Int {
+        let before = templates.count
+        templates.removeAll { !usedTexts.contains($0.text) }
+        let removed = before - templates.count
+        if removed > 0 {
+            save()
+        }
+        return removed
+    }
 }

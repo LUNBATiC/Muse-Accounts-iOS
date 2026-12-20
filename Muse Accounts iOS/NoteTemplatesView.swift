@@ -26,6 +26,10 @@ struct NoteTemplatesView: View {
     @State private var importAlertTitle = ""
     @State private var importAlertMessage = ""
     @State private var isShowingImportAlert = false
+    @State private var isConfirmingCleanup = false
+    @State private var cleanupAlertTitle = ""
+    @State private var cleanupAlertMessage = ""
+    @State private var isShowingCleanupAlert = false
 
     var body: some View {
         NavigationStack {
@@ -153,6 +157,12 @@ struct NoteTemplatesView: View {
                         } label: {
                             Label("导入模板", systemImage: "square.and.arrow.down")
                         }
+                        Button(role: .destructive) {
+                            isConfirmingCleanup = true
+                        } label: {
+                            Label("清理未使用的模板", systemImage: "trash.slash")
+                        }
+                        .disabled(unusedTemplates.isEmpty)
                     } label: {
                         Image(systemName: "ellipsis.circle")
                     }
@@ -256,6 +266,26 @@ struct NoteTemplatesView: View {
             } message: {
                 Text(deleteConfirmMessage)
             }
+            .confirmationDialog(
+                cleanupConfirmTitle,
+                isPresented: $isConfirmingCleanup,
+                titleVisibility: .visible
+            ) {
+                Button(cleanupConfirmButtonTitle, role: .destructive) {
+                    let removed = store.deleteUnused(usedTexts: usedNoteTexts)
+                    cleanupAlertTitle = "清理完成"
+                    cleanupAlertMessage = "已删除 \(removed) 条没有被任何账号使用的模板。仍被使用的 \(store.templates.count) 条模板、账号备注、资料、设置和 Muse 会话都没有改变。"
+                    isShowingCleanupAlert = true
+                }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text(cleanupConfirmMessage)
+            }
+            .alert(cleanupAlertTitle, isPresented: $isShowingCleanupAlert) {
+                Button("好", role: .cancel) {}
+            } message: {
+                Text(cleanupAlertMessage)
+            }
         }
     }
 
@@ -271,6 +301,35 @@ struct NoteTemplatesView: View {
             return "还没有账号的备注使用这条模板。确认后只删除这条模板，账号备注和使用状态都不会改变。"
         }
         return "有 \(count) 个账号的备注正在使用这条模板。确认后只删除这条模板，这些账号的备注、资料、设置、预览和 Muse 会话都不会改变。"
+    }
+
+    /// The trimmed texts of every account's private note, so a template that
+    /// none of them equals exactly counts as unused.
+    private var usedNoteTexts: Set<String> {
+        Set(profiles.map { $0.note.trimmingCharacters(in: .whitespacesAndNewlines) })
+    }
+
+    /// The saved templates no account's note uses.
+    private var unusedTemplates: [NoteTemplate] {
+        let used = usedNoteTexts
+        return store.templates.filter { !used.contains($0.text) }
+    }
+
+    private var cleanupConfirmTitle: String {
+        "清理 \(unusedTemplates.count) 条未使用的模板？"
+    }
+
+    private var cleanupConfirmButtonTitle: String {
+        "清理 \(unusedTemplates.count) 条"
+    }
+
+    private var cleanupConfirmMessage: String {
+        let count = unusedTemplates.count
+        if count == 0 {
+            return "所有模板都还有账号的备注在使用。"
+        }
+        let remaining = store.templates.count - count
+        return "有 \(count) 条模板没有任何账号的备注在使用。确认后只删除这些模板，仍被使用的 \(remaining) 条模板、账号备注、资料、设置和 Muse 会话都不会改变。"
     }
 
     /// True while the search narrows the template list.
