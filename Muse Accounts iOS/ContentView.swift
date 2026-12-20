@@ -2135,144 +2135,91 @@ struct ContentView: View {
     }
 
     private var profileOptionsMenu: some View {
-        Menu {
-            Button {
+        AccountListOptionsMenu(
+            layoutToggleTitle: listLayout.toggleTitle,
+            layoutToggleIcon: listLayout.toggleIcon,
+            isGroupingByWorkspace: isGroupingByWorkspace,
+            areAllWorkspaceSectionsCollapsed: areAllWorkspaceSectionsCollapsed,
+            canToggleWorkspaceSections: !workspaceSectionNames.isEmpty,
+            visiblePreviewCount: visiblePreviewCount,
+            visibleAccountsWithNoteCount: visibleAccountsWithNoteCount,
+            syncTitle: SyncClient.storedEmail().map { "云同步（\($0)）" } ?? "云同步",
+            onAddAccount: {
                 Haptics.buttonTap()
                 presentEditor(for: nil)
-            } label: {
-                Label("添加账号", systemImage: "plus")
-            }
-            Button {
+            },
+            onToggleLayout: {
                 Haptics.buttonTap()
                 withAnimation(.easeInOut(duration: 0.25)) {
                     storedListLayout = (listLayout == .list ? ProfileListLayout.grid : .list).rawValue
                 }
-            } label: {
-                Label(listLayout.toggleTitle, systemImage: listLayout.toggleIcon)
-            }
-            Button {
+            },
+            onToggleGrouping: {
                 Haptics.buttonTap()
                 withAnimation(.easeInOut(duration: 0.25)) {
                     isGroupingByWorkspace.toggle()
                 }
-            } label: {
-                Label(
-                    isGroupingByWorkspace ? "取消按编组分类" : "按编组分类",
-                    systemImage: isGroupingByWorkspace ? "folder.badge.minus" : "folder.badge.plus"
-                )
-            }
-            Button {
+            },
+            onToggleAllWorkspaceSections: {
                 Haptics.buttonTap()
                 let shouldExpand = areAllWorkspaceSectionsCollapsed
                 withAnimation(.easeInOut(duration: 0.2)) {
                     setAllWorkspaceSectionsCollapsed(!shouldExpand)
                 }
-            } label: {
-                Label(
-                    areAllWorkspaceSectionsCollapsed ? "全部展开" : "全部折叠",
-                    systemImage: areAllWorkspaceSectionsCollapsed ? "chevron.down" : "chevron.up"
-                )
-            }
-            .disabled(workspaceSectionNames.isEmpty)
-            Button {
+            },
+            onManageWorkspaces: {
                 Haptics.buttonTap()
                 isShowingWorkspaceManager = true
-            } label: {
-                Label("管理编组", systemImage: "folder.badge.gearshape")
-            }
-            Divider()
-            Button {
+            },
+            onOpenSettings: {
                 Haptics.buttonTap()
                 isShowingSettings = true
-            } label: {
-                Label("设置", systemImage: "gearshape")
-            }
-            Divider()
-            Button {
+            },
+            onBeginSelection: {
                 Haptics.buttonTap()
                 beginSelection()
-            } label: {
-                Label("多选账号", systemImage: "checkmark.circle")
-            }
-            Divider()
-            Button(role: .destructive) {
+            },
+            onClearAllPreviews: {
                 Haptics.buttonTap()
                 isShowingClearPreviewsConfirmation = true
-            } label: {
-                Label("清除全部消息预览", systemImage: "eraser")
-            }
-            Button {
-            } label: {
-                Label("当前列表有预览：\(visiblePreviewCount) 个账号", systemImage: "text.bubble")
-            }
-            .disabled(true)
-            Button {
-            } label: {
-                Label("当前列表有备注：\(visibleAccountsWithNoteCount) 个账号", systemImage: "note.text")
-            }
-            .disabled(true)
-            Divider()
-            Button {
+            },
+            onOpenBackgroundSettings: {
                 Haptics.buttonTap()
                 isShowingBackgroundSettings = true
-            } label: {
-                Label("列表背景", systemImage: "photo")
-            }
-            Button {
+            },
+            onOpenTintSettings: {
                 Haptics.buttonTap()
                 isShowingTintSettings = true
-            } label: {
-                Label("色调", systemImage: "paintpalette")
-            }
-            Divider()
-            Button {
+            },
+            onExportBackup: {
                 Haptics.buttonTap()
                 prepareBackupExport()
-            } label: {
-                Label("导出资料", systemImage: "square.and.arrow.up")
-            }
-            Button {
+            },
+            onExportVisibleList: {
                 Haptics.buttonTap()
                 prepareVisibleListExport()
-            } label: {
-                Label("导出当前列表", systemImage: "line.3.horizontal.decrease.circle")
-            }
-            Button {
+            },
+            onExportVisibleNotes: {
                 Haptics.buttonTap()
                 prepareVisibleNotesExport()
-            } label: {
-                Label("导出当前列表备注", systemImage: "square.and.arrow.up")
-            }
-            .disabled(visibleAccountsWithNoteCount == 0)
-            Button {
+            },
+            onShareVisibleNotes: {
                 Haptics.buttonTap()
                 shareVisibleNotes()
-            } label: {
-                Label("分享当前列表备注", systemImage: "square.and.arrow.up")
-            }
-            .disabled(visibleAccountsWithNoteCount == 0)
-            Button {
+            },
+            onShareVisibleList: {
                 Haptics.buttonTap()
                 shareVisibleList()
-            } label: {
-                Label("分享当前列表", systemImage: "square.and.arrow.up.on.square")
-            }
-            Button {
+            },
+            onCopyVisibleList: {
                 Haptics.buttonTap()
                 UIPasteboard.general.string = visibleListText
-            } label: {
-                Label("复制当前列表", systemImage: "list.bullet.clipboard")
-            }
-            Button {
+            },
+            onOpenSync: {
                 Haptics.buttonTap()
                 isShowingSyncSheet = true
-            } label: {
-                Label(
-                    SyncClient.storedEmail().map { "云同步（\($0)）" } ?? "云同步",
-                    systemImage: "arrow.triangle.2.circlepath.icloud"
-                )
-            }
-            Button {
+            },
+            onBackupToICloud: {
                 Haptics.buttonTap()
                 saveToICloud()
                 if ICloudBackup.isAvailable {
@@ -2282,10 +2229,8 @@ struct ContentView: View {
                         ? "已备份到本机钥匙串"
                         : "备份失败"
                 }
-            } label: {
-                Label("备份到 iCloud", systemImage: "icloud.and.arrow.up")
-            }
-            Button {
+            },
+            onRestoreFromICloud: {
                 guard let contents = ICloudBackup.load() ?? KeychainBackup.load(), !contents.profiles.isEmpty else {
                     batchFavoriteMessage = "还没有备份"
                     return
@@ -2312,18 +2257,11 @@ struct ContentView: View {
                 if let settings = contents.settings { applyImportedSettings(settings) }
                 restoreCloudVisitedPages(contents, profiles: restored)
                 batchFavoriteMessage = "已从备份恢复 \(contents.profiles.count) 个账号"
-            } label: {
-                Label("从 iCloud 恢复", systemImage: "icloud.and.arrow.down")
-            }
-            Button {
+            },
+            onImportBackup: {
                 isImportingBackup = true
-            } label: {
-                Label("导入资料", systemImage: "square.and.arrow.down")
             }
-        } label: {
-            Image(systemName: "ellipsis")
-        }
-        .accessibilityLabel("更多选项")
+        )
     }
 
     /// Runs an option after the panel has closed, so a sheet or dialog it opens
@@ -2333,161 +2271,85 @@ struct ContentView: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: action)
     }
 
-    private func optionButton(
-        _ title: String,
-        _ icon: String,
-        destructive: Bool = false,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(role: destructive ? .destructive : nil, action: {
-            Haptics.buttonTap()
-            action()
-        }) {
-            Label(title, systemImage: icon)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 20)
-                .padding(.vertical, 12)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-
     private var profileOptionsPanel: some View {
-        ScrollView {
-            VStack(spacing: 0) {
-                optionButton("添加账号", "plus") {
-                    runAfterOptionsDismiss { presentEditor(for: nil) }
+        AccountListOptionsPanel(
+            layoutToggleTitle: listLayout.toggleTitle,
+            layoutToggleIcon: listLayout.toggleIcon,
+            isGroupingByWorkspace: isGroupingByWorkspace,
+            visibleAccountsWithNoteCount: visibleAccountsWithNoteCount,
+            syncTitle: SyncClient.storedEmail().map { "云同步（\($0)）" } ?? "云同步",
+            onAddAccount: { runAfterOptionsDismiss { presentEditor(for: nil) } },
+            onToggleLayout: {
+                withAnimation(.easeInOut(duration: 0.25)) {
+                    storedListLayout = (listLayout == .list ? ProfileListLayout.grid : .list).rawValue
                 }
-                Divider()
-                optionButton(listLayout.toggleTitle, listLayout.toggleIcon) {
-                    withAnimation(.easeInOut(duration: 0.25)) {
-                        storedListLayout = (listLayout == .list ? ProfileListLayout.grid : .list).rawValue
-                    }
+                isShowingProfileOptions = false
+            },
+            onToggleGrouping: {
+                withAnimation(.easeInOut(duration: 0.25)) {
+                    isGroupingByWorkspace.toggle()
+                }
+                isShowingProfileOptions = false
+            },
+            onManageWorkspaces: { runAfterOptionsDismiss { isShowingWorkspaceManager = true } },
+            onOpenSettings: { runAfterOptionsDismiss { isShowingSettings = true } },
+            onBeginSelection: { runAfterOptionsDismiss { beginSelection() } },
+            onClearAllPreviews: { runAfterOptionsDismiss { isShowingClearPreviewsConfirmation = true } },
+            onOpenBackgroundSettings: { runAfterOptionsDismiss { isShowingBackgroundSettings = true } },
+            onOpenTintSettings: { runAfterOptionsDismiss { isShowingTintSettings = true } },
+            onExportBackup: { runAfterOptionsDismiss { prepareBackupExport() } },
+            onExportVisibleList: { runAfterOptionsDismiss { prepareVisibleListExport() } },
+            onExportVisibleNotes: { runAfterOptionsDismiss { prepareVisibleNotesExport() } },
+            onShareVisibleNotes: { runAfterOptionsDismiss { shareVisibleNotes() } },
+            onShareVisibleList: { runAfterOptionsDismiss { shareVisibleList() } },
+            onCopyVisibleList: {
+                UIPasteboard.general.string = visibleListText
+                isShowingProfileOptions = false
+            },
+            onOpenSync: { runAfterOptionsDismiss { isShowingSyncSheet = true } },
+            onBackupToICloud: {
+                saveToICloud()
+                if ICloudBackup.isAvailable {
+                    batchFavoriteMessage = "已备份到 iCloud"
+                } else {
+                    batchFavoriteMessage = KeychainBackup.load() != nil
+                        ? "已备份到本机钥匙串"
+                        : "备份失败"
+                }
+                isShowingProfileOptions = false
+            },
+            onRestoreFromICloud: {
+                guard let contents = ICloudBackup.load() ?? KeychainBackup.load(), !contents.profiles.isEmpty else {
+                    batchFavoriteMessage = "还没有备份"
                     isShowingProfileOptions = false
+                    return
                 }
-                Divider()
-                optionButton(
-                    isGroupingByWorkspace ? "取消按编组分类" : "按编组分类",
-                    isGroupingByWorkspace ? "folder.badge.minus" : "folder.badge.plus"
-                ) {
-                    withAnimation(.easeInOut(duration: 0.25)) {
-                        isGroupingByWorkspace.toggle()
-                    }
-                    isShowingProfileOptions = false
+                let restored = contents.profiles.map { original in
+                    MuseProfile(
+                        id: UUID(),
+                        name: original.name,
+                        note: original.note,
+                        group: original.group,
+                        isFavorite: original.isFavorite,
+                        hasBeenOpened: original.hasBeenOpened,
+                        lastOpenedAt: original.lastOpenedAt,
+                        avatarData: original.avatarData,
+                        latestMessagePreview: original.latestMessagePreview,
+                        latestMessagePreviewUpdatedAt: original.latestMessagePreviewUpdatedAt,
+                        isMessagePreviewHidden: original.isMessagePreviewHidden,
+                        siteAddress: original.siteAddress,
+                        pinnedAt: original.pinnedAt,
+                        isArchived: original.isArchived
+                    )
                 }
-                Divider()
-                optionButton("管理编组", "folder.badge.gearshape") {
-                    runAfterOptionsDismiss { isShowingWorkspaceManager = true }
-                }
-                Divider()
-                optionButton("设置", "gearshape") {
-                    runAfterOptionsDismiss { isShowingSettings = true }
-                }
-                Divider()
-                optionButton("多选账号", "checkmark.circle") {
-                    runAfterOptionsDismiss { beginSelection() }
-                }
-                Divider()
-                optionButton("清除全部消息预览", "eraser", destructive: true) {
-                    runAfterOptionsDismiss { isShowingClearPreviewsConfirmation = true }
-                }
-                Divider()
-                optionButton("列表背景", "photo") {
-                    runAfterOptionsDismiss { isShowingBackgroundSettings = true }
-                }
-                optionButton("色调", "paintpalette") {
-                    runAfterOptionsDismiss { isShowingTintSettings = true }
-                }
-                Divider()
-                optionButton("导出资料", "square.and.arrow.up") {
-                    runAfterOptionsDismiss { prepareBackupExport() }
-                }
-                Divider()
-                optionButton("导出当前列表", "line.3.horizontal.decrease.circle") {
-                    runAfterOptionsDismiss { prepareVisibleListExport() }
-                }
-                Divider()
-                optionButton("导出当前列表备注", "square.and.arrow.up") {
-                    runAfterOptionsDismiss { prepareVisibleNotesExport() }
-                }
-                .disabled(visibleAccountsWithNoteCount == 0)
-                Divider()
-                optionButton("分享当前列表备注", "square.and.arrow.up") {
-                    runAfterOptionsDismiss { shareVisibleNotes() }
-                }
-                .disabled(visibleAccountsWithNoteCount == 0)
-                Divider()
-                optionButton("分享当前列表", "square.and.arrow.up.on.square") {
-                    runAfterOptionsDismiss { shareVisibleList() }
-                }
-                Divider()
-                optionButton("复制当前列表", "list.bullet.clipboard") {
-                    UIPasteboard.general.string = visibleListText
-                    isShowingProfileOptions = false
-                }
-                Divider()
-                optionButton(
-                    SyncClient.storedEmail().map { "云同步（\($0)）" } ?? "云同步",
-                    "arrow.triangle.2.circlepath.icloud"
-                ) {
-                    runAfterOptionsDismiss { isShowingSyncSheet = true }
-                }
-                Divider()
-                optionButton("备份到 iCloud", "icloud.and.arrow.up") {
-                    saveToICloud()
-                    if ICloudBackup.isAvailable {
-                        batchFavoriteMessage = "已备份到 iCloud"
-                    } else {
-                        batchFavoriteMessage = KeychainBackup.load() != nil
-                            ? "已备份到本机钥匙串"
-                            : "备份失败"
-                    }
-                    isShowingProfileOptions = false
-                }
-                Divider()
-                optionButton("从 iCloud 恢复", "icloud.and.arrow.down") {
-                    guard let contents = ICloudBackup.load() ?? KeychainBackup.load(), !contents.profiles.isEmpty else {
-                        batchFavoriteMessage = "还没有备份"
-                        isShowingProfileOptions = false
-                        return
-                    }
-                    let restored = contents.profiles.map { original in
-                        MuseProfile(
-                            id: UUID(),
-                            name: original.name,
-                            note: original.note,
-                            group: original.group,
-                            isFavorite: original.isFavorite,
-                            hasBeenOpened: original.hasBeenOpened,
-                            lastOpenedAt: original.lastOpenedAt,
-                            avatarData: original.avatarData,
-                            latestMessagePreview: original.latestMessagePreview,
-                            latestMessagePreviewUpdatedAt: original.latestMessagePreviewUpdatedAt,
-                            isMessagePreviewHidden: original.isMessagePreviewHidden,
-                            siteAddress: original.siteAddress,
-                            pinnedAt: original.pinnedAt,
-                            isArchived: original.isArchived
-                        )
-                    }
-                    store.appendImportedProfiles(restored)
-                    if let settings = contents.settings { applyImportedSettings(settings) }
-                    restoreCloudVisitedPages(contents, profiles: restored)
-                    batchFavoriteMessage = "已从备份恢复 \(contents.profiles.count) 个账号"
-                    isShowingProfileOptions = false
-                }
-                Divider()
-                optionButton("导入资料", "square.and.arrow.down") {
-                    runAfterOptionsDismiss { isImportingBackup = true }
-                }
-            }
-            .padding(.vertical, 10)
-        }
-        .glassSurface(cornerRadius: 30)
-        .padding(.horizontal, 18)
-        .padding(.vertical, 28)
-        .presentationDetents([.fraction(0.8)])
-        .presentationBackground(.clear)
-        .presentationDragIndicator(.hidden)
+                store.appendImportedProfiles(restored)
+                if let settings = contents.settings { applyImportedSettings(settings) }
+                restoreCloudVisitedPages(contents, profiles: restored)
+                batchFavoriteMessage = "已从备份恢复 \(contents.profiles.count) 个账号"
+                isShowingProfileOptions = false
+            },
+            onImportBackup: { runAfterOptionsDismiss { isImportingBackup = true } }
+        )
     }
 
     @ViewBuilder
