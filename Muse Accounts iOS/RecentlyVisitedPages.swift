@@ -516,6 +516,9 @@ struct AllVisitedPagesSheet: View {
     /// The plain-text pages of one account being shared.
     @State private var sharedAccountPages = ""
     @State private var isShowingAccountShareSheet = false
+    /// The plain-text pages of one site being shared.
+    @State private var sharedSitePages = ""
+    @State private var isShowingSiteShareSheet = false
     /// The plain-text pages of one account being exported.
     @State private var accountExportDocument = VisitedPagesTextDocument()
     @State private var isExportingAccountPages = false
@@ -893,6 +896,18 @@ struct AllVisitedPagesSheet: View {
                         }
                         if let activeSelectedHost {
                             Divider()
+                            Button {
+                                sharedSitePages = displayedSiteEntries(activeSelectedHost)
+                                    .map { "\($0.accountName)｜\($0.page.displayTitle)｜\($0.page.address)" }
+                                    .joined(separator: "\n")
+                                isShowingSiteShareSheet = true
+                            } label: {
+                                Label(
+                                    "分享此网站的 \(displayedSiteEntries(activeSelectedHost).count) 个页面",
+                                    systemImage: "square.and.arrow.up"
+                                )
+                            }
+                            .disabled(displayedSiteEntries(activeSelectedHost).isEmpty)
                             Button(role: .destructive) {
                                 siteToClear = activeSelectedHost
                                 isShowingClearSiteConfirmation = true
@@ -973,6 +988,9 @@ struct AllVisitedPagesSheet: View {
         }
         .sheet(isPresented: $isShowingAccountShareSheet) {
             ActivityShareSheet(items: [sharedAccountPages])
+        }
+        .sheet(isPresented: $isShowingSiteShareSheet) {
+            ActivityShareSheet(items: [sharedSitePages])
         }
         .fileExporter(
             isPresented: $isExportingAccountPages,
@@ -1081,6 +1099,17 @@ struct AllVisitedPagesSheet: View {
             ordered = newestEntries
         }
         return ordered.filter { $0.profileID == profileID }
+    }
+
+    /// The pages the list currently shows for this site, in display order.
+    private func displayedSiteEntries(_ host: String) -> [AllVisitedPageEntry] {
+        let ordered: [AllVisitedPageEntry]
+        if grouping == .bySite {
+            ordered = siteGroups.flatMap { $0.entries }
+        } else {
+            ordered = newestEntries
+        }
+        return ordered.filter { $0.page.host == host }
     }
 
     /// One plain-text line per shown page of this account: title and address.
