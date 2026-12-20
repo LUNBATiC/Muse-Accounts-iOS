@@ -64,6 +64,14 @@ struct ProfileRowContent: View {
                         .lineLimit(1)
                 }
 
+                if let quotaText = profile.quotaText {
+                    Label(quotaText, systemImage: "gauge.with.dots.needle.33percent")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .accessibilityLabel("额度：\(quotaText)")
+                }
+
                 if profile.note.isEmpty {
                     Text("暂无备注")
                         .font(.caption)

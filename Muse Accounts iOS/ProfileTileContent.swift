@@ -148,6 +148,15 @@ struct ProfileTileContent<MenuContent: View>: View {
                             .accessibilityLabel("网站：\(profile.siteHost)")
                     }
 
+                    if let quotaText = profile.quotaText {
+                        Label(quotaText, systemImage: "gauge.with.dots.needle.33percent")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .multilineTextAlignment(.center)
+                            .accessibilityLabel("额度：\(quotaText)")
+                    }
+
                     ProfilePreviewLine(
                         profile: profile,
                         areMessagePreviewsRevealed: areMessagePreviewsRevealed,

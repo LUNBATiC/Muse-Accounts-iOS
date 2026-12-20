@@ -19,6 +19,10 @@ struct MuseProfile: Identifiable, Codable, Equatable {
     /// card can ask for a fresh sign-in without clearing the saved session.
     var needsReLogin: Bool
 
+    /// 页面上读到的额度／用量那一行，例如「已使用 42%」；读不到时为空。
+    var quotaText: String?
+    var quotaUpdatedAt: Date?
+
     init(
         id: UUID = UUID(),
         name: String,
@@ -34,7 +38,9 @@ struct MuseProfile: Identifiable, Codable, Equatable {
         siteAddress: String = MuseSite.defaultAddress,
         pinnedAt: Date? = nil,
         isArchived: Bool = false,
-        needsReLogin: Bool = false
+        needsReLogin: Bool = false,
+        quotaText: String? = nil,
+        quotaUpdatedAt: Date? = nil
     ) {
         self.id = id
         self.name = name
@@ -51,6 +57,8 @@ struct MuseProfile: Identifiable, Codable, Equatable {
         self.pinnedAt = pinnedAt
         self.isArchived = isArchived
         self.needsReLogin = needsReLogin
+        self.quotaText = quotaText
+        self.quotaUpdatedAt = quotaUpdatedAt
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -69,6 +77,8 @@ struct MuseProfile: Identifiable, Codable, Equatable {
         case pinnedAt
         case isArchived
         case needsReLogin
+        case quotaText
+        case quotaUpdatedAt
     }
 
     init(from decoder: Decoder) throws {
@@ -89,6 +99,8 @@ struct MuseProfile: Identifiable, Codable, Equatable {
         pinnedAt = try container.decodeIfPresent(Date.self, forKey: .pinnedAt)
         isArchived = try container.decodeIfPresent(Bool.self, forKey: .isArchived) ?? false
         needsReLogin = try container.decodeIfPresent(Bool.self, forKey: .needsReLogin) ?? false
+        quotaText = try container.decodeIfPresent(String.self, forKey: .quotaText)
+        quotaUpdatedAt = try container.decodeIfPresent(Date.self, forKey: .quotaUpdatedAt)
     }
 }
 

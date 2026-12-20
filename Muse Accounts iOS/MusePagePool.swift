@@ -64,6 +64,15 @@ final class MusePage {
                 )
             )
         }
+        // 额度／用量那一行只从页面上读，读不到就不发任何东西。
+        userContentController.add(coordinator, name: "quotaInfo")
+        userContentController.addUserScript(
+            WKUserScript(
+                source: MuseQuotaObserver.script(),
+                injectionTime: .atDocumentEnd,
+                forMainFrameOnly: true
+            )
+        )
         configuration.userContentController = userContentController
 
         if #available(iOS 17.0, *) {
@@ -123,6 +132,7 @@ final class MusePage {
         webView.stopLoading()
         coordinator.stopObservingProgress()
         webView.configuration.userContentController.removeScriptMessageHandler(forName: "latestMessage")
+        webView.configuration.userContentController.removeScriptMessageHandler(forName: "quotaInfo")
         webView.navigationDelegate = nil
         webView.uiDelegate = nil
         webView.removeFromSuperview()
@@ -140,6 +150,9 @@ final class MusePagePool {
 
     /// Called when an account's page lands on (or leaves) its sign-in page.
     var onLoginRequired: ((UUID, Bool) -> Void)?
+
+    /// Called when a page shows a quota／usage line the app had not seen yet.
+    var onQuotaCaptured: ((UUID, String) -> Void)?
 
     /// Three chat pages is roughly 200–450MB; more than that and iOS starts killing
     /// processes under memory pressure.

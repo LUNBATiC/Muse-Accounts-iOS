@@ -436,6 +436,19 @@ final class ProfileStore: ObservableObject {
         schedulePreviewPersist()
     }
 
+    /// 记下页面上读到的额度那一行，卡片上就能看到；没变化时不写文件。
+    func updateQuota(_ id: UUID, text: String) {
+        let normalized = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        guard !normalized.isEmpty,
+              let index = profiles.firstIndex(where: { $0.id == id }),
+              profiles[index].quotaText != normalized else {
+            return
+        }
+        profiles[index].quotaText = String(normalized.prefix(60))
+        profiles[index].quotaUpdatedAt = Date()
+        saveProfiles(countsAsContentChange: false)
+    }
+
     /// Coalesces bursts of preview updates so a live Muse page does not rewrite the file repeatedly.
     private func schedulePreviewPersist() {
         pendingPreviewSave?.cancel()

@@ -671,6 +671,9 @@ struct ContentView: View {
             MusePagePool.shared.onLoginRequired = { profileID, needsReLogin in
                 store.setNeedsReLogin(profileID, needsReLogin)
             }
+            MusePagePool.shared.onQuotaCaptured = { profileID, text in
+                store.updateQuota(profileID, text: text)
+            }
             authenticateForLockIfNeeded()
             startSyncRetryMonitor()
             ICloudBackup.refreshAvailability()

@@ -387,6 +387,14 @@ struct MuseWebView: UIViewRepresentable {
             _ userContentController: WKUserContentController,
             didReceive message: WKScriptMessage
         ) {
+            if message.name == "quotaInfo" {
+                guard let text = message.body as? String,
+                      let profileID = page?.profileID else {
+                    return
+                }
+                MusePagePool.shared.onQuotaCaptured?(profileID, text)
+                return
+            }
             guard message.name == "latestMessage",
                   let text = message.body as? String,
                   let profileID = page?.profileID else {
