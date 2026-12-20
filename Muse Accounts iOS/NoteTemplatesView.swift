@@ -15,6 +15,7 @@ struct NoteTemplatesView: View {
     @State private var isShowingNewTemplatePrompt = false
     @State private var templateToRename: NoteTemplate?
     @State private var templateForDetail: NoteTemplate?
+    @State private var templateToDelete: NoteTemplate?
     @State private var draftText = ""
     @State private var exportDocument = VisitedPagesTextDocument()
     @State private var isExporting = false
@@ -55,7 +56,7 @@ struct NoteTemplatesView: View {
                             }
                             .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                                 Button(role: .destructive) {
-                                    store.delete(template.id)
+                                    templateToDelete = template
                                 } label: {
                                     Label("删除", systemImage: "trash")
                                 }
@@ -170,7 +171,45 @@ struct NoteTemplatesView: View {
                     onOpenAccount: onOpenAccount
                 )
             }
+            .confirmationDialog(
+                deleteConfirmTitle,
+                isPresented: Binding(
+                    get: { templateToDelete != nil },
+                    set: { isPresented in
+                        if !isPresented {
+                            templateToDelete = nil
+                        }
+                    }
+                ),
+                titleVisibility: .visible
+            ) {
+                Button("删除", role: .destructive) {
+                    if let template = templateToDelete {
+                        store.delete(template.id)
+                    }
+                    templateToDelete = nil
+                }
+                Button("取消", role: .cancel) {
+                    templateToDelete = nil
+                }
+            } message: {
+                Text(deleteConfirmMessage)
+            }
         }
+    }
+
+    private var deleteConfirmTitle: String {
+        guard let template = templateToDelete else { return "删除模板？" }
+        return "删除模板「\(template.text)」？"
+    }
+
+    private var deleteConfirmMessage: String {
+        guard let template = templateToDelete else { return "" }
+        let count = profiles.filter { matches(template, profile: $0) }.count
+        if count == 0 {
+            return "还没有账号的备注使用这条模板。确认后只删除这条模板，账号备注和使用状态都不会改变。"
+        }
+        return "有 \(count) 个账号的备注正在使用这条模板。确认后只删除这条模板，这些账号的备注、资料、设置、预览和 Muse 会话都不会改变。"
     }
 
     /// True when the account's private note equals the template's text exactly.
