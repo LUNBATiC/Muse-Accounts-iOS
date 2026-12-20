@@ -487,6 +487,9 @@ struct AllVisitedPagesSheet: View {
     /// The site whose saved pages about to be cleared.
     @State private var siteToClear: String?
     @State private var isShowingClearSiteConfirmation = false
+    /// The account whose saved pages are about to be cleared.
+    @State private var accountToClear: UUID?
+    @State private var isShowingClearAccountConfirmation = false
 
     /// The site the list is narrowed to, or nil for all sites.
     private var selectedHost: String? {
@@ -762,6 +765,18 @@ struct AllVisitedPagesSheet: View {
                                 )
                             }
                         }
+                        if let activeSelectedProfileID {
+                            Divider()
+                            Button(role: .destructive) {
+                                accountToClear = activeSelectedProfileID
+                                isShowingClearAccountConfirmation = true
+                            } label: {
+                                Label(
+                                    "清除此账号的 \(accountPageCount(activeSelectedProfileID)) 个页面",
+                                    systemImage: "eraser"
+                                )
+                            }
+                        }
                     } label: {
                         Image(systemName: "person.crop.circle")
                             .foregroundStyle(activeSelectedProfileID == nil ? Color.primary : Color.accentColor)
@@ -907,7 +922,53 @@ struct AllVisitedPagesSheet: View {
         } message: {
             Text(clearSiteConfirmMessage)
         }
+        .confirmationDialog(
+            "清除 \(accountName(for: accountToClear)) 的页面？",
+            isPresented: $isShowingClearAccountConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button(clearAccountButtonTitle, role: .destructive) {
+                clearAccountToConfirm()
+            }
+            Button("取消", role: .cancel) {
+                accountToClear = nil
+            }
+        } message: {
+            Text(clearAccountConfirmMessage)
+        }
         .presentationDetents([.medium, .large])
+    }
+
+    /// The name of the account with this id, when it still exists.
+    private func accountName(for profileID: UUID?) -> String {
+        guard let profileID else { return "" }
+        return profiles.first { $0.id == profileID }?.name ?? ""
+    }
+
+    /// How many saved pages this account has across every site.
+    private func accountPageCount(_ profileID: UUID) -> Int {
+        visitedPageStore.pages(for: profileID).count
+    }
+
+    private var clearAccountButtonTitle: String {
+        "清除 \(accountToClear.map { accountPageCount($0) } ?? 0) 个页面"
+    }
+
+    private var clearAccountConfirmMessage: String {
+        guard let profileID = accountToClear else { return "" }
+        let count = accountPageCount(profileID)
+        let name = accountName(for: profileID)
+        return "将从所有网站里移除「\(name)」的 \(count) 个已保存页面；其他账号的页面及其顺序保持不变，账号本身、资料、设置、预览、会话和其他账号的已保存页面都不会改变。"
+    }
+
+    /// Clears only this account's saved pages, leaving every other account as it is.
+    private func clearAccountToConfirm() {
+        guard let profileID = accountToClear else { return }
+        visitedPageStore.clear(profileID: profileID)
+        accountToClear = nil
+        if selectedProfileID == profileID {
+            selectedProfileID = nil
+        }
     }
 
     /// How many pages this site has saved across every account.
