@@ -683,6 +683,8 @@ struct MuseAccountView: View {
             }
         }
         .toolbar(.hidden, for: .navigationBar)
+        // 键盘弹出时不压缩网页高度，网页自己滚动到输入框，不会跳回页面顶部。
+        .ignoresSafeArea(.keyboard, edges: .bottom)
         .onAppear {
             statusControls = page.controls
             page.onBack = { dismiss() }
