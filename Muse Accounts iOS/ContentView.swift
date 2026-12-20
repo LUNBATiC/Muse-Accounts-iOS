@@ -1145,6 +1145,17 @@ struct ContentView: View {
                 }
             }
         }
+        .overlay {
+            if isHidingInSwitcher {
+                switcherCover
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+            isHidingInSwitcher = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            isHidingInSwitcher = false
+        }
     }
 
     private func switchShellTab(to tab: AppShellTab) {
@@ -1985,30 +1996,26 @@ struct ContentView: View {
             Text("本地账号从 \(lastKnownProfileCount) 个变成 \(store.profileCount) 个，可能误删了账号。上传会用本地列表覆盖云端备份。")
         }
         .tint(AppTint.activeColor)
-        .overlay {
-            if isHidingInSwitcher {
-                ZStack {
-                    Color(red: 0.045, green: 0.045, blue: 0.055)
-                        .ignoresSafeArea()
-                    LockBackgroundImage(slot: .switcher)
-                    VStack(spacing: 12) {
-                        Image(systemName: "lock.fill")
-                            .font(.title)
-                            .foregroundStyle(.secondary)
-                        Text("Muse Turbo")
-                            .font(.headline)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .transition(.opacity)
+    }
+
+    /// 切到后台／应用切换器时盖住整个界面，连底部导航一起藏起来。
+    private var switcherCover: some View {
+        ZStack {
+            Color(red: 0.045, green: 0.045, blue: 0.055)
+                .ignoresSafeArea()
+            LockBackgroundImage(slot: .switcher)
+            VStack(spacing: 12) {
+                Image(systemName: "lock.fill")
+                    .font(.title)
+                    .foregroundStyle(.secondary)
+                Text("Muse Turbo")
+                    .font(.headline)
+                    .foregroundStyle(.secondary)
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
-            isHidingInSwitcher = true
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
-            isHidingInSwitcher = false
-        }
+        .ignoresSafeArea()
+        .transition(.opacity)
+        .allowsHitTesting(false)
     }
 
     private var accountListMoreDialogs: some View {
