@@ -170,7 +170,9 @@ struct ProfileSummaryMenuItems: View {
 struct BatchNoteMenuItems: View {
     let hasSelection: Bool
     let accountsWithNoteCount: Int
+    let hasNoteTemplates: Bool
     let onSet: () -> Void
+    let onApplyTemplate: () -> Void
     let onExport: () -> Void
     let onShare: () -> Void
     let onClear: () -> Void
@@ -183,6 +185,13 @@ struct BatchNoteMenuItems: View {
             Label("设置备注", systemImage: "note.text")
         }
         .disabled(!hasSelection)
+        Button {
+            Haptics.buttonTap()
+            onApplyTemplate()
+        } label: {
+            Label("套用备注模板", systemImage: "note.text.badge.plus")
+        }
+        .disabled(!hasSelection || !hasNoteTemplates)
         Button {
             Haptics.buttonTap()
             onExport()

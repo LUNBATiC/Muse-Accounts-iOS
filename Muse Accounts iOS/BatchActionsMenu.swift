@@ -10,6 +10,7 @@ struct BatchActionsMenu: View {
     let shouldUnarchiveSelection: Bool
     let accountsWithNoteCount: Int
     let accountsWithVisitedPagesCount: Int
+    let hasNoteTemplates: Bool
     let onPin: () -> Void
     let onArchive: () -> Void
     let onMoveToWorkspace: () -> Void
@@ -17,6 +18,7 @@ struct BatchActionsMenu: View {
     let onCopySiteAddresses: () -> Void
     let onSetWebsite: () -> Void
     let onSetNote: () -> Void
+    let onApplyNoteTemplate: () -> Void
     let onExportNotes: () -> Void
     let onShareNotes: () -> Void
     let onClearNotes: () -> Void
@@ -77,7 +79,9 @@ struct BatchActionsMenu: View {
                 BatchNoteMenuItems(
                     hasSelection: hasSelection,
                     accountsWithNoteCount: accountsWithNoteCount,
+                    hasNoteTemplates: hasNoteTemplates,
                     onSet: onSetNote,
+                    onApplyTemplate: onApplyNoteTemplate,
                     onExport: onExportNotes,
                     onShare: onShareNotes,
                     onClear: onClearNotes

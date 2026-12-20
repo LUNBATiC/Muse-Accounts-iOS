@@ -85,6 +85,7 @@ struct ContentView: View {
     @State private var batchWebsiteAddress = ""
     @State private var isShowingBatchNotePrompt = false
     @State private var batchNoteText = ""
+    @State private var isShowingBatchTemplatePicker = false
     @State private var profileToDelete: MuseProfile?
     @State private var isShowingDeleteConfirmation = false
     @State private var profileToClearSession: MuseProfile?
@@ -861,6 +862,20 @@ struct ContentView: View {
                 onApply: { applyBatchNote() }
             )
         )
+        .confirmationDialog(
+            "选择备注模板",
+            isPresented: $isShowingBatchTemplatePicker,
+            titleVisibility: .visible
+        ) {
+            ForEach(noteTemplates.templates) { template in
+                Button(template.text) {
+                    applyBatchNoteTemplate(template)
+                }
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("会把所选的 \(selectedProfileIDs.count) 个账号的私有备注一次设为所选模板的文字；名称、工作区、收藏、头像、置顶和归档状态、消息预览、最近访问页面、最近打开时间和 Muse 会话都会保留。")
+        }
     }
 
     private var autoLockDelay: PrivacyAutoLockDelay {
@@ -2751,6 +2766,7 @@ struct ContentView: View {
                 shouldUnarchiveSelection: shouldUnarchiveSelection,
                 accountsWithNoteCount: selectedAccountsWithNoteCount,
                 accountsWithVisitedPagesCount: selectedAccountsWithVisitedPagesCount,
+                hasNoteTemplates: !noteTemplates.templates.isEmpty,
                 onPin: { applyBatchPin() },
                 onArchive: { applyBatchArchive() },
                 onMoveToWorkspace: {
@@ -2767,6 +2783,7 @@ struct ContentView: View {
                     batchNoteText = ""
                     isShowingBatchNotePrompt = true
                 },
+                onApplyNoteTemplate: { isShowingBatchTemplatePicker = true },
                 onExportNotes: { prepareSelectedNotesExport() },
                 onShareNotes: { shareSelectedNotes() },
                 onClearNotes: { isShowingBatchNoteClearConfirmation = true },
@@ -2918,6 +2935,16 @@ struct ContentView: View {
         batchNoteText = ""
         endSelection()
         batchFavoriteMessage = "已将 \(count) 个账号的备注设为同一条"
+    }
+
+    /// Sets one saved note template's text as the private note of every selected
+    /// account at once, leaving everything else as it is and clearing the selection.
+    private func applyBatchNoteTemplate(_ template: NoteTemplate) {
+        let count = selectedProfileIDs.count
+        guard count > 0 else { return }
+        store.setNote(selectedProfileIDs, note: template.text)
+        endSelection()
+        batchFavoriteMessage = "已将 \(count) 个账号的备注套用为所选模板"
     }
 
     /// Every selected account's private note, one line per account, line breaks flattened.
