@@ -16,6 +16,7 @@ struct NoteTemplatesView: View {
     @State private var templateToRename: NoteTemplate?
     @State private var templateForDetail: NoteTemplate?
     @State private var templateToDelete: NoteTemplate?
+    @State private var isShowingUsage = false
     @State private var draftText = ""
     @State private var exportDocument = VisitedPagesTextDocument()
     @State private var isExporting = false
@@ -77,6 +78,14 @@ struct NoteTemplatesView: View {
             .navigationTitle("备注模板")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        isShowingUsage = true
+                    } label: {
+                        Image(systemName: "chart.bar")
+                    }
+                    .accessibilityLabel("查看模板使用情况")
+                }
                 ToolbarItem(placement: .topBarLeading) {
                     Button {
                         draftText = ""
@@ -177,6 +186,9 @@ struct NoteTemplatesView: View {
                     profiles: profiles.filter { matches(template, profile: $0) },
                     onOpenAccount: onOpenAccount
                 )
+            }
+            .sheet(isPresented: $isShowingUsage) {
+                NoteTemplateUsageView(profiles: profiles, onOpenAccount: onOpenAccount)
             }
             .confirmationDialog(
                 deleteConfirmTitle,
