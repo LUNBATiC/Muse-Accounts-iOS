@@ -31,6 +31,8 @@ struct AppSettingsBackup: Codable {
     let noteTemplateUsageScope: String?
     /// The 模板使用情况 sheet's sort order, if one was saved.
     let noteTemplateUsageSort: String?
+    /// The 模板详情 sheet's sort order, if one was saved.
+    let noteTemplateDetailSort: String?
     /// The WebDAV folder address, if one was configured.
     let webdavFolderURL: String?
     /// The WebDAV username, if one was configured.

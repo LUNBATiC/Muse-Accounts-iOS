@@ -3762,6 +3762,7 @@ struct ContentView: View {
             noteTemplateSort: UserDefaults.standard.string(forKey: NoteTemplateSortOrder.storageKey),
             noteTemplateUsageScope: UserDefaults.standard.string(forKey: NoteTemplateUsageScope.storageKey),
             noteTemplateUsageSort: UserDefaults.standard.string(forKey: NoteTemplateUsageSort.storageKey),
+            noteTemplateDetailSort: UserDefaults.standard.string(forKey: NoteTemplateDetailSort.storageKey),
             webdavFolderURL: webdavFolder.isEmpty ? nil : webdavFolder,
             webdavUsername: webdavUsername.isEmpty ? nil : webdavUsername,
             webdavFilename: webdavFolder.isEmpty ? nil : WebDAVSettings.filename,
@@ -3833,6 +3834,9 @@ struct ContentView: View {
         }
         if let value = settings.noteTemplateUsageSort, NoteTemplateUsageSort(rawValue: value) != nil {
             UserDefaults.standard.set(value, forKey: NoteTemplateUsageSort.storageKey)
+        }
+        if let value = settings.noteTemplateDetailSort, NoteTemplateDetailSort(rawValue: value) != nil {
+            UserDefaults.standard.set(value, forKey: NoteTemplateDetailSort.storageKey)
         }
         if let value = settings.webdavFolderURL {
             WebDAVSettings.folder = value
