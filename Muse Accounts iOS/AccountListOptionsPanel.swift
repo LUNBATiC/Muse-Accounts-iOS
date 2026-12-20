@@ -7,6 +7,7 @@ struct AccountListOptionsPanel: View {
     let isGroupingByWorkspace: Bool
     let visibleAccountsWithNoteCount: Int
     let canExportTemplateNotes: Bool
+    let canShareTemplateNotes: Bool
     let syncTitle: String
     let onAddAccount: () -> Void
     let onToggleLayout: () -> Void
@@ -21,6 +22,7 @@ struct AccountListOptionsPanel: View {
     let onExportVisibleList: () -> Void
     let onExportVisibleNotes: () -> Void
     let onExportTemplateNotes: () -> Void
+    let onShareTemplateNotes: () -> Void
     let onShareVisibleNotes: () -> Void
     let onShareVisibleList: () -> Void
     let onCopyVisibleList: () -> Void
@@ -62,6 +64,9 @@ struct AccountListOptionsPanel: View {
                 Divider()
                 optionButton("按备注模板导出", "note.text.badge.plus", action: onExportTemplateNotes)
                     .disabled(!canExportTemplateNotes)
+                Divider()
+                optionButton("按备注模板分享", "square.and.arrow.up", action: onShareTemplateNotes)
+                    .disabled(!canShareTemplateNotes)
                 Divider()
                 optionButton("分享当前列表备注", "square.and.arrow.up", action: onShareVisibleNotes)
                     .disabled(visibleAccountsWithNoteCount == 0)

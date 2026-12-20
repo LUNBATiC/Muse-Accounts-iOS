@@ -13,6 +13,7 @@ struct AccountListOptionsMenu: View {
     let visiblePreviewCount: Int
     let visibleAccountsWithNoteCount: Int
     let canExportTemplateNotes: Bool
+    let canShareTemplateNotes: Bool
     let syncTitle: String
     let onAddAccount: () -> Void
     let onToggleLayout: () -> Void
@@ -28,6 +29,7 @@ struct AccountListOptionsMenu: View {
     let onExportVisibleList: () -> Void
     let onExportVisibleNotes: () -> Void
     let onExportTemplateNotes: () -> Void
+    let onShareTemplateNotes: () -> Void
     let onShareVisibleNotes: () -> Void
     let onShareVisibleList: () -> Void
     let onCopyVisibleList: () -> Void
@@ -104,6 +106,10 @@ struct AccountListOptionsMenu: View {
                 Label("按备注模板导出", systemImage: "note.text.badge.plus")
             }
             .disabled(!canExportTemplateNotes)
+            Button(action: onShareTemplateNotes) {
+                Label("按备注模板分享", systemImage: "square.and.arrow.up")
+            }
+            .disabled(!canShareTemplateNotes)
             Button(action: onShareVisibleNotes) {
                 Label("分享当前列表备注", systemImage: "square.and.arrow.up")
             }

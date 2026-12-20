@@ -51,6 +51,7 @@ struct ContentView: View {
     @State private var notesExportFilename = "Muse-Accounts-Selected-Notes"
     @State private var isExportingNotes = false
     @State private var isShowingTemplateExportPicker = false
+    @State private var isShowingTemplateSharePicker = false
     @State private var templateExportNoticeTitle = ""
     @State private var templateExportNoticeMessage = ""
     @State private var isShowingTemplateExportNotice = false
@@ -821,6 +822,20 @@ struct ContentView: View {
             Button("好", role: .cancel) {}
         } message: {
             Text(templateExportNoticeMessage)
+        }
+        .confirmationDialog(
+            "按备注模板分享账号",
+            isPresented: $isShowingTemplateSharePicker,
+            titleVisibility: .visible
+        ) {
+            ForEach(noteTemplates.templates) { template in
+                Button(template.text) {
+                    shareAccounts(matching: template)
+                }
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("会用系统分享面板以纯文本分享备注文字与所选模板完全相同的账号，每行先账号名再备注；账号、资料和 Muse 会话都保持不变。")
         }
         .sheet(isPresented: $isShowingShareSheet) {
             ActivityShareSheet(items: [shareSummaryText])
@@ -2465,6 +2480,7 @@ struct ContentView: View {
             visiblePreviewCount: visiblePreviewCount,
             visibleAccountsWithNoteCount: visibleAccountsWithNoteCount,
             canExportTemplateNotes: !noteTemplates.templates.isEmpty,
+            canShareTemplateNotes: !noteTemplates.templates.isEmpty,
             syncTitle: SyncClient.storedEmail().map { "云同步（\($0)）" } ?? "云同步",
             onAddAccount: {
                 Haptics.buttonTap()
@@ -2528,6 +2544,10 @@ struct ContentView: View {
             onExportTemplateNotes: {
                 Haptics.buttonTap()
                 isShowingTemplateExportPicker = true
+            },
+            onShareTemplateNotes: {
+                Haptics.buttonTap()
+                isShowingTemplateSharePicker = true
             },
             onShareVisibleNotes: {
                 Haptics.buttonTap()
@@ -2604,6 +2624,7 @@ struct ContentView: View {
             isGroupingByWorkspace: isGroupingByWorkspace,
             visibleAccountsWithNoteCount: visibleAccountsWithNoteCount,
             canExportTemplateNotes: !noteTemplates.templates.isEmpty,
+            canShareTemplateNotes: !noteTemplates.templates.isEmpty,
             syncTitle: SyncClient.storedEmail().map { "云同步（\($0)）" } ?? "云同步",
             onAddAccount: { runAfterOptionsDismiss { presentEditor(for: nil) } },
             onToggleLayout: {
@@ -2628,6 +2649,7 @@ struct ContentView: View {
             onExportVisibleList: { runAfterOptionsDismiss { prepareVisibleListExport() } },
             onExportVisibleNotes: { runAfterOptionsDismiss { prepareVisibleNotesExport() } },
             onExportTemplateNotes: { runAfterOptionsDismiss { isShowingTemplateExportPicker = true } },
+            onShareTemplateNotes: { runAfterOptionsDismiss { isShowingTemplateSharePicker = true } },
             onShareVisibleNotes: { runAfterOptionsDismiss { shareVisibleNotes() } },
             onShareVisibleList: { runAfterOptionsDismiss { shareVisibleList() } },
             onCopyVisibleList: {
@@ -3917,6 +3939,31 @@ struct ContentView: View {
         notesExportDocument = VisitedPagesTextDocument(text: text)
         notesExportFilename = "Muse-Accounts-Template-Notes"
         isExportingNotes = true
+    }
+
+    /// Shares the accounts whose private note equals one saved template exactly,
+    /// as plain text with the account name and note on each line. When no account
+    /// matches, a short notice says so and nothing is shared.
+    private func shareAccounts(matching template: NoteTemplate) {
+        let matching = store.profiles.filter {
+            $0.note.trimmingCharacters(in: .whitespacesAndNewlines) == template.text
+        }
+        guard !matching.isEmpty else {
+            templateExportNoticeTitle = "没有匹配的账号"
+            templateExportNoticeMessage = "还没有账号的备注与「\(template.text)」完全相同，因此没有可分享的内容。账号、资料、设置和 Muse 会话都保持不变。"
+            isShowingTemplateExportNotice = true
+            return
+        }
+        shareSummaryText = matching.map { profile in
+            let note = profile.note
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .replacingOccurrences(of: "\r\n", with: " ")
+                .replacingOccurrences(of: "\r", with: " ")
+                .replacingOccurrences(of: "\n", with: " ")
+            return "\(profile.name)｜\(note)"
+        }
+        .joined(separator: "\n")
+        isShowingShareSheet = true
     }
 
     private func sanitizedFilename(_ name: String) -> String {
