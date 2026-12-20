@@ -83,11 +83,7 @@ struct AppIconSettingsView: View {
 
     @ViewBuilder
     private func iconPreview(_ choice: AppIconChoice) -> some View {
-        if let name = choice.alternateIconName, let image = UIImage(named: name) {
-            Image(uiImage: image)
-                .resizable()
-                .scaledToFill()
-        } else if choice == .bluePurple, let image = UIImage(named: "AppIcon") {
+        if let image = UIImage(named: choice.previewName) {
             Image(uiImage: image)
                 .resizable()
                 .scaledToFill()

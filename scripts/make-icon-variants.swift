@@ -114,6 +114,50 @@ func writeIconSet(_ name: String, _ image: CGImage) {
         atomically: true,
         encoding: .utf8
     )
+    writePreview(name, image)
+}
+
+/// A small copy for the in-app icon picker: app icon sets are not loaded by
+/// `UIImage(named:)`, so the picker reads these ordinary images instead.
+func writePreview(_ name: String, _ image: CGImage) {
+    let previewSide = 180
+    guard let context = CGContext(
+        data: nil,
+        width: previewSide,
+        height: previewSide,
+        bitsPerComponent: 8,
+        bytesPerRow: 0,
+        space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+    ) else { return }
+    context.interpolationQuality = .high
+    context.draw(image, in: CGRect(x: 0, y: 0, width: previewSide, height: previewSide))
+    guard let scaled = context.makeImage() else { return }
+
+    let lookSet = assets.appendingPathComponent("IconLook-\(name).imageset", isDirectory: true)
+    try? FileManager.default.createDirectory(at: lookSet, withIntermediateDirectories: true)
+    write(scaled, to: lookSet.appendingPathComponent("IconLook-\(name).png"))
+
+    let contents = """
+    {
+      "images" : [
+        {
+          "filename" : "IconLook-\(name).png",
+          "idiom" : "universal"
+        }
+      ],
+      "info" : {
+        "author" : "xcode",
+        "version" : 1
+      }
+    }
+
+    """
+    try? contents.write(
+        to: lookSet.appendingPathComponent("Contents.json"),
+        atomically: true,
+        encoding: .utf8
+    )
 }
 
 func colourised(_ red: CGFloat, _ green: CGFloat, _ blue: CGFloat) -> CIImage? {
@@ -140,15 +184,15 @@ func glossed(_ colour: CIImage) -> CIImage? {
             kCIInputImageKey: brightness
         ])?.outputImage,
         let sheen = CIFilter(name: "CILinearGradient", parameters: [
-            "inputPoint0": CIVector(x: side * 0.18, y: side * 0.92),
+            "inputPoint0": CIVector(x: CGFloat(side) * 0.18, y: CGFloat(side) * 0.92),
             "inputColor0": CIColor(red: 1, green: 1, blue: 1, alpha: 0.55),
-            "inputPoint1": CIVector(x: side * 0.82, y: side * 0.18),
+            "inputPoint1": CIVector(x: CGFloat(side) * 0.82, y: CGFloat(side) * 0.18),
             "inputColor1": CIColor(red: 1, green: 1, blue: 1, alpha: 0)
         ])?.outputImage,
         let shade = CIFilter(name: "CILinearGradient", parameters: [
-            "inputPoint0": CIVector(x: side * 0.82, y: side * 0.92),
+            "inputPoint0": CIVector(x: CGFloat(side) * 0.82, y: CGFloat(side) * 0.92),
             "inputColor0": CIColor(red: 0, green: 0, blue: 0, alpha: 0),
-            "inputPoint1": CIVector(x: side * 0.18, y: side * 0.08),
+            "inputPoint1": CIVector(x: CGFloat(side) * 0.18, y: CGFloat(side) * 0.08),
             "inputColor1": CIColor(red: 0, green: 0, blue: 0, alpha: 0.32)
         ])?.outputImage,
         let lit = CIFilter(name: "CIBlendWithMask", parameters: [
@@ -203,5 +247,7 @@ for icon in icons {
     }
     writeIconSet(icon.name, cgOutput)
 }
+
+writePreview("default", cgSource)
 
 print("Generated icon variants and alternate tone icons")

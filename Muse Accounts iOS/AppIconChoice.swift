@@ -59,6 +59,11 @@ enum AppIconChoice: String, CaseIterable, Identifiable {
         }
     }
 
+    /// 图标选择器里显示的预览图名字。
+    var previewName: String {
+        "IconLook-\(self == .bluePurple ? "default" : rawValue)"
+    }
+
     /// 资源目录里的图标集名字；nil 表示 App 自带的默认图标。
     var alternateIconName: String? {
         self == .bluePurple ? nil : "AppIcon-\(rawValue)"
