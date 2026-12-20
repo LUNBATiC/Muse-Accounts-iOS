@@ -490,6 +490,9 @@ struct AllVisitedPagesSheet: View {
     /// The account whose saved pages are about to be cleared.
     @State private var accountToClear: UUID?
     @State private var isShowingClearAccountConfirmation = false
+    /// The plain-text pages of one account being shared.
+    @State private var sharedAccountPages = ""
+    @State private var isShowingAccountShareSheet = false
 
     /// The site the list is narrowed to, or nil for all sites.
     private var selectedHost: String? {
@@ -767,6 +770,16 @@ struct AllVisitedPagesSheet: View {
                         }
                         if let activeSelectedProfileID {
                             Divider()
+                            Button {
+                                sharedAccountPages = accountShareText(activeSelectedProfileID)
+                                isShowingAccountShareSheet = true
+                            } label: {
+                                Label(
+                                    "分享此账号的 \(accountPageCount(activeSelectedProfileID)) 个页面",
+                                    systemImage: "square.and.arrow.up"
+                                )
+                            }
+                            .disabled(accountPageCount(activeSelectedProfileID) == 0)
                             Button(role: .destructive) {
                                 accountToClear = activeSelectedProfileID
                                 isShowingClearAccountConfirmation = true
@@ -888,6 +901,9 @@ struct AllVisitedPagesSheet: View {
         .sheet(isPresented: $isShowingShareSheet) {
             ActivityShareSheet(items: [shareText])
         }
+        .sheet(isPresented: $isShowingAccountShareSheet) {
+            ActivityShareSheet(items: [sharedAccountPages])
+        }
         .fileExporter(
             isPresented: $isExporting,
             document: exportDocument,
@@ -948,6 +964,36 @@ struct AllVisitedPagesSheet: View {
     /// How many saved pages this account has across every site.
     private func accountPageCount(_ profileID: UUID) -> Int {
         visitedPageStore.pages(for: profileID).count
+    }
+
+    /// This account's saved pages in the order the list shows them.
+    private func accountEntries(_ profileID: UUID) -> [AllVisitedPageEntry] {
+        let entries = allEntries.filter { $0.profileID == profileID }
+        if grouping == .bySite {
+            return entries.sorted { first, second in
+                let hostOrder = first.page.host.localizedStandardCompare(second.page.host)
+                if hostOrder != .orderedSame {
+                    return hostOrder == .orderedAscending
+                }
+                if first.page.visitedAt != second.page.visitedAt {
+                    return first.page.visitedAt > second.page.visitedAt
+                }
+                return first.accountName.localizedStandardCompare(second.accountName) == .orderedAscending
+            }
+        }
+        return entries.sorted { first, second in
+            if first.page.visitedAt != second.page.visitedAt {
+                return first.page.visitedAt > second.page.visitedAt
+            }
+            return first.accountName.localizedStandardCompare(second.accountName) == .orderedAscending
+        }
+    }
+
+    /// One plain-text line per saved page of this account: title and address.
+    private func accountShareText(_ profileID: UUID) -> String {
+        accountEntries(profileID)
+            .map { "\($0.page.displayTitle)｜\($0.page.address)" }
+            .joined(separator: "\n")
     }
 
     private var clearAccountButtonTitle: String {
