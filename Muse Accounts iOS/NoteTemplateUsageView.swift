@@ -14,29 +14,48 @@ struct NoteTemplateUsageView: View {
     @State private var templateForDetail: NoteTemplate?
     @State private var searchText = ""
     @AppStorage(NoteTemplateUsageScope.storageKey) private var storedScope = NoteTemplateUsageScope.all.rawValue
+    @AppStorage(NoteTemplateUsageSort.storageKey) private var storedSort = NoteTemplateUsageSort.mostUsed.rawValue
     @State private var exportDocument = VisitedPagesTextDocument()
     @State private var isExporting = false
     @State private var isShowingShareSheet = false
     @State private var isShowingCopiedNotice = false
     @State private var copiedNoticeToken: UUID?
 
-    /// Every template with how many accounts' note matches it, busiest first.
+    /// Every template with how many accounts' note matches it, in the chosen order.
     private var usage: [(template: NoteTemplate, count: Int)] {
-        store.templates
-            .map { template in
+        let entries: [(index: Int, template: NoteTemplate, count: Int)] =
+            Array(store.templates.enumerated()).map { index, template in
                 let count = profiles.filter {
                     $0.note.trimmingCharacters(in: .whitespacesAndNewlines) == template.text
                 }.count
-                return (template, count)
+                return (index, template, count)
             }
-            .enumerated()
-            .sorted { first, second in
-                if first.element.count != second.element.count {
-                    return first.element.count > second.element.count
+        switch sortOrder {
+        case .mostUsed:
+            return entries
+                .sorted { first, second in
+                    if first.count != second.count {
+                        return first.count > second.count
+                    }
+                    return first.index < second.index
                 }
-                return first.offset < second.offset
-            }
-            .map { $0.element }
+                .map { (template: $0.template, count: $0.count) }
+        case .name:
+            let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]
+            return entries
+                .sorted { first, second in
+                    switch first.template.text
+                        .compare(second.template.text, options: options) {
+                    case .orderedAscending:
+                        return true
+                    case .orderedDescending:
+                        return false
+                    case .orderedSame:
+                        return first.index < second.index
+                    }
+                }
+                .map { (template: $0.template, count: $0.count) }
+        }
     }
 
     private var inUseCount: Int {
@@ -57,6 +76,18 @@ struct NoteTemplateUsageView: View {
         Binding(
             get: { scope },
             set: { storedScope = $0.rawValue }
+        )
+    }
+
+    /// The saved sort order, restored when the sheet opens again.
+    private var sortOrder: NoteTemplateUsageSort {
+        NoteTemplateUsageSort(rawValue: storedSort) ?? .mostUsed
+    }
+
+    private var sortOrderBinding: Binding<NoteTemplateUsageSort> {
+        Binding(
+            get: { sortOrder },
+            set: { storedSort = $0.rawValue }
         )
     }
 
@@ -96,6 +127,17 @@ struct NoteTemplateUsageView: View {
                     if scope != .all {
                         Text("当前显示 \(shownUsage.count) 条模板（共 \(store.templates.count) 条）。筛选只影响列表显示，模板、账号备注和 Muse 会话不会改变。")
                     }
+                }
+
+                Section {
+                    Picker("排序方式", selection: sortOrderBinding) {
+                        ForEach(NoteTemplateUsageSort.allCases) { option in
+                            Text(option.title).tag(option)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                } footer: {
+                    Text("使用最多优先按使用它的账号数从多到少排列；名称 A–Z 按模板文字排序。排序只影响列表顺序，模板、账号备注和 Muse 会话不会改变。")
                 }
 
                 Section {
@@ -309,6 +351,26 @@ struct NoteTemplateUsageView: View {
     private func fraction(for count: Int) -> CGFloat {
         guard !profiles.isEmpty else { return 0 }
         return min(1, CGFloat(count) / CGFloat(profiles.count))
+    }
+}
+
+/// How the usage sheet orders its templates: busiest first, or by the
+/// template's text from A to Z.
+enum NoteTemplateUsageSort: String, CaseIterable, Identifiable {
+    case mostUsed
+    case name
+
+    static let storageKey = "muse-accounts:ios:template-usage-sort:v1"
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .mostUsed:
+            return "使用最多优先"
+        case .name:
+            return "名称 A–Z"
+        }
     }
 }
 
