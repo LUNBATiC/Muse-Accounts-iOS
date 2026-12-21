@@ -275,6 +275,11 @@ struct AccountListSettingsView: View {
         accountProfiles.filter(\.hasBeenOpened).count
     }
 
+    /// How many saved accounts have never been opened.
+    private var neverOpenedAccountCount: Int {
+        accountProfiles.filter { !$0.hasBeenOpened }.count
+    }
+
     /// Every opened record, one line per account: the account name, whether it
     /// was opened and when. Accounts with no record are skipped.
     private var allOpenedRecordsText: String {
@@ -511,6 +516,7 @@ struct AccountListSettingsView: View {
                     Text("现在有 \(accountsWithNoteCount) 个账号保存了备注。")
                     Text("现在有 \(archivedAccountCount) 个账号已归档。")
                     Text("现在有 \(openedAccountCount) 个账号已打开过。")
+                    Text("现在有 \(neverOpenedAccountCount) 个账号从未打开过。")
                     Text("现在有 \(accountsWithQuotaCount) 个账号保存了用量记录。")
                     if let newestQuotaAt {
                         Text("最近一次读入或刷新用量是在 \(newestQuotaAt, style: .relative)。")
