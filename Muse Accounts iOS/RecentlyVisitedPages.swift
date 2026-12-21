@@ -692,6 +692,9 @@ struct AllVisitedPagesSheet: View {
                 AllVisitedSiteGroup(
                     host: host,
                     entries: entries.sorted { first, second in
+                        let firstPinned = first.page.pinnedAt != nil
+                        let secondPinned = second.page.pinnedAt != nil
+                        if firstPinned != secondPinned { return firstPinned }
                         if first.page.visitedAt != second.page.visitedAt {
                             return first.page.visitedAt > second.page.visitedAt
                         }
@@ -702,9 +705,13 @@ struct AllVisitedPagesSheet: View {
             .sorted { $0.host.localizedStandardCompare($1.host) == .orderedAscending }
     }
 
-    /// Every filtered page together, newest first, without any site sections.
+    /// Every filtered page together, pinned pages first, then newest first,
+    /// without any site sections.
     private var newestEntries: [AllVisitedPageEntry] {
         filteredEntries.sorted { first, second in
+            let firstPinned = first.page.pinnedAt != nil
+            let secondPinned = second.page.pinnedAt != nil
+            if firstPinned != secondPinned { return firstPinned }
             if first.page.visitedAt != second.page.visitedAt {
                 return first.page.visitedAt > second.page.visitedAt
             }
@@ -712,9 +719,10 @@ struct AllVisitedPagesSheet: View {
         }
     }
 
-    /// One saved page: opens it, and offers copying its address.
+    /// One saved page: opens it, pins it above the account's pages, and offers
+    /// copying its address.
     private func entryRow(_ entry: AllVisitedPageEntry) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 8) {
             Button {
                 onOpen(entry.profileID, entry.page.address)
                 dismiss()
@@ -727,10 +735,18 @@ struct AllVisitedPagesSheet: View {
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
-                        Text(entry.page.displayTitle)
-                            .font(.subheadline)
-                            .lineLimit(2)
-                            .foregroundStyle(.primary)
+                        HStack(spacing: 4) {
+                            Text(entry.page.displayTitle)
+                                .font(.subheadline)
+                                .lineLimit(2)
+                                .foregroundStyle(.primary)
+                            if entry.page.pinnedAt != nil {
+                                Image(systemName: "pin.fill")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .accessibilityLabel("已置顶")
+                            }
+                        }
                         Text(entry.page.host)
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -741,6 +757,23 @@ struct AllVisitedPagesSheet: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+
+            Button {
+                Haptics.selectionChanged()
+                visitedPageStore.setPinned(
+                    entry.page.pinnedAt == nil,
+                    profileID: entry.profileID,
+                    pageID: entry.page.id
+                )
+            } label: {
+                Image(systemName: entry.page.pinnedAt == nil ? "pin" : "pin.fill")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(entry.page.pinnedAt == nil ? Color.secondary : Color.accentColor)
+                    .frame(width: 32, height: 32)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(entry.page.pinnedAt == nil ? "置顶此页面" : "取消置顶此页面")
 
             Button {
                 UIPasteboard.general.string = entry.page.address
