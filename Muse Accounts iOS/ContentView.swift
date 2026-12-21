@@ -1875,13 +1875,9 @@ struct ContentView: View {
     }
 
     private var addAccountButton: some View {
-        Button {
-            Haptics.buttonTap()
+        AppAnimatedIconButton(icon: "plus", accessibilityLabel: "添加账号") {
             presentEditor(for: nil)
-        } label: {
-            Image(systemName: "plus")
         }
-        .accessibilityLabel("添加账号")
     }
 
     private var accountListNavigation: some View {
@@ -3226,7 +3222,10 @@ struct ContentView: View {
     /// The search field lives behind a toolbar button rather than taking over the home
     /// screen, so the account list keeps its full height until search is actually used.
     private var searchToggleButton: some View {
-        Button {
+        AppAnimatedIconButton(
+            icon: isSearching ? "xmark" : "magnifyingglass",
+            accessibilityLabel: isSearching ? "关闭搜索" : "搜索账号"
+        ) {
             if isSearching {
                 closeSearch()
             } else {
@@ -3235,10 +3234,7 @@ struct ContentView: View {
                 }
                 isSearchFieldFocused = true
             }
-        } label: {
-            Image(systemName: isSearching ? "xmark" : "magnifyingglass")
         }
-        .accessibilityLabel(isSearching ? "关闭搜索" : "搜索账号")
     }
 
     private var searchBar: some View {

@@ -139,6 +139,29 @@ struct AppPressableButtonStyle: ButtonStyle {
     }
 }
 
+/// 顶部工具栏的圆形图标按钮：点按同样缩一下再弹回，图标还会弹跳一次。
+struct AppAnimatedIconButton: View {
+    let icon: String
+    let accessibilityLabel: String
+    var action: () -> Void
+
+    @State private var tapCount = 0
+
+    var body: some View {
+        Button {
+            tapCount += 1
+            Haptics.buttonTap()
+            action()
+        } label: {
+            Image(systemName: icon)
+                .symbolEffect(.bounce, options: .nonRepeating, value: tapCount)
+                .contentTransition(.symbolEffect(.replace))
+        }
+        .buttonStyle(AppPressableButtonStyle(pressedScale: 0.86))
+        .accessibilityLabel(accessibilityLabel)
+    }
+}
+
 /// The account-list overview strip: totals, accounts needing a fresh sign-in and
 /// new messages on the left, the sync dot and last sync time on the right.
 struct AppOverviewBar: View {
