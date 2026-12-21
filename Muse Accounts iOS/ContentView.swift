@@ -4237,6 +4237,15 @@ struct ContentView: View {
         isShowingShareSheet = true
     }
 
+    /// 只把该账号的名称以纯文本复制到剪贴板并给一句提示，
+    /// 不改动账号、其资料、设置、预览、备注或 Muse 会话。
+    private func copyProfileName(for profile: MuseProfile) {
+        let name = profile.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        UIPasteboard.general.string = name
+        batchFavoriteMessage = "已复制账号名「\(name)」"
+    }
+
     @ViewBuilder
     private func profileActionMenuItems(_ profile: MuseProfile) -> some View {
         Button {
@@ -4271,6 +4280,12 @@ struct ContentView: View {
             presentEditor(for: profile)
         } label: {
             Label("编辑资料", systemImage: "pencil")
+        }
+        Button {
+            Haptics.buttonTap()
+            copyProfileName(for: profile)
+        } label: {
+            Label("复制账号名", systemImage: "character.cursor.ibeam")
         }
         ProfileMessageMenuItems(
             profile: profile,
