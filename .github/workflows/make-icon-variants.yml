@@ -23,21 +23,8 @@ jobs:
       - name: Generate app icons
         run: swift "scripts/make-icon-variants.swift" "Muse Accounts iOS/Assets.xcassets/AppIcon.appiconset"
 
-      - name: Shrink the icon PNGs
-        run: |
-          PNGCRUSH=$(xcrun --find pngcrush 2>/dev/null || true)
-          if [ -z "$PNGCRUSH" ]; then
-            PNGCRUSH=$(find /Applications -path '*/Developer/usr/bin/pngcrush' -print -quit 2>/dev/null || true)
-          fi
-          echo "pngcrush: ${PNGCRUSH:-not found}"
-          if [ -n "$PNGCRUSH" ]; then
-            find "Muse Accounts iOS/Assets.xcassets" \
-              \( -path '*/AppIcon*.appiconset/*.png' -o -path '*/IconLook-*.imageset/*.png' \) -print0 |
-              while IFS= read -r -d '' file; do
-                "$PNGCRUSH" -reduce -rem alla "$file" "$file.shrunk" >/dev/null 2>&1 \
-                  && mv "$file.shrunk" "$file" || rm -f "$file.shrunk"
-              done
-          fi
+      # 这里不要再跑 pngcrush：-reduce 会把像素行错位，图标变成彩色条纹，
+      # 而且 Assets.car 的体积由 actool 决定，压源文件一点也省不下来。
 
       - name: Commit generated icons
         run: |

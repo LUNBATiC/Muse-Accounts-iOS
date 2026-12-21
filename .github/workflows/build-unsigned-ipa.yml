@@ -71,6 +71,8 @@ jobs:
 
           app_path="$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos/Muse Accounts iOS.app"
           test -d "$app_path"
+          # 构建产物里那张符号表有十几兆，装到手机上用不到，先去掉再打包。
+          strip -x -S "$app_path/Muse Accounts iOS" || true
           mkdir -p "$RUNNER_TEMP/Payload" dist
           cp -R "$app_path" "$RUNNER_TEMP/Payload/"
           ipa_name="Muse-Accounts-iOS-${{ steps.version.outputs.label }}-unsigned.ipa"
