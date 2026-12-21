@@ -260,6 +260,11 @@ struct AccountListSettingsView: View {
         accountProfiles.filter(\.isArchived).count
     }
 
+    /// How many saved accounts have been opened at least once.
+    private var openedAccountCount: Int {
+        accountProfiles.filter(\.hasBeenOpened).count
+    }
+
     /// How many sites the saved accounts are spread across, and the sites that
     /// hold the most accounts, busiest first, for the settings footer.
     private var siteAccountSummaryLine: String {
@@ -473,6 +478,7 @@ struct AccountListSettingsView: View {
                     Text(siteAccountSummaryLine)
                     Text("现在有 \(accountsWithNoteCount) 个账号保存了备注。")
                     Text("现在有 \(archivedAccountCount) 个账号已归档。")
+                    Text("现在有 \(openedAccountCount) 个账号已打开过。")
                     Text("现在有 \(accountsWithQuotaCount) 个账号保存了用量记录。")
                     if let newestQuotaAt {
                         Text("最近一次读入或刷新用量是在 \(newestQuotaAt, style: .relative)。")
