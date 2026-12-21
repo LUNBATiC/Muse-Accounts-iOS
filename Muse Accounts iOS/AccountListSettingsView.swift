@@ -80,6 +80,7 @@ struct AccountListSettingsView: View {
     @ObservedObject private var previewHistory = PreviewHistoryStore.shared
     @State private var isShowingNotesShareSheet = false
     @State private var isShowingArchivedShareSheet = false
+    @State private var isShowingAllSiteAddressesShareSheet = false
     @State private var isImportingNotes = false
     @State private var notesImportAlertTitle = "导入完成"
     @State private var notesImportMessage = ""
@@ -390,6 +391,13 @@ struct AccountListSettingsView: View {
                     .disabled(accountProfiles.isEmpty)
                     Button {
                         Haptics.buttonTap()
+                        isShowingAllSiteAddressesShareSheet = true
+                    } label: {
+                        Label("分享全部账号网站地址", systemImage: "square.and.arrow.up")
+                    }
+                    .disabled(accountProfiles.isEmpty)
+                    Button {
+                        Haptics.buttonTap()
                         isImportingNotes = true
                     } label: {
                         Label("导入账号备注", systemImage: "square.and.arrow.down")
@@ -696,6 +704,9 @@ struct AccountListSettingsView: View {
             }
             .sheet(isPresented: $isShowingArchivedShareSheet) {
                 ActivityShareSheet(items: [archivedAccountsText])
+            }
+            .sheet(isPresented: $isShowingAllSiteAddressesShareSheet) {
+                ActivityShareSheet(items: [allSiteAddressesText])
             }
             .fileImporter(
                 isPresented: $isImportingNotes,
