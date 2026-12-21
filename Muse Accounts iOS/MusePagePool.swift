@@ -184,6 +184,12 @@ final class MusePagePool {
         evictBeyondCapacity()
     }
 
+    /// 只松开这些账号的页面，别的钉住页面照旧。
+    func unpin(_ profileIDs: Set<UUID>) {
+        pinnedIDs.subtract(profileIDs)
+        evictBeyondCapacity()
+    }
+
     func page(for profile: MuseProfile) -> MusePage {
         let profileID = profile.id
         if let existing = pages[profileID], existing.siteAddress == profile.siteAddress {

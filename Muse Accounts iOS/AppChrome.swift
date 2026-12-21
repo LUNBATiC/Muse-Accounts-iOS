@@ -134,6 +134,9 @@ struct AppOverviewBar: View {
     let syncText: String
     let onTapNeedsLogin: () -> Void
     let onOpenNeedsLogin: () -> Void
+    let onCloseNeedsLogin: () -> Void
+    /// 刚为需重新登录账号打开的页面是否还在，没有时关闭操作禁用。
+    let hasOpenNeedsReLoginPages: Bool
     let onTapMessages: () -> Void
     let onTapSync: () -> Void
 
@@ -157,31 +160,22 @@ struct AppOverviewBar: View {
                 .disabled(needsReLoginCount == 0)
                 .accessibilityLabel("需重新登录 \(needsReLoginCount) 个账号，点按查看")
 
-                Button(action: onOpenNeedsLogin) {
-                    Image(systemName: "arrow.up.forward.app")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(
-                            needsReLoginCount > 0 ? Color.orange : Color.white.opacity(0.4)
-                        )
-                        .frame(width: 26, height: 24)
-                        .background {
-                            Capsule().fill(Color.white.opacity(needsReLoginCount > 0 ? 0.14 : 0.06))
-                        }
-                        .overlay {
-                            Capsule().strokeBorder(
-                                (needsReLoginCount > 0 ? Color.orange : Color.white.opacity(0.18))
-                                    .opacity(needsReLoginCount > 0 ? 0.55 : 1),
-                                lineWidth: 0.5
-                            )
-                        }
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .disabled(needsReLoginCount == 0)
-                .accessibilityLabel(
-                    needsReLoginCount > 0
+                smallActionButton(
+                    icon: "arrow.up.forward.app",
+                    isEnabled: needsReLoginCount > 0,
+                    accessibilityLabel: needsReLoginCount > 0
                         ? "打开 \(needsReLoginCount) 个需重新登录的账号"
-                        : "没有需要重新登录的账号"
+                        : "没有需要重新登录的账号",
+                    action: onOpenNeedsLogin
+                )
+
+                smallActionButton(
+                    icon: "xmark.circle",
+                    isEnabled: hasOpenNeedsReLoginPages,
+                    accessibilityLabel: hasOpenNeedsReLoginPages
+                        ? "关闭已打开的需登录页面"
+                        : "没有打开的需登录页面",
+                    action: onCloseNeedsLogin
                 )
             }
 
@@ -243,6 +237,35 @@ struct AppOverviewBar: View {
                 lineWidth: 0.5
             )
         }
+    }
+
+    /// 总览条上的小图标按钮：打开、关闭需登录账号页面都用这一种样式。
+    private func smallActionButton(
+        icon: String,
+        isEnabled: Bool,
+        accessibilityLabel: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(isEnabled ? Color.orange : Color.white.opacity(0.4))
+                .frame(width: 26, height: 24)
+                .background {
+                    Capsule().fill(Color.white.opacity(isEnabled ? 0.14 : 0.06))
+                }
+                .overlay {
+                    Capsule().strokeBorder(
+                        (isEnabled ? Color.orange : Color.white.opacity(0.18))
+                            .opacity(isEnabled ? 0.55 : 1),
+                        lineWidth: 0.5
+                    )
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!isEnabled)
+        .accessibilityLabel(accessibilityLabel)
     }
 }
 

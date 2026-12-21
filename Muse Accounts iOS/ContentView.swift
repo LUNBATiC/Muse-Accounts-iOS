@@ -79,6 +79,8 @@ struct ContentView: View {
     @AppStorage(AppTint.appToneKey) private var appTintName = AppTint.purple.rawValue
     @AppStorage(AppTint.customToneKey) private var customTintHex = "#FF9F0A"
     @State private var batchFavoriteMessage: String?
+    /// 为需重新登录账号打开的页面，关闭时按这份名单释放它们。
+    @State private var openedNeedsReLoginIDs: Set<UUID> = []
     @State private var undoDeletedProfiles: [MuseProfile]?
     @State private var undoNoticeMessage: String?
     @State private var undoNoticeToken: UUID?
@@ -1487,6 +1489,8 @@ struct ContentView: View {
                         newMessagesOnly = false
                     },
                     onOpenNeedsLogin: { openNeedsReLoginAccounts() },
+                    onCloseNeedsLogin: { closeNeedsReLoginPages() },
+                    hasOpenNeedsReLoginPages: !openNeedsReLoginPageIDs.isEmpty,
                     onTapMessages: {
                         markInboxSeen()
                         isShowingInbox = true
@@ -5221,13 +5225,37 @@ extension ContentView {
         let profiles = store.profiles.filter { $0.needsReLogin && !$0.isArchived }
         guard !profiles.isEmpty else { return }
         Haptics.accountOpened()
+        let ids = Set(profiles.map(\.id))
+        openedNeedsReLoginIDs.formUnion(ids)
         // 一次打开多个页面，先钉住它们，免得刚打开的页面马上被换出。
-        MusePagePool.shared.pin(Set(profiles.map(\.id)))
+        MusePagePool.shared.pin(ids)
         for profile in profiles {
             _ = MusePagePool.shared.page(for: profile)
             store.markOpened(profile.id)
         }
         batchFavoriteMessage = "已在各自会话中打开 \(profiles.count) 个需重新登录的账号"
+    }
+
+    /// 还在页面池里的、为需重新登录账号打开的页面。
+    private var openNeedsReLoginPageIDs: Set<UUID> {
+        openedNeedsReLoginIDs.filter { MusePagePool.shared.pageIfPresent(for: $0) != nil }
+    }
+
+    /// 关掉刚为需重新登录账号打开的页面并把它们占用的内存放掉；账号已保存的会话、
+    /// 最近访问、备注、预览和其他资料都不动。
+    private func closeNeedsReLoginPages() {
+        let ids = openNeedsReLoginPageIDs
+        openedNeedsReLoginIDs = []
+        guard !ids.isEmpty else {
+            batchFavoriteMessage = "没有打开的需登录页面"
+            return
+        }
+        Haptics.buttonTap()
+        MusePagePool.shared.unpin(ids)
+        for profileID in ids {
+            MusePagePool.shared.evict(profileID)
+        }
+        batchFavoriteMessage = "已关闭 \(ids.count) 个需登录页面"
     }
 
     /// Marks the accounts the check found on a sign-in page, and clears the mark on the
