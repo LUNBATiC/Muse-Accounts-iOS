@@ -9,6 +9,7 @@ struct BatchActionsMenu: View {
     let shouldUnpinSelection: Bool
     let shouldUnarchiveSelection: Bool
     let accountsWithNoteCount: Int
+    let accountsWithQuotaCount: Int
     let accountsWithVisitedPagesCount: Int
     let hasNoteTemplates: Bool
     let onPin: () -> Void
@@ -22,6 +23,7 @@ struct BatchActionsMenu: View {
     let onExportNotes: () -> Void
     let onShareNotes: () -> Void
     let onClearNotes: () -> Void
+    let onClearQuotas: () -> Void
     let onClearPreviews: () -> Void
     let onExportSelection: () -> Void
     let onCopySummaries: () -> Void
@@ -86,6 +88,11 @@ struct BatchActionsMenu: View {
                     onShare: onShareNotes,
                     onClear: onClearNotes
                 )
+
+                Button(role: .destructive, action: onClearQuotas) {
+                    Label("清除用量", systemImage: "gauge.with.dots.needle.33percent")
+                }
+                .disabled(accountsWithQuotaCount == 0)
             }
 
             Section("消息预览") {

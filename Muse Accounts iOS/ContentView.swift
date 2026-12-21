@@ -114,6 +114,7 @@ struct ContentView: View {
     @State private var isShowingBatchPreviewClearConfirmation = false
     @State private var isShowingBatchVisitedClearConfirmation = false
     @State private var isShowingBatchNoteClearConfirmation = false
+    @State private var isShowingBatchQuotaClearConfirmation = false
     @AppStorage("muse-accounts:ios:group-order:v1") private var storedGroupOrder = "[]"
     @State private var groupToRename: String?
     @State private var renamedGroupName = ""
@@ -2490,6 +2491,18 @@ struct ContentView: View {
         } message: {
             Text("只会清除这些账号保存的最近访问页面；名称、备注、工作区、收藏、头像、置顶状态、消息预览、最近打开时间和 Muse 会话都会保留。")
         }
+        .confirmationDialog(
+            "清除所选 \(selectedAccountsWithQuotaCount) 个账号的用量记录？",
+            isPresented: $isShowingBatchQuotaClearConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("清除用量", role: .destructive) {
+                clearQuotasForSelection()
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("只会清除这些账号保存的用量文字和更新时间；名称、备注、工作区、收藏、头像、置顶和归档状态、消息预览、最近访问页面、最近打开时间和 Muse 会话都会保留。")
+        }
     }
 
     private var accountListExports: some View {
@@ -3651,6 +3664,7 @@ struct ContentView: View {
                 shouldUnpinSelection: shouldUnpinSelection,
                 shouldUnarchiveSelection: shouldUnarchiveSelection,
                 accountsWithNoteCount: selectedAccountsWithNoteCount,
+                accountsWithQuotaCount: selectedAccountsWithQuotaCount,
                 accountsWithVisitedPagesCount: selectedAccountsWithVisitedPagesCount,
                 hasNoteTemplates: !noteTemplates.templates.isEmpty,
                 onPin: { applyBatchPin() },
@@ -3673,6 +3687,7 @@ struct ContentView: View {
                 onExportNotes: { prepareSelectedNotesExport() },
                 onShareNotes: { shareSelectedNotes() },
                 onClearNotes: { isShowingBatchNoteClearConfirmation = true },
+                onClearQuotas: { isShowingBatchQuotaClearConfirmation = true },
                 onClearPreviews: { isShowingBatchPreviewClearConfirmation = true },
                 onExportSelection: { prepareSelectedExport() },
                 onCopySummaries: { copySelectedSummaries() },
@@ -3725,6 +3740,16 @@ struct ContentView: View {
     /// How many selected accounts still have saved visited pages.
     private var selectedAccountsWithVisitedPagesCount: Int {
         VisitedPageStore.shared.accountsWithPagesCount(in: selectedProfileIDs)
+    }
+
+    /// How many selected accounts still hold a saved quota record.
+    private var selectedAccountsWithQuotaCount: Int {
+        let ids = selectedProfileIDs
+        guard !ids.isEmpty else { return 0 }
+        return store.profiles.filter { profile in
+            ids.contains(profile.id)
+                && (profile.quotaText != nil || profile.quotaUpdatedAt != nil)
+        }.count
     }
 
     /// How many selected accounts still have a private note.
@@ -4262,6 +4287,18 @@ struct ContentView: View {
         store.clearMessagePreviews(for: ids)
         expandedPreviewIDs.subtract(ids)
         endSelection()
+    }
+
+    /// Clears only the saved quota record of every selected account, leaving
+    /// everything else, including the saved Muse sessions, as it is.
+    private func clearQuotasForSelection() {
+        let ids = selectedProfileIDs
+        guard !ids.isEmpty else { return }
+        let count = selectedAccountsWithQuotaCount
+        guard count > 0 else { return }
+        store.clearQuotas(ids)
+        endSelection()
+        batchFavoriteMessage = "已清除 \(count) 个账号的用量"
     }
 
     /// Clears the saved visited pages of every selected profile.

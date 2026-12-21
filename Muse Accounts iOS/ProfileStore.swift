@@ -537,6 +537,23 @@ final class ProfileStore: ObservableObject {
         saveProfiles(countsAsContentChange: false)
     }
 
+    /// Clears only the saved quota／usage line and update time of the given
+    /// profiles at once, leaving every other detail and saved Muse session
+    /// untouched.
+    func clearQuotas(_ profileIDs: Set<UUID>) {
+        guard !profileIDs.isEmpty else { return }
+        var didChange = false
+        for index in profiles.indices where profileIDs.contains(profiles[index].id) {
+            if profiles[index].quotaText != nil || profiles[index].quotaUpdatedAt != nil {
+                profiles[index].quotaText = nil
+                profiles[index].quotaUpdatedAt = nil
+                didChange = true
+            }
+        }
+        guard didChange else { return }
+        saveProfiles(countsAsContentChange: false)
+    }
+
     /// Clears the cached latest message and its update time for the given
     /// profiles only, leaving everything else about them as it is.
     func clearMessagePreviews(for profileIDs: Set<UUID>) {
