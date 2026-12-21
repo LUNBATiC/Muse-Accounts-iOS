@@ -240,10 +240,10 @@ enum MuseQuotaObserver {
           }
 
           async function refreshMuseQuota(force) {
-            if (!isMuseHost()) return;
-            if (document.hidden && !force) return;
+            if (!isMuseHost()) return "";
+            if (document.hidden && !force) return "";
             const now = Date.now();
-            if (!force && window.__maamQuotaAt && now - window.__maamQuotaAt < 60000) return;
+            if (!force && window.__maamQuotaAt && now - window.__maamQuotaAt < 60000) return "";
             window.__maamQuotaAt = now;
             let actionId = window.__maamQuotaAction || "";
             if (!actionId) {
@@ -263,10 +263,13 @@ enum MuseQuotaObserver {
                 },
                 body: JSON.stringify([{ includeAgreement: true }])
               });
-              if (!res || !res.ok) return;
+              if (!res || !res.ok) return "";
               const raw = (await res.text()).replace(/\\"/g, '"');
-              send(buildMuseText(raw));
+              const text = buildMuseText(raw);
+              if (text) send(text);
+              return text;
             } catch (_) {}
+            return "";
           }
 
           function schedule() {
@@ -290,6 +293,22 @@ enum MuseQuotaObserver {
           window.__maamQuotaNow = function () {
             report();
             refreshMuseQuota(true);
+          };
+
+          // 单个账号手动「刷新用量」调用这里，并把读到的用量文字交回 App：
+          // 先看页面上现成显示的用量，没有再问 Muse 自己的用量数据；
+          // 都没读到就交回空文字，卡片沿用原来的用量。
+          window.__maamRefreshQuotaNow = async function () {
+            const shown = readQuota();
+            if (shown) {
+              send(shown);
+              return shown;
+            }
+            try {
+              return (await refreshMuseQuota(true)) || "";
+            } catch (_) {
+              return "";
+            }
           };
 
           setTimeout(report, 1200);

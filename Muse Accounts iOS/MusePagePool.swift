@@ -156,6 +156,23 @@ final class MusePage {
         )
     }
 
+    /// 单个账号卡片手动「刷新用量」：让页面立刻读一次它显示的额度／用量，
+    /// 把读到的文字交回；读不到或脚本出错时交回 nil，原来的用量保持不变。
+    func refreshQuotaNowForCard(completion: @escaping @MainActor (String?) -> Void) {
+        webView.callAsyncJavaScript(
+            "return await window.__maamRefreshQuotaNow();",
+            arguments: [:],
+            in: nil,
+            in: .page
+        ) { result in
+            Task { @MainActor in
+                let value = try? result.get()
+                let text = value as? String
+                completion(text?.isEmpty == false ? text : nil)
+            }
+        }
+    }
+
     /// 页面导航完成时调用：打开操作要求的用量读取在这里补上。
     func pageDidFinishLoading() {
         guard refreshesQuotaOnLoad else { return }

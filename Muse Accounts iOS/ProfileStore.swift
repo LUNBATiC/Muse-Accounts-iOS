@@ -453,14 +453,15 @@ final class ProfileStore: ObservableObject {
     }
 
     /// 记下页面上读到的额度那一行，卡片上就能看到；没变化时不写文件。
-    func updateQuota(_ id: UUID, text: String) {
+    /// 手动刷新用量时即使文字没变也更新时间。
+    func updateQuota(_ id: UUID, text: String, refreshesTimestamp: Bool = false) {
         let normalized = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         let stored = String(normalized.prefix(140))
         guard !stored.isEmpty,
-              let index = profiles.firstIndex(where: { $0.id == id }),
-              profiles[index].quotaText != stored else {
+              let index = profiles.firstIndex(where: { $0.id == id }) else {
             return
         }
+        guard profiles[index].quotaText != stored || refreshesTimestamp else { return }
         profiles[index].quotaText = stored
         profiles[index].quotaUpdatedAt = Date()
         saveProfiles(countsAsContentChange: false)

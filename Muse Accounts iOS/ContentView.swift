@@ -3750,6 +3750,30 @@ struct ContentView: View {
         return lines.joined(separator: "\n")
     }
 
+    /// 让这个账号自己的页面立刻读一次它显示的额度／用量，并更新卡片的用量文字、
+    /// 更新时间和颜色；页面没打开、还在加载或读不到时保留原来的用量并提示。
+    /// 只动这个账号的用量，不碰其他账号的资料、预览、最近访问或会话。
+    private func refreshQuota(for profile: MuseProfile) {
+        guard profile.isMuseSite else { return }
+        Haptics.buttonTap()
+        guard let page = MusePagePool.shared.pageIfPresent(for: profile.id) else {
+            batchFavoriteMessage = "「\(profile.name)」的页面还没打开，先打开账号再刷新用量"
+            return
+        }
+        guard !page.webView.isLoading else {
+            batchFavoriteMessage = "「\(profile.name)」的页面还在加载，请稍后再试"
+            return
+        }
+        page.refreshQuotaNowForCard { text in
+            guard let text else {
+                batchFavoriteMessage = "没有读到「\(profile.name)」的用量，已保留原来的用量"
+                return
+            }
+            store.updateQuota(profile.id, text: text, refreshesTimestamp: true)
+            batchFavoriteMessage = "已刷新「\(profile.name)」的用量"
+        }
+    }
+
     @ViewBuilder
     private func profileActionMenuItems(_ profile: MuseProfile) -> some View {
         Button {
@@ -3793,6 +3817,12 @@ struct ContentView: View {
                 isShowingShareSheet = true
             }
         )
+        Button {
+            refreshQuota(for: profile)
+        } label: {
+            Label("刷新用量", systemImage: "arrow.clockwise")
+        }
+        .disabled(!profile.isMuseSite)
         ProfileNoteMenuItems(
             profile: profile,
             hasSavedNote: hasSavedNote(profile),
