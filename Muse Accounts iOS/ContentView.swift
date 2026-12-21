@@ -55,6 +55,7 @@ struct ContentView: View {
     @State private var isExportingNotes = false
     @State private var isShowingTemplateExportPicker = false
     @State private var isShowingSiteExportPicker = false
+    @State private var isShowingSiteSharePicker = false
     @State private var isShowingTemplateSharePicker = false
     @State private var templateExportNoticeTitle = ""
     @State private var templateExportNoticeMessage = ""
@@ -1040,6 +1041,20 @@ struct ContentView: View {
             Button("取消", role: .cancel) {}
         } message: {
             Text("会把打开该网站的账号写成纯文本文件，每行先账号名再工作区，跳过其他网站的账号；账号、资料、设置和 Muse 会话都保持不变。")
+        }
+        .confirmationDialog(
+            "按网站分享账号",
+            isPresented: $isShowingSiteSharePicker,
+            titleVisibility: .visible
+        ) {
+            ForEach(siteHosts, id: \.self) { host in
+                Button(host) {
+                    shareSiteAccounts(host)
+                }
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("会用系统分享面板以纯文本分享打开该网站的账号，每行先账号名再工作区；账号、资料、备注、设置和 Muse 会话都保持不变。")
         }
         .alert(siteExportNoticeTitle, isPresented: $isShowingSiteExportNotice) {
             Button("好", role: .cancel) {}
@@ -3533,6 +3548,7 @@ struct ContentView: View {
             onShareVisibleQuotas: { runAfterOptionsDismiss { shareVisibleQuotas() } },
             onExportTemplateNotes: { runAfterOptionsDismiss { isShowingTemplateExportPicker = true } },
             onExportSiteAccounts: { runAfterOptionsDismiss { isShowingSiteExportPicker = true } },
+            onShareSiteAccounts: { runAfterOptionsDismiss { isShowingSiteSharePicker = true } },
             onShareTemplateNotes: { runAfterOptionsDismiss { isShowingTemplateSharePicker = true } },
             onShareVisibleNotes: { runAfterOptionsDismiss { shareVisibleNotes() } },
             onShareVisibleList: { runAfterOptionsDismiss { shareVisibleList() } },
@@ -5208,6 +5224,29 @@ struct ContentView: View {
         notesExportDocument = VisitedPagesTextDocument(text: text)
         notesExportFilename = "Muse-Accounts-\(sanitizedFilename(host))"
         isExportingNotes = true
+    }
+
+    /// Shares the accounts opened on one chosen site as plain text, one line per
+    /// account with its name and workspace, in the current list order. When no
+    /// shown account uses the site, nothing is shared and a notice says so.
+    private func shareSiteAccounts(_ host: String) {
+        let matching = visibleProfiles.filter { $0.siteHost == host }
+        guard !matching.isEmpty else {
+            siteExportNoticeTitle = "没有该网站的账号"
+            siteExportNoticeMessage = "当前列表里没有在「\(host)」打开的账号，因此没有可分享的内容。账号、资料、设置和 Muse 会话都保持不变。"
+            isShowingSiteExportNotice = true
+            return
+        }
+        shareSummaryText = matching.map { profile in
+            let workspace = profile.group
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .replacingOccurrences(of: "\r\n", with: " ")
+                .replacingOccurrences(of: "\r", with: " ")
+                .replacingOccurrences(of: "\n", with: " ")
+            return "\(profile.name)｜\(workspace.isEmpty ? "未分组" : workspace)"
+        }
+        .joined(separator: "\n")
+        isShowingShareSheet = true
     }
 
     /// Shares the accounts whose private note equals one saved template exactly,

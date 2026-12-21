@@ -27,6 +27,7 @@ struct AccountListOptionsPanel: View {
     let onShareVisibleQuotas: () -> Void
     let onExportTemplateNotes: () -> Void
     let onExportSiteAccounts: () -> Void
+    let onShareSiteAccounts: () -> Void
     let onShareTemplateNotes: () -> Void
     let onShareVisibleNotes: () -> Void
     let onShareVisibleList: () -> Void
@@ -86,6 +87,8 @@ struct AccountListOptionsPanel: View {
                     .disabled(!canExportTemplateNotes)
                 Divider()
                 optionButton("按网站导出", "globe", action: onExportSiteAccounts)
+                Divider()
+                optionButton("按网站分享", "square.and.arrow.up", action: onShareSiteAccounts)
                 Divider()
                 optionButton("按备注模板分享", "square.and.arrow.up", action: onShareTemplateNotes)
                     .disabled(!canShareTemplateNotes)
