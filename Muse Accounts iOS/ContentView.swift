@@ -34,6 +34,7 @@ struct ContentView: View {
     @AppStorage("muse-accounts:ios:visited-pages-filter:v1") private var storedVisitedPagesFilter = ProfileVisitedPagesFilter.all.rawValue
     @State private var searchText = ""
     @State private var noteFilter = ProfileNoteFilter.all
+    @State private var quotaFilter = ProfileQuotaFilter.all
     @State private var noteTemplateFilter = NoteTemplateFilter.all
     @ObservedObject private var noteTemplates = NoteTemplateStore.shared
     @State private var isSearching = false
@@ -332,6 +333,23 @@ struct ContentView: View {
         }
     }
 
+    /// True when the account holds a saved quota／usage line.
+    private func hasSavedQuota(_ profile: MuseProfile) -> Bool {
+        let quota = profile.quotaText?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return !quota.isEmpty
+    }
+
+    private func matchesQuotaFilter(_ profile: MuseProfile) -> Bool {
+        switch quotaFilter {
+        case .all:
+            return true
+        case .withQuota:
+            return hasSavedQuota(profile)
+        case .withoutQuota:
+            return !hasSavedQuota(profile)
+        }
+    }
+
     private func noteText(of profile: MuseProfile) -> String {
         profile.note.trimmingCharacters(in: .whitespacesAndNewlines)
     }
@@ -448,6 +466,7 @@ struct ContentView: View {
             || activeVisitedPageSiteHost != nil
             || previewFilter != .all
             || noteFilter != .all
+            || quotaFilter != .all
             || noteTemplateFilter != .all
             || lastOpenedFilter != .all
             || visitedPagesFilter != .all
@@ -469,6 +488,7 @@ struct ContentView: View {
         storedVisitedSiteHost = ""
         storedPreviewFilter = ProfilePreviewFilter.all.rawValue
         noteFilter = ProfileNoteFilter.all
+        quotaFilter = ProfileQuotaFilter.all
         noteTemplateFilter = .all
         storedLastOpenedFilter = ProfileLastOpenedFilter.all.rawValue
         storedVisitedPagesFilter = ProfileVisitedPagesFilter.all.rawValue
@@ -572,6 +592,7 @@ struct ContentView: View {
                     && matchesVisitedPageSiteFilter(profile)
                     && matchesPreviewFilter(profile)
                     && matchesNoteFilter(profile)
+                    && matchesQuotaFilter(profile)
                     && matchesNoteTemplateFilter(profile)
                     && matchesVisitedPagesFilter(profile)
                     && matchesLastOpenedFilter(profile)
@@ -1371,6 +1392,16 @@ struct ContentView: View {
                 )
             ),
             AppFilterSection(
+                title: "用量",
+                options: ProfileQuotaFilter.allCases.map {
+                    AppFilterOption(value: $0.rawValue, title: $0.title)
+                },
+                selection: Binding(
+                    get: { quotaFilter.rawValue },
+                    set: { quotaFilter = ProfileQuotaFilter(rawValue: $0) ?? .all }
+                )
+            ),
+            AppFilterSection(
                 title: "备注模板",
                 options: [AppFilterOption(value: "", title: "全部备注", count: store.profiles.count)]
                     + noteTemplates.templates.map { template in
@@ -1707,6 +1738,7 @@ struct ContentView: View {
         if activeVisitedPageSiteHost != nil { count += 1 }
         if previewFilter != .all { count += 1 }
         if noteFilter != .all { count += 1 }
+        if quotaFilter != .all { count += 1 }
         if noteTemplateFilter != .all { count += 1 }
         if lastOpenedFilter != .all { count += 1 }
         if visitedPagesFilter != .all { count += 1 }
@@ -5109,6 +5141,25 @@ private enum ProfileVisitedPagesFilter: String, CaseIterable, Identifiable {
             return "有最近访问"
         case .withoutVisitedPages:
             return "无最近访问"
+        }
+    }
+}
+
+private enum ProfileQuotaFilter: String, CaseIterable, Identifiable {
+    case all
+    case withQuota
+    case withoutQuota
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .all:
+            return "全部账号"
+        case .withQuota:
+            return "有用量记录"
+        case .withoutQuota:
+            return "无用量记录"
         }
     }
 }
