@@ -1304,6 +1304,8 @@ struct VisitedPagesSheet: View {
     @State private var searchText = ""
     /// The site the list is narrowed to, or nil for all sites.
     @State private var selectedHost: String?
+    /// How recently a page was visited, or all times.
+    @State private var selectedTimeRange = VisitedPageTimeRange.all
     /// True when the rows are grouped by site instead of newest first.
     @State private var isSortingBySite = false
     /// The site whose saved pages are about to be cleared.
@@ -1331,18 +1333,21 @@ struct VisitedPagesSheet: View {
             .sorted { $0.host.localizedCaseInsensitiveCompare($1.host) == .orderedAscending }
     }
 
-    /// True while the search field or site filter narrows the saved pages.
+    /// True while the search field, site filter or time filter narrows the saved pages.
     private var isNarrowingVisitedPages: Bool {
-        selectedHost != nil || !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        selectedHost != nil
+            || selectedTimeRange != .all
+            || !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    /// The pages the site filter and the search field let through, in the
-    /// chosen order: newest first, or grouped by site keeping newest first.
+    /// The pages the site, time and search filters let through, in the chosen
+    /// order: newest first, or grouped by site keeping newest first.
     private var filteredPages: [VisitedPage] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]
         let matching = pages.filter { page in
             guard selectedHost == nil || page.host == selectedHost else { return false }
+            guard selectedTimeRange.includes(page.visitedAt) else { return false }
             guard !query.isEmpty else { return true }
             return page.displayTitle.range(of: query, options: options) != nil
                 || page.host.range(of: query, options: options) != nil
@@ -1379,10 +1384,20 @@ struct VisitedPagesSheet: View {
                     ContentUnavailableView(
                         "没有匹配的页面",
                         systemImage: "magnifyingglass",
-                        description: Text("换一个页面标题或网址里的词试试。")
+                        description: Text("换一个时间范围、页面标题或网址里的词试试。")
                     )
                 } else {
                     List {
+                        Section {
+                            Picker("访问时间", selection: $selectedTimeRange) {
+                                ForEach(VisitedPageTimeRange.allCases) { option in
+                                    Text(option.title).tag(option)
+                                }
+                            }
+                            .pickerStyle(.segmented)
+                        } footer: {
+                            Text("按页面访问时间筛选；与搜索框和网站筛选结合，只影响列表显示，账号、资料、设置、预览和会话不会改变。")
+                        }
                         ForEach(filteredPages) { page in
                             HStack(spacing: 12) {
                                 Button {
