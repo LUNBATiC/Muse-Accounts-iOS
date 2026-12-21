@@ -240,6 +240,11 @@ struct AccountListSettingsView: View {
         .joined(separator: "\n")
     }
 
+    /// How many saved accounts are currently archived.
+    private var archivedAccountCount: Int {
+        accountProfiles.filter(\.isArchived).count
+    }
+
     /// How many saved note templates at least one account's note uses.
     private var inUseNoteTemplateCount: Int {
         let used = Set(accountProfiles.map { $0.note.trimmingCharacters(in: .whitespacesAndNewlines) })
@@ -381,6 +386,7 @@ struct AccountListSettingsView: View {
                     Text("账号")
                 } footer: {
                     Text("现在有 \(accountsWithNoteCount) 个账号保存了备注。")
+                    Text("现在有 \(archivedAccountCount) 个账号已归档。")
                     Text("现在有 \(accountsWithQuotaCount) 个账号保存了用量记录。")
                     if let newestQuotaAt {
                         Text("最近一次读入或刷新用量是在 \(newestQuotaAt, style: .relative)。")
