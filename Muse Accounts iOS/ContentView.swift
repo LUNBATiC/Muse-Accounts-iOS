@@ -3601,6 +3601,7 @@ struct ContentView: View {
             isGroupingByWorkspace: isGroupingByWorkspace,
             visibleAccountsWithNoteCount: visibleAccountsWithNoteCount,
             visibleAccountsWithQuotaCount: visibleAccountsWithQuotaCount,
+            visibleAccountsWithOpenedRecordCount: visibleAccountsWithOpenedRecordCount,
             canExportTemplateNotes: !noteTemplates.templates.isEmpty,
             canShareTemplateNotes: !noteTemplates.templates.isEmpty,
             syncTitle: SyncClient.storedEmail().map { "云同步（\($0)）" } ?? "云同步",
@@ -3629,6 +3630,7 @@ struct ContentView: View {
             onExportVisibleNotes: { runAfterOptionsDismiss { prepareVisibleNotesExport() } },
             onExportVisibleQuotas: { runAfterOptionsDismiss { prepareVisibleQuotasExport() } },
             onShareVisibleQuotas: { runAfterOptionsDismiss { shareVisibleQuotas() } },
+            onExportVisibleOpenedRecords: { runAfterOptionsDismiss { prepareVisibleOpenedRecordsExport() } },
             onExportTemplateNotes: { runAfterOptionsDismiss { isShowingTemplateExportPicker = true } },
             onExportSiteAccounts: { runAfterOptionsDismiss { isShowingSiteExportPicker = true } },
             onShareSiteAccounts: { runAfterOptionsDismiss { isShowingSiteSharePicker = true } },
@@ -5312,12 +5314,42 @@ struct ContentView: View {
         isExportingNotes = true
     }
 
+    /// Accounts currently shown that hold a saved opened record.
+    private var visibleAccountsWithOpenedRecordCount: Int {
+        visibleProfiles.filter { $0.hasBeenOpened || $0.lastOpenedAt != nil }.count
+    }
+
     /// Accounts currently shown that hold a saved quota／usage line.
     private var visibleAccountsWithQuotaCount: Int {
         visibleProfiles.filter { profile in
             let quota = profile.quotaText?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             return !quota.isEmpty
         }.count
+    }
+
+    /// Every shown account's opened record, one line per account: the account
+    /// name first, then whether it was opened and when. Shown accounts without
+    /// a record are left out.
+    private var visibleOpenedRecordsText: String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd HH:mm"
+        return visibleProfiles.compactMap { profile -> String? in
+            guard profile.hasBeenOpened || profile.lastOpenedAt != nil else { return nil }
+            let openedState = profile.hasBeenOpened ? "已打开过" : "未打开过"
+            let openedAt = profile.lastOpenedAt.map { formatter.string(from: $0) } ?? "未知"
+            return "\(profile.name)｜\(openedState)｜\(openedAt)"
+        }
+        .joined(separator: "\n")
+    }
+
+    /// Saves only the shown accounts' opened records as a plain-text file and
+    /// leaves everything else, including the saved Muse sessions, as it is.
+    private func prepareVisibleOpenedRecordsExport() {
+        let text = visibleOpenedRecordsText
+        guard !text.isEmpty else { return }
+        notesExportDocument = VisitedPagesTextDocument(text: text)
+        notesExportFilename = "Muse-Accounts-Visible-Opened-Records"
+        isExportingNotes = true
     }
 
     /// Every shown account's saved quota／usage line and update time, one line per

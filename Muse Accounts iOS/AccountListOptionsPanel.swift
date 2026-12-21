@@ -7,6 +7,7 @@ struct AccountListOptionsPanel: View {
     let isGroupingByWorkspace: Bool
     let visibleAccountsWithNoteCount: Int
     let visibleAccountsWithQuotaCount: Int
+    let visibleAccountsWithOpenedRecordCount: Int
     let canExportTemplateNotes: Bool
     let canShareTemplateNotes: Bool
     let syncTitle: String
@@ -25,6 +26,7 @@ struct AccountListOptionsPanel: View {
     let onExportVisibleNotes: () -> Void
     let onExportVisibleQuotas: () -> Void
     let onShareVisibleQuotas: () -> Void
+    let onExportVisibleOpenedRecords: () -> Void
     let onExportTemplateNotes: () -> Void
     let onExportSiteAccounts: () -> Void
     let onShareSiteAccounts: () -> Void
@@ -82,6 +84,14 @@ struct AccountListOptionsPanel: View {
                     action: onShareVisibleQuotas
                 )
                     .disabled(visibleAccountsWithQuotaCount == 0)
+                    .disabled(visibleAccountsWithQuotaCount == 0)
+                Divider()
+                optionButton(
+                    "导出当前列表打开记录",
+                    "clock",
+                    action: onExportVisibleOpenedRecords
+                )
+                    .disabled(visibleAccountsWithOpenedRecordCount == 0)
                 Divider()
                 optionButton("按备注模板导出", "note.text.badge.plus", action: onExportTemplateNotes)
                     .disabled(!canExportTemplateNotes)
