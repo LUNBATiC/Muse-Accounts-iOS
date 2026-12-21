@@ -3909,6 +3909,15 @@ struct ContentView: View {
         UIPasteboard.general.string = text
     }
 
+    /// 只把该账号已保存的用量文字和更新时间写成纯文本文件，建议文件名包含账号名，
+    /// 不改动账号、资料、设置、预览、最近访问或 Muse 会话。
+    private func exportQuota(for profile: MuseProfile) {
+        guard let text = quotaRecordText(for: profile) else { return }
+        notesExportDocument = VisitedPagesTextDocument(text: text)
+        notesExportFilename = "\(sanitizedFilename(profile.name))-用量"
+        isExportingNotes = true
+    }
+
     /// 只把该账号已保存的用量文字和更新时间以纯文本分享出去，
     /// 不改动账号、资料、设置、预览、最近访问或 Muse 会话。
     private func shareQuota(for profile: MuseProfile) {
@@ -3971,6 +3980,13 @@ struct ContentView: View {
             copyQuota(for: profile)
         } label: {
             Label("复制用量", systemImage: "doc.on.doc")
+        }
+        .disabled(!hasSavedQuota(profile))
+        Button {
+            Haptics.buttonTap()
+            exportQuota(for: profile)
+        } label: {
+            Label("导出用量", systemImage: "square.and.arrow.up")
         }
         .disabled(!hasSavedQuota(profile))
         Button {
