@@ -26,6 +26,8 @@ struct AccountListSettingsView: View {
     let onClearAllNotes: () -> Void
     /// Clears every account's saved quota／usage record from the store.
     let onClearAllQuotas: () -> Void
+    /// Deletes every archived account and its saved Muse session.
+    let onClearArchivedAccounts: () -> Void
     /// Clears every account's cached latest message preview from the store.
     let onClearAllPreviews: () -> Void
     /// Applies imported note lines to matching accounts, returning updated and skipped counts.
@@ -65,6 +67,7 @@ struct AccountListSettingsView: View {
     @State private var isExporting = false
     @State private var isShowingClearAllNotesConfirmation = false
     @State private var isShowingClearAllQuotasConfirmation = false
+    @State private var isShowingClearArchivedAccountsConfirmation = false
     @State private var isShowingNoteTemplates = false
     @State private var isShowingSiteAdapters = false
     @State private var isCheckingUpdate = false
@@ -382,6 +385,12 @@ struct AccountListSettingsView: View {
                         Label("清除全部账号用量", systemImage: "eraser")
                     }
                     .disabled(accountsWithQuotaCount == 0)
+                    Button(role: .destructive) {
+                        isShowingClearArchivedAccountsConfirmation = true
+                    } label: {
+                        Label("清空已归档账号", systemImage: "archivebox")
+                    }
+                    .disabled(archivedAccountCount == 0)
                 } header: {
                     Text("账号")
                 } footer: {
@@ -552,6 +561,18 @@ struct AccountListSettingsView: View {
                 Button("取消", role: .cancel) {}
             } message: {
                 Text("这只会清除每个账号已保存的用量文字和更新时间；名称、备注、工作区、收藏、头像、置顶和归档状态、消息预览、最近访问页面、最近打开时间和 Muse 会话都会保留。")
+            }
+            .confirmationDialog(
+                "清空全部 \(archivedAccountCount) 个已归档账号？",
+                isPresented: $isShowingClearArchivedAccountsConfirmation,
+                titleVisibility: .visible
+            ) {
+                Button("删除已归档账号", role: .destructive) {
+                    onClearArchivedAccounts()
+                }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("这会删除全部已归档的账号及其保存的 Muse 会话；未归档的账号、名称、备注、工作区、收藏、头像、置顶状态、预览、最近访问、最近打开时间和所有设置都会保留。")
             }
             .confirmationDialog(
                 "清除 \(accountsWithPreviewCount) 个账号的消息预览？",

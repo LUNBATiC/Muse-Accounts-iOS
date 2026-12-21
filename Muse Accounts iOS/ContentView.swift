@@ -2048,6 +2048,7 @@ struct ContentView: View {
                 accountProfiles: store.profiles,
                 onClearAllNotes: { store.clearAllNotes() },
                 onClearAllQuotas: { store.clearAllQuotas() },
+                onClearArchivedAccounts: { clearAllArchivedAccounts() },
                 onClearAllPreviews: {
                     store.clearAllMessagePreviews()
                     expandedPreviewIDs.removeAll()
@@ -4751,6 +4752,17 @@ struct ContentView: View {
         for profile in selected {
             clearSession(for: profile)
         }
+    }
+
+    /// Deletes every archived account along with its saved Muse session,
+    /// leaving unarchived accounts and all settings exactly as they are.
+    private func clearAllArchivedAccounts() {
+        let archived = archivedProfiles
+        guard !archived.isEmpty else { return }
+        for profile in archived {
+            store.delete(profile.id)
+        }
+        batchFavoriteMessage = "已删除 \(archived.count) 个已归档账号"
     }
 
     /// Clears every account's saved session in one go, leaving each account's
