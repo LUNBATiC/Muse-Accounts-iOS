@@ -1270,7 +1270,7 @@ struct ContentView: View {
         .background(
             SwipePagerObserver(
                 onSwipeLeft: {
-                    guard shellTab == .accounts else { return }
+                    guard shellTab == .accounts, navigationPath.isEmpty else { return }
                     Haptics.selectionChanged()
                     switchShellTab(to: .me)
                 },
@@ -1278,6 +1278,14 @@ struct ContentView: View {
                     guard shellTab == .me else { return }
                     Haptics.selectionChanged()
                     switchShellTab(to: .accounts)
+                },
+                canSwipe: {
+                    // 只在账号主列表上响应整屏左右滑动；打开账号网页后，
+                    // 滑动留给网页自己，不能再把「我的」页滑出来。
+                    if shellTab == .accounts {
+                        return navigationPath.isEmpty
+                    }
+                    return true
                 }
             )
             .allowsHitTesting(false)
@@ -5937,6 +5945,7 @@ extension ContentView {
 private struct SwipePagerObserver: UIViewRepresentable {
     let onSwipeLeft: () -> Void
     let onSwipeRight: () -> Void
+    let canSwipe: () -> Bool
 
     func makeUIView(context: Context) -> UIView {
         let view = UIView()
@@ -5948,22 +5957,29 @@ private struct SwipePagerObserver: UIViewRepresentable {
     func updateUIView(_ uiView: UIView, context: Context) {
         context.coordinator.onSwipeLeft = onSwipeLeft
         context.coordinator.onSwipeRight = onSwipeRight
+        context.coordinator.canSwipe = canSwipe
         context.coordinator.attachIfNeeded(to: uiView)
     }
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(onSwipeLeft: onSwipeLeft, onSwipeRight: onSwipeRight)
+        Coordinator(onSwipeLeft: onSwipeLeft, onSwipeRight: onSwipeRight, canSwipe: canSwipe)
     }
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var onSwipeLeft: () -> Void
         var onSwipeRight: () -> Void
+        var canSwipe: () -> Bool
         private weak var window: UIWindow?
         private var recognizer: UIPanGestureRecognizer?
 
-        init(onSwipeLeft: @escaping () -> Void, onSwipeRight: @escaping () -> Void) {
+        init(
+            onSwipeLeft: @escaping () -> Void,
+            onSwipeRight: @escaping () -> Void,
+            canSwipe: @escaping () -> Bool
+        ) {
             self.onSwipeLeft = onSwipeLeft
             self.onSwipeRight = onSwipeRight
+            self.canSwipe = canSwipe
         }
 
         /// 视图还没挂到窗口上时先记下，等挂上以后再装手势；窗口换了就重新装一次。
@@ -5985,6 +6001,7 @@ private struct SwipePagerObserver: UIViewRepresentable {
 
         @objc private func handlePan(_ gesture: UIPanGestureRecognizer) {
             guard gesture.state == .ended else { return }
+            guard canSwipe() else { return }
             // 有弹窗盖在上面时，滑动留给弹窗自己。
             guard window?.rootViewController?.presentedViewController == nil else { return }
             let translation = gesture.translation(in: gesture.view)
@@ -5996,6 +6013,10 @@ private struct SwipePagerObserver: UIViewRepresentable {
             } else {
                 onSwipeRight()
             }
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            canSwipe()
         }
 
         func gestureRecognizer(
