@@ -14,6 +14,7 @@ struct MuseGatewayCredentials: Equatable {
 enum MuseChatProvider: Equatable {
     case muse
     case hark
+    case cue
 }
 
 /// 直连对话里审批卡片的四种选择，与 Muse 的审批接口对应。

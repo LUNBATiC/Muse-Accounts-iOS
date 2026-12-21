@@ -447,7 +447,7 @@ enum MuseQuotaProtocol {
     }
 }
 
-/// 在 App 启动或回到前台时，给已经用过的 Muse / Hark 账号不打开网页读一次额度。
+/// 在 App 启动或回到前台时，给已经用过的 Muse / Hark / Cue 账号不打开网页读一次额度。
 /// 同一账号一分钟内不重复请求；失败时保留原来的用量与网页抓取。
 @MainActor
 final class MuseQuotaRefresher {
@@ -457,12 +457,12 @@ final class MuseQuotaRefresher {
     private var isRunning = false
     private let minimumInterval: TimeInterval = 60
 
-    /// 只挑已经打开过或保存过量用记录的 Muse / Hark 账号；全新账号还没登录，不急着标状态。
+    /// 只挑已经打开过或保存过量用记录的 Muse / Hark / Cue 账号；全新账号还没登录，不急着标状态。
     func refreshIfNeeded(profiles: [MuseProfile], store: ProfileStore) {
         guard !isRunning else { return }
         let now = Date()
         let candidates = profiles.filter { profile in
-            guard profile.isMuseSite || profile.isHarkSite else { return false }
+            guard profile.isMuseSite || profile.isHarkSite || profile.isCueSite else { return false }
             let hasQuota = !(profile.quotaText ?? "")
                 .trimmingCharacters(in: .whitespacesAndNewlines)
                 .isEmpty
@@ -481,9 +481,11 @@ final class MuseQuotaRefresher {
             defer { self.isRunning = false }
             for profile in candidates {
                 guard let current = store.profile(with: profile.id),
-                      current.isMuseSite || current.isHarkSite else { continue }
+                      current.isMuseSite || current.isHarkSite || current.isCueSite else { continue }
                 let outcome: MuseQuotaOutcome
-                if current.isHarkSite {
+                if current.isCueSite {
+                    outcome = await CueQuotaProtocol.fetch(profileID: current.id)
+                } else if current.isHarkSite {
                     outcome = await HarkQuotaProtocol.fetch(profileID: current.id)
                 } else {
                     outcome = await MuseQuotaProtocol.fetch(profileID: current.id)

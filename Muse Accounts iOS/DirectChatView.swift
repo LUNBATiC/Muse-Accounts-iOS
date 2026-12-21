@@ -154,17 +154,21 @@ struct DirectChatMessage: Identifiable, Equatable {
     }
 }
 
-/// 按账号来源选择直连客户端：Muse 走加密通道，Hark 走网页自己的 HTTP 接口。
+/// 按账号来源选择直连客户端：Muse 走加密通道，Hark 与 Cue 走各自的网页接口。
 @MainActor
 private enum DirectChatClient {
     case muse(MuseChatClient)
     case hark(HarkChatClient)
+    case cue(CueChatClient)
 
-    init(profileID: UUID, isHark: Bool) {
-        if isHark {
-            self = .hark(HarkChatClient(profileID: profileID))
-        } else {
+    init(profileID: UUID, provider: MuseChatProvider, cueAgent: CueAgentProfile?) {
+        switch provider {
+        case .muse:
             self = .muse(MuseChatClient(profileID: profileID))
+        case .hark:
+            self = .hark(HarkChatClient(profileID: profileID))
+        case .cue:
+            self = .cue(CueChatClient(profileID: profileID, agent: cueAgent))
         }
     }
 
@@ -173,6 +177,8 @@ private enum DirectChatClient {
         case .muse(let client):
             client.cancel()
         case .hark(let client):
+            client.cancel()
+        case .cue(let client):
             client.cancel()
         }
     }
@@ -200,6 +206,16 @@ private enum DirectChatClient {
                 onMedia: onMedia
             )
         case .hark(let client):
+            return await client.send(
+                prompt: prompt,
+                attachments: attachments,
+                autoApprove: autoApprove,
+                onPartial: onPartial,
+                onAutoApproved: onAutoApproved,
+                onAttachmentsUploaded: onAttachmentsUploaded,
+                onMedia: onMedia
+            )
+        case .cue(let client):
             return await client.send(
                 prompt: prompt,
                 attachments: attachments,
@@ -244,6 +260,15 @@ private enum DirectChatClient {
                 onAutoApproved: onAutoApproved,
                 onMedia: onMedia
             )
+        case .cue(let client):
+            return await client.resolveApproval(
+                approval: approval,
+                decision: decision,
+                autoApprove: autoApprove,
+                onPartial: onPartial,
+                onAutoApproved: onAutoApproved,
+                onMedia: onMedia
+            )
         }
     }
 }
@@ -257,11 +282,14 @@ final class DirectChatSession: ObservableObject {
 
     @Published private(set) var messages: [DirectChatMessage] = []
     @Published private(set) var isSending = false
+    @Published private(set) var isLoadingCueHistory = false
+    @Published private(set) var isSyncingCueAgents = false
 
     private var sendTask: Task<Void, Never>?
     private var activeClient: DirectChatClient?
     private var fallbackHandler: (() -> Void)?
     private var fallbackFired = false
+    private var didPrepareCue = false
     private var pendingApproval: MuseApprovalRequest?
     private var pendingApprovalMessageID: UUID?
 
@@ -272,6 +300,26 @@ final class DirectChatSession: ObservableObject {
 
     func setFallbackHandler(_ handler: (() -> Void)?) {
         fallbackHandler = handler
+        if handler != nil {
+            fallbackFired = false
+        }
+    }
+
+    private func makeDirectChatClient() -> DirectChatClient {
+        let profile = store.profile(with: profileID)
+        let provider: MuseChatProvider
+        if profile?.isCueSite == true {
+            provider = .cue
+        } else if profile?.isHarkSite == true {
+            provider = .hark
+        } else {
+            provider = .muse
+        }
+        return DirectChatClient(
+            profileID: profileID,
+            provider: provider,
+            cueAgent: profile?.activeCueAgent
+        )
     }
 
     func send(_ text: String, attachments: [MuseChatMediaItem] = []) {
@@ -360,10 +408,7 @@ final class DirectChatSession: ObservableObject {
         pendingApprovalMessageID = nil
         setApprovalState(.submitting(decision), request: request, assistantID: messageID)
 
-        let client = DirectChatClient(
-            profileID: profileID,
-            isHark: store.profile(with: profileID)?.isHarkSite == true
-        )
+        let client = makeDirectChatClient()
         activeClient = client
         let policy = DirectAutoApproveSettings.shared.policy(for: profileID)
 
@@ -460,10 +505,7 @@ final class DirectChatSession: ObservableObject {
             setUserMediaState(for: assistantID, state: .uploading)
         }
 
-        let client = DirectChatClient(
-            profileID: profileID,
-            isHark: store.profile(with: profileID)?.isHarkSite == true
-        )
+        let client = makeDirectChatClient()
         activeClient = client
         let policy = DirectAutoApproveSettings.shared.policy(for: profileID)
 
@@ -494,6 +536,189 @@ final class DirectChatSession: ObservableObject {
             self.isSending = false
             self.finish(outcome: outcome, assistantID: assistantID)
         }
+    }
+
+    // MARK: - Cue Agent 与历史
+
+    /// 打开 Cue 直连对话时同步一次官方 Agent 列表，并读取当前官方 Agent 的历史。
+    func prepareCueIfNeeded() {
+        guard !didPrepareCue,
+              let profile = store.profile(with: profileID),
+              profile.isCueSite else {
+            return
+        }
+        didPrepareCue = true
+        Task { @MainActor in
+            await self.syncCueAgentsInternal()
+            if Task.isCancelled || self.fallbackFired || self.isSending { return }
+            if let current = self.store.profile(with: self.profileID)?.activeCueAgent,
+               !current.isCustom,
+               !current.sessionUID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+               self.messages.isEmpty {
+                await self.loadCueHistory(for: current)
+            }
+        }
+    }
+
+    func syncCueAgents() {
+        guard !isSyncingCueAgents,
+              !isSending,
+              let profile = store.profile(with: profileID),
+              profile.isCueSite else {
+            return
+        }
+        Task { @MainActor in
+            await self.syncCueAgentsInternal()
+        }
+    }
+
+    private func syncCueAgentsInternal() async {
+        guard !isSyncingCueAgents else { return }
+        isSyncingCueAgents = true
+        defer { isSyncingCueAgents = false }
+        switch await CueProtocol.listAgents(profileID: profileID) {
+        case .success(let agents):
+            let previousActiveUID = store.profile(with: profileID)?.activeCueAgent?.agentUID
+            store.applyRemoteCueAgents(agents, for: profileID)
+            if let current = store.profile(with: profileID)?.activeCueAgent,
+               current.agentUID != previousActiveUID {
+                messages = []
+                if !current.isCustom,
+                   !current.sessionUID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                   !isSending {
+                    await loadCueHistory(for: current)
+                }
+            }
+        case .needsAuth(let message):
+            handleCueNeedsAuth(message)
+        case .unavailable:
+            handleCueUnavailable()
+        }
+    }
+
+    func selectCueAgent(_ agentUID: String) {
+        guard !isSending,
+              let profile = store.profile(with: profileID),
+              profile.isCueSite,
+              let agent = profile.cueAgents.first(where: { $0.agentUID == agentUID }) else {
+            return
+        }
+        store.selectCueAgent(profileID, agentUID: agent.agentUID)
+        messages = []
+        pendingApproval = nil
+        pendingApprovalMessageID = nil
+        guard !agent.isCustom else { return }
+        Task { @MainActor in
+            await self.loadCueHistory(for: agent)
+        }
+    }
+
+    /// 保存或更新本地自定义角色；返回错误文字，成功时返回 nil。
+    func saveCueCustomRole(
+        roleID: String?,
+        name: String,
+        sessionUID: String?,
+        rolePrompt: String?
+    ) -> String? {
+        guard let profile = store.profile(with: profileID), profile.isCueSite else {
+            return "未找到对应的 Cue 账号"
+        }
+        let cleanName = String(
+            name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(48)
+        )
+        guard !cleanName.isEmpty else { return "角色名称不能为空" }
+
+        let trimmedPrompt = rolePrompt?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let cleanPrompt = trimmedPrompt.isEmpty
+            ? nil
+            : String(trimmedPrompt.prefix(2000))
+
+        let rawSession = sessionUID?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let resolvedSession: String
+        if !rawSession.isEmpty {
+            guard let normalized = CueProtocol.normalizeSessionUID(rawSession)
+                ?? (!rawSession.contains("/") && !rawSession.contains(":")
+                    ? rawSession : nil) else {
+                return "会话 UID 无效"
+            }
+            resolvedSession = normalized
+        } else {
+            let fallback = profile.activeCueAgent?.sessionUID
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                ?? profile.cueAgents
+                    .first(where: {
+                        !$0.sessionUID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    })?
+                    .sessionUID
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                ?? ""
+            guard !fallback.isEmpty else {
+                return "请先同步 Cue Agent 或发送一条消息以绑定基础会话 ID"
+            }
+            resolvedSession = fallback
+        }
+
+        let targetUID: String
+        if let roleID, !roleID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            targetUID = roleID.trimmingCharacters(in: .whitespacesAndNewlines)
+        } else {
+            targetUID = "custom-role-\(UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased())"
+        }
+        store.saveCueCustomRole(
+            for: profileID,
+            agentUID: targetUID,
+            name: cleanName,
+            sessionUID: resolvedSession,
+            rolePrompt: cleanPrompt
+        )
+        messages = []
+        return nil
+    }
+
+    private func loadCueHistory(for agent: CueAgentProfile) async {
+        guard !agent.isCustom else { return }
+        let session = agent.sessionUID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !session.isEmpty else { return }
+        isLoadingCueHistory = true
+        defer { isLoadingCueHistory = false }
+        switch await CueProtocol.fetchHistory(profileID: profileID, sessionUID: session) {
+        case .success(let remote):
+            guard !Task.isCancelled, !fallbackFired, messages.isEmpty,
+                  store.profile(with: profileID)?.activeCueAgent?.agentUID == agent.agentUID else {
+                return
+            }
+            messages = remote.compactMap { item in
+                let media = CueProtocol.mediaItems(from: item.attachments)
+                let text = item.content
+                guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        || !media.isEmpty else {
+                    return nil
+                }
+                return DirectChatMessage(
+                    role: item.role == "user" ? .user : .assistant,
+                    text: text,
+                    status: .done,
+                    media: media
+                )
+            }
+        case .needsAuth(let message):
+            handleCueNeedsAuth(message)
+        case .unavailable:
+            handleCueUnavailable()
+        }
+    }
+
+    private func handleCueNeedsAuth(_ message: String) {
+        _ = message
+        let address = store.profile(with: profileID)?.loginPageAddress
+        store.setNeedsReLogin(profileID, true, loginPageAddress: address)
+        triggerFallback()
+    }
+
+    private func handleCueUnavailable() {
+        triggerFallback()
     }
 
     private func setUserMediaState(for assistantID: UUID, state: MuseChatMediaState) {
@@ -724,7 +949,7 @@ final class MuseDirectChatStore {
     }
 }
 
-/// 直连对话页：不打开账号网页，直接通过 Muse 的加密通道收发文字。
+/// 直连对话页：不打开账号网页，直接通过各账号自己的协议接口收发文字。
 struct DirectChatView: View {
     let profileID: UUID
     @ObservedObject var store: ProfileStore
@@ -740,6 +965,7 @@ struct DirectChatView: View {
     @State private var isShowingFileImporter = false
     @State private var isShowingAttachmentLimitAlert = false
     @State private var mediaSheet: DirectMediaSheet?
+    @State private var cueRoleEditor: CueRoleEditor?
     @FocusState private var isComposerFocused: Bool
 
     private var profile: MuseProfile? {
@@ -758,7 +984,16 @@ struct DirectChatView: View {
                 ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 12) {
-                            if session.messages.isEmpty {
+                            if session.isLoadingCueHistory && session.messages.isEmpty {
+                                VStack(spacing: 8) {
+                                    ProgressView()
+                                    Text("正在读取 Cue 历史…")
+                                        .font(.footnote)
+                                        .foregroundStyle(.secondary)
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(.top, 56)
+                            } else if session.messages.isEmpty {
                                 emptyState
                             }
                             ForEach(session.messages) { message in
@@ -786,12 +1021,17 @@ struct DirectChatView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("完成") { dismiss() }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    autoApproveMenu
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    if profile?.isCueSite == true {
+                        cueAgentMenu
+                    } else {
+                        autoApproveMenu
+                    }
                 }
             }
             .onAppear {
                 session.setFallbackHandler { onFallbackToWeb() }
+                session.prepareCueIfNeeded()
             }
             .onDisappear {
                 session.setFallbackHandler(nil)
@@ -826,6 +1066,12 @@ struct DirectChatView: View {
                     ActivityShareSheet(items: [url])
                 }
             }
+            .sheet(item: $cueRoleEditor) { editor in
+                CueCustomRoleSheet(
+                    session: session,
+                    existing: editor.agent
+                )
+            }
         }
     }
 
@@ -834,9 +1080,11 @@ struct DirectChatView: View {
             Image(systemName: "bubble.left.and.bubble.right")
                 .font(.system(size: 34))
                 .foregroundStyle(.secondary)
-            Text(profile?.isHarkSite == true
-                ? "不用打开网页，直接给这个 Hark 账号发消息。"
-                : "不用打开网页，直接给这个 Muse 账号发消息。")
+            Text(profile?.isCueSite == true
+                ? "不用打开网页，直接给这个 Cue 账号发消息。"
+                : (profile?.isHarkSite == true
+                    ? "不用打开网页，直接给这个 Hark 账号发消息。"
+                    : "不用打开网页，直接给这个 Muse 账号发消息。"))
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -935,6 +1183,83 @@ struct DirectChatView: View {
                     .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
             )
         }
+    }
+
+    private var cueAgentMenu: some View {
+        let agents = profile?.cueAgents ?? []
+        let active = profile?.activeCueAgent
+        let official = agents.filter { !$0.isCustom }
+        let custom = agents.filter { $0.isCustom }
+        return Menu {
+            if session.isSyncingCueAgents {
+                Text("正在同步 Agent 列表…")
+            }
+            if !official.isEmpty {
+                Section("官方 Agent") {
+                    ForEach(official) { agent in
+                        Button {
+                            Haptics.buttonTap()
+                            session.selectCueAgent(agent.agentUID)
+                        } label: {
+                            if active?.agentUID == agent.agentUID {
+                                Label(agent.name, systemImage: "checkmark")
+                            } else {
+                                Text(agent.name)
+                            }
+                        }
+                        .disabled(session.isSending)
+                    }
+                }
+            }
+            if !custom.isEmpty {
+                Section("自定义角色") {
+                    ForEach(custom) { agent in
+                        Button {
+                            Haptics.buttonTap()
+                            session.selectCueAgent(agent.agentUID)
+                        } label: {
+                            if active?.agentUID == agent.agentUID {
+                                Label(agent.name, systemImage: "checkmark")
+                            } else {
+                                Text(agent.name)
+                            }
+                        }
+                        .disabled(session.isSending)
+                    }
+                }
+            }
+            Divider()
+            Button {
+                Haptics.buttonTap()
+                session.syncCueAgents()
+            } label: {
+                Label("同步 Agent 列表", systemImage: "arrow.clockwise")
+            }
+            .disabled(session.isSyncingCueAgents || session.isSending)
+            Button {
+                Haptics.buttonTap()
+                cueRoleEditor = CueRoleEditor(agent: nil)
+            } label: {
+                Label("保存自定义角色…", systemImage: "person.badge.plus")
+            }
+            .disabled(session.isSending)
+            if let active, active.isCustom {
+                Button {
+                    Haptics.buttonTap()
+                    cueRoleEditor = CueRoleEditor(agent: active)
+                } label: {
+                    Label("编辑当前角色…", systemImage: "pencil")
+                }
+                .disabled(session.isSending)
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "person.crop.circle")
+                Text(active?.name ?? (session.isSyncingCueAgents ? "同步 Agent…" : "选择 Agent"))
+                    .lineLimit(1)
+            }
+        }
+        .accessibilityLabel("选择 Cue Agent")
     }
 
     private var autoApproveMenu: some View {
@@ -1151,12 +1476,18 @@ struct DirectChatView: View {
             Image(systemName: "plus.circle.fill")
                 .font(.system(size: 27))
                 .foregroundStyle(
-                    session.isSending || pendingAttachments.count >= MuseMediaLimits.maxCount
+                    session.isSending
+                        || pendingAttachments.count >= MuseMediaLimits.maxCount
+                        || profile?.isCueSite == true
                         ? Color.secondary
                         : AppTint.activeColor
                 )
         }
-        .disabled(session.isSending || pendingAttachments.count >= MuseMediaLimits.maxCount)
+        .disabled(
+            session.isSending
+                || pendingAttachments.count >= MuseMediaLimits.maxCount
+                || profile?.isCueSite == true
+        )
         .accessibilityLabel("添加图片或文件")
     }
 
@@ -1457,6 +1788,75 @@ struct DirectChatView: View {
             mediaSheet = .preview(localURL)
         } else if let remoteURL = media.remoteURL {
             mediaSheet = .share(remoteURL)
+        }
+    }
+}
+
+private struct CueRoleEditor: Identifiable {
+    let id = UUID()
+    let agent: CueAgentProfile?
+}
+
+private struct CueCustomRoleSheet: View {
+    let session: DirectChatSession
+    let existing: CueAgentProfile?
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var name: String
+    @State private var sessionUID: String
+    @State private var rolePrompt: String
+    @State private var errorMessage: String?
+
+    init(session: DirectChatSession, existing: CueAgentProfile?) {
+        self.session = session
+        self.existing = existing
+        _name = State(initialValue: existing?.name ?? "")
+        _sessionUID = State(initialValue: existing?.sessionUID ?? "")
+        _rolePrompt = State(initialValue: existing?.rolePrompt ?? "")
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("角色") {
+                    TextField("名称", text: $name)
+                    TextField("会话 UID（可留空）", text: $sessionUID)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                }
+                Section("角色设定") {
+                    TextEditor(text: $rolePrompt)
+                        .frame(minHeight: 140)
+                }
+                if let errorMessage {
+                    Section {
+                        Text(errorMessage)
+                            .font(.footnote)
+                            .foregroundStyle(.red)
+                    }
+                }
+            }
+            .navigationTitle(existing == nil ? "保存自定义角色" : "编辑自定义角色")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("保存") {
+                        if let message = session.saveCueCustomRole(
+                            roleID: existing?.agentUID,
+                            name: name,
+                            sessionUID: sessionUID,
+                            rolePrompt: rolePrompt
+                        ) {
+                            errorMessage = message
+                        } else {
+                            dismiss()
+                        }
+                    }
+                }
+            }
         }
     }
 }

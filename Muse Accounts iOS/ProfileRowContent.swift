@@ -123,7 +123,7 @@ struct ProfileRowContent: View {
         if !isCompact, !trimmedNote.isEmpty {
             return trimmedNote
         }
-        if !profile.isMuseSite && !profile.isHarkSite {
+        if !profile.isMuseSite && !profile.isHarkSite && !profile.isCueSite {
             return profile.siteHost
         }
         return nil

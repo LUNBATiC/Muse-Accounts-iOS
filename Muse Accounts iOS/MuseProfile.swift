@@ -24,6 +24,10 @@ struct MuseProfile: Identifiable, Codable, Equatable {
     /// 页面上读到的额度／用量那一行，例如「已使用 42%」；读不到时为空。
     var quotaText: String?
     var quotaUpdatedAt: Date?
+    /// Cue / Manus 的官方 Agent 与本地保存的自定义角色。
+    var cueAgents: [CueAgentProfile]
+    /// 当前选中的 Cue Agent / 自定义角色。
+    var activeCueAgentUID: String?
 
     init(
         id: UUID = UUID(),
@@ -43,7 +47,9 @@ struct MuseProfile: Identifiable, Codable, Equatable {
         needsReLogin: Bool = false,
         loginPageAddress: String? = nil,
         quotaText: String? = nil,
-        quotaUpdatedAt: Date? = nil
+        quotaUpdatedAt: Date? = nil,
+        cueAgents: [CueAgentProfile] = [],
+        activeCueAgentUID: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -63,6 +69,8 @@ struct MuseProfile: Identifiable, Codable, Equatable {
         self.loginPageAddress = loginPageAddress
         self.quotaText = quotaText
         self.quotaUpdatedAt = quotaUpdatedAt
+        self.cueAgents = cueAgents
+        self.activeCueAgentUID = activeCueAgentUID
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -84,6 +92,8 @@ struct MuseProfile: Identifiable, Codable, Equatable {
         case loginPageAddress
         case quotaText
         case quotaUpdatedAt
+        case cueAgents
+        case activeCueAgentUID
     }
 
     init(from decoder: Decoder) throws {
@@ -107,6 +117,8 @@ struct MuseProfile: Identifiable, Codable, Equatable {
         loginPageAddress = try container.decodeIfPresent(String.self, forKey: .loginPageAddress)
         quotaText = try container.decodeIfPresent(String.self, forKey: .quotaText)
         quotaUpdatedAt = try container.decodeIfPresent(Date.self, forKey: .quotaUpdatedAt)
+        cueAgents = try container.decodeIfPresent([CueAgentProfile].self, forKey: .cueAgents) ?? []
+        activeCueAgentUID = try container.decodeIfPresent(String.self, forKey: .activeCueAgentUID)
     }
 }
 
@@ -135,6 +147,14 @@ enum MuseSite {
         return host == "hark.com" || host.hasSuffix(".hark.com")
     }
 
+    static func isCue(_ address: String) -> Bool {
+        let host = host(of: address)
+        return host == "cue.im"
+            || host.hasSuffix(".cue.im")
+            || host == "manus.im"
+            || host.hasSuffix(".manus.im")
+    }
+
     /// Reads the host without building a URL object every time a card is drawn.
     static func host(of address: String) -> String {
         let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -159,6 +179,17 @@ extension MuseProfile {
     var isMuseSite: Bool { MuseSite.isMuse(siteAddress) }
 
     var isHarkSite: Bool { MuseSite.isHark(siteAddress) }
+
+    var isCueSite: Bool { MuseSite.isCue(siteAddress) }
+
+    /// 当前选中的 Cue Agent；记录失效时回到列表里的第一个。
+    var activeCueAgent: CueAgentProfile? {
+        if let uid = activeCueAgentUID,
+           let agent = cueAgents.first(where: { $0.agentUID == uid }) {
+            return agent
+        }
+        return cueAgents.first
+    }
 
     var siteHost: String { MuseSite.host(of: siteAddress) }
 
@@ -209,6 +240,11 @@ extension MuseProfile {
             }
         }
         guard var value = firstNumber else { return nil }
+        if !text.contains("%"),
+           text.contains("余 ") || text.contains("剩余") {
+            // 只读到剩余积分、没有总上限时，不知道已用比例，不把它当成百分比。
+            return nil
+        }
         if text.contains("%") || value > 1 {
             value /= 100
         }

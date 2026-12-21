@@ -535,6 +535,83 @@ final class ProfileStore: ObservableObject {
         saveProfiles(countsAsContentChange: false)
     }
 
+    /// 合并官方 Cue Agent 列表：保留已有角色的提示文字与本地自定义角色，
+    /// 当前选择失效时回到列表里的第一个；其余账号资料完全不变。
+    func applyRemoteCueAgents(_ remote: [CueAgentProfile], for profileID: UUID) {
+        guard !remote.isEmpty,
+              let index = profiles.firstIndex(where: { $0.id == profileID }) else { return }
+        let existing = profiles[index].cueAgents
+        var merged: [CueAgentProfile] = []
+        merged.reserveCapacity(remote.count + existing.count)
+        for var item in remote {
+            if let previous = existing.first(where: { $0.agentUID == item.agentUID }) {
+                if item.rolePrompt == nil {
+                    item.rolePrompt = previous.rolePrompt
+                }
+            }
+            merged.append(item)
+        }
+        for custom in existing where custom.isCustom {
+            if !merged.contains(where: { $0.agentUID == custom.agentUID }) {
+                merged.append(custom)
+            }
+        }
+        var nextActive = profiles[index].activeCueAgentUID
+        if nextActive == nil || !merged.contains(where: { $0.agentUID == nextActive }) {
+            nextActive = merged.first?.agentUID
+        }
+        guard profiles[index].cueAgents != merged
+                || profiles[index].activeCueAgentUID != nextActive else {
+            return
+        }
+        profiles[index].cueAgents = merged
+        profiles[index].activeCueAgentUID = nextActive
+        saveProfiles(countsAsContentChange: false)
+    }
+
+    func selectCueAgent(_ profileID: UUID, agentUID: String) {
+        guard let index = profiles.firstIndex(where: { $0.id == profileID }),
+              profiles[index].cueAgents.contains(where: { $0.agentUID == agentUID }),
+              profiles[index].activeCueAgentUID != agentUID else {
+            return
+        }
+        profiles[index].activeCueAgentUID = agentUID
+        saveProfiles(countsAsContentChange: false)
+    }
+
+    /// 新建或更新一个自定义 Cue 角色，并把它设为当前选择。
+    func saveCueCustomRole(
+        for profileID: UUID,
+        agentUID: String,
+        name: String,
+        sessionUID: String,
+        rolePrompt: String?
+    ) {
+        guard let index = profiles.firstIndex(where: { $0.id == profileID }) else { return }
+        if let existing = profiles[index].cueAgents.firstIndex(where: {
+            $0.agentUID == agentUID
+        }) {
+            profiles[index].cueAgents[existing].name = name
+            profiles[index].cueAgents[existing].sessionUID = sessionUID
+            profiles[index].cueAgents[existing].rolePrompt = rolePrompt
+        } else {
+            profiles[index].cueAgents.append(
+                CueAgentProfile(
+                    agentUID: agentUID,
+                    sessionUID: sessionUID,
+                    name: name,
+                    description: "自定义角色",
+                    avatarURL: nil,
+                    isManus: false,
+                    isCustom: true,
+                    rolePrompt: rolePrompt
+                )
+            )
+        }
+        profiles[index].activeCueAgentUID = agentUID
+        saveProfiles(countsAsContentChange: false)
+    }
+
     /// Coalesces bursts of preview updates so a live Muse page does not rewrite the file repeatedly.
     private func schedulePreviewPersist() {
         pendingPreviewSave?.cancel()
@@ -643,13 +720,13 @@ final class ProfileStore: ObservableObject {
     }
 
     /// 旧版本会把聊天正文误当成用量抓下来，也会从别家网站读到“限额”之类的文字，
-    /// 所以这里清掉不是 Muse / Hark 用量的旧值。
+    /// 所以这里清掉不是 Muse / Hark / Cue 用量的旧值。
     func dropChatLikeQuotaText() {
         var didChange = false
         for index in profiles.indices {
             guard let text = profiles[index].quotaText else { continue }
             let isChatLike = text.contains("：") || text.contains("**") || text.contains("…")
-            if isChatLike || !(profiles[index].isMuseSite || profiles[index].isHarkSite) {
+            if isChatLike || !(profiles[index].isMuseSite || profiles[index].isHarkSite || profiles[index].isCueSite) {
                 profiles[index].quotaText = nil
                 profiles[index].quotaUpdatedAt = nil
                 didChange = true

@@ -3813,12 +3813,13 @@ struct ContentView: View {
         }.count
     }
 
-    /// How many selected accounts are on Muse or Hark, where a quota line can be read.
+    /// How many selected accounts are on Muse, Hark or Cue, where a quota line can be read.
     private var selectedAccountsWithReadableQuotaCount: Int {
         let ids = selectedProfileIDs
         guard !ids.isEmpty else { return 0 }
         return store.profiles.filter { profile in
-            ids.contains(profile.id) && (profile.isMuseSite || profile.isHarkSite)
+            ids.contains(profile.id)
+                && (profile.isMuseSite || profile.isHarkSite || profile.isCueSite)
         }.count
     }
 
@@ -4023,18 +4024,21 @@ struct ContentView: View {
         return lines.joined(separator: "\n")
     }
 
-    /// 先不打开网页，直接从账号自己的 Cookie 读 Muse / Hark 的额度与套餐；读不到时
+    /// 先不打开网页，直接从账号自己的 Cookie 读 Muse / Hark / Cue 的额度与套餐；读不到时
     /// 再让已经打开的页面读一次它显示的额度／用量。页面没打开、还在加载或
     /// 读不到时保留原来的用量并提示；只动这个账号的用量，不碰其他账号。
     private func refreshQuota(for profile: MuseProfile) {
-        guard profile.isMuseSite || profile.isHarkSite else { return }
+        guard profile.isMuseSite || profile.isHarkSite || profile.isCueSite else { return }
         Haptics.buttonTap()
         let profileID = profile.id
         let name = profile.name
         let isHark = profile.isHarkSite
+        let isCue = profile.isCueSite
         Task { @MainActor in
             let outcome: MuseQuotaOutcome
-            if isHark {
+            if isCue {
+                outcome = await CueQuotaProtocol.fetch(profileID: profileID)
+            } else if isHark {
                 outcome = await HarkQuotaProtocol.fetch(profileID: profileID)
             } else {
                 outcome = await MuseQuotaProtocol.fetch(profileID: profileID)
@@ -4078,14 +4082,16 @@ struct ContentView: View {
     }
 
     /// 在多选模式的「更多操作」里刷新所选账号的用量：先不打开网页，用协议读
-    /// Muse / Hark 的额度与套餐；协议失败时才让已经打开的页面读一次它显示的额度／用量。
+    /// Muse / Hark / Cue 的额度与套餐；协议失败时才让已经打开的页面读一次它显示的额度／用量。
     /// 没读到或未登录的账号保留原来的用量；资料、预览、最近访问和会话都不动，
     /// 完成后清除选择并用一句提示说明结果。
     private func refreshQuotasForSelection() {
         let ids = selectedProfileIDs
         guard !ids.isEmpty else { return }
         let selected = store.profiles.filter { ids.contains($0.id) }
-        let readable = selected.filter { $0.isMuseSite || $0.isHarkSite }
+        let readable = selected.filter {
+            $0.isMuseSite || $0.isHarkSite || $0.isCueSite
+        }
         guard !readable.isEmpty else { return }
         Haptics.buttonTap()
         let profiles = readable
@@ -4097,7 +4103,9 @@ struct ContentView: View {
             for profile in profiles {
                 guard store.profile(with: profile.id) != nil else { continue }
                 let outcome: MuseQuotaOutcome
-                if profile.isHarkSite {
+                if profile.isCueSite {
+                    outcome = await CueQuotaProtocol.fetch(profileID: profile.id)
+                } else if profile.isHarkSite {
                     outcome = await HarkQuotaProtocol.fetch(profileID: profile.id)
                 } else {
                     outcome = await MuseQuotaProtocol.fetch(profileID: profile.id)
@@ -4253,7 +4261,7 @@ struct ContentView: View {
         } label: {
             Label("直连对话", systemImage: "bubble.left.and.bubble.right")
         }
-        .disabled(!profile.isMuseSite && !profile.isHarkSite)
+        .disabled(!profile.isMuseSite && !profile.isHarkSite && !profile.isCueSite)
         ProfileMessageMenuItems(
             profile: profile,
             areMessagePreviewsRevealed: areMessagePreviewsRevealed,
@@ -4267,7 +4275,7 @@ struct ContentView: View {
         } label: {
             Label("刷新用量", systemImage: "arrow.clockwise")
         }
-        .disabled(!profile.isMuseSite && !profile.isHarkSite)
+        .disabled(!profile.isMuseSite && !profile.isHarkSite && !profile.isCueSite)
         Button {
             Haptics.buttonTap()
             copyQuota(for: profile)
