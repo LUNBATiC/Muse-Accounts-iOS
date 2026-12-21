@@ -5242,7 +5242,9 @@ extension ContentView {
         // 一次打开多个页面，先钉住它们，免得刚打开的页面马上被换出。
         MusePagePool.shared.pin(ids)
         for profile in profiles {
-            _ = MusePagePool.shared.page(for: profile)
+            let page = MusePagePool.shared.page(for: profile)
+            // 页面加载完就读一次它显示的额度／用量，读不到时保留原来的用量。
+            page.refreshQuotaWhenLoaded()
             store.markOpened(profile.id)
         }
         batchFavoriteMessage = "已在各自会话中打开 \(profiles.count) 个需重新登录的账号"

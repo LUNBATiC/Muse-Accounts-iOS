@@ -466,6 +466,8 @@ struct MuseWebView: UIViewRepresentable {
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             webView.scrollView.refreshControl?.endRefreshing()
             controls.recordSuccess()
+            // 打开操作要求的用量读取要等页面真的加载完才做，读不到就保留原来的用量。
+            page?.pageDidFinishLoading()
             // A finished navigation is a page worth being able to reopen, so its
             // address and title are kept for this account only.
             if let profileID = page?.profileID {
@@ -584,6 +586,7 @@ struct MuseWebView: UIViewRepresentable {
                 break
             }
             controls.recordFailure(Self.friendlyMessage(for: nsError))
+            page?.pageDidFailLoading()
         }
 
         private static func friendlyMessage(for error: NSError) -> String {

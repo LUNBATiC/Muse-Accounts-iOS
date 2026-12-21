@@ -136,6 +136,38 @@ final class MusePage {
 
     private(set) var coordinator: MuseWebView.Coordinator!
 
+    /// 刚为需重新登录的账号打开页面后，等页面加载完就马上读一次额度／用量。
+    private var refreshesQuotaOnLoad = false
+
+    /// 页面加载完成后读一次额度／用量；还在加载就等加载完再读。
+    func refreshQuotaWhenLoaded() {
+        if webView.isLoading {
+            refreshesQuotaOnLoad = true
+        } else {
+            refreshQuotaNow()
+        }
+    }
+
+    /// 让页面立刻读一遍页面上显示的额度／用量；读不到时沿用原来的用量。
+    func refreshQuotaNow() {
+        webView.evaluateJavaScript(
+            "window.__maamQuotaNow && window.__maamQuotaNow()",
+            completionHandler: nil
+        )
+    }
+
+    /// 页面导航完成时调用：打开操作要求的用量读取在这里补上。
+    func pageDidFinishLoading() {
+        guard refreshesQuotaOnLoad else { return }
+        refreshesQuotaOnLoad = false
+        refreshQuotaNow()
+    }
+
+    /// 页面加载失败时不再等这一次读取，原来的用量保持不变。
+    func pageDidFailLoading() {
+        refreshesQuotaOnLoad = false
+    }
+
     /// Releases everything the page holds, so a dropped page really frees its process.
     func tearDown() {
         controls.isSuppressingFailures = true

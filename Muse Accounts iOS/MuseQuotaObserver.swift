@@ -239,10 +239,11 @@ enum MuseQuotaObserver {
             return "";
           }
 
-          async function refreshMuseQuota() {
-            if (!isMuseHost() || document.hidden) return;
+          async function refreshMuseQuota(force) {
+            if (!isMuseHost()) return;
+            if (document.hidden && !force) return;
             const now = Date.now();
-            if (window.__maamQuotaAt && now - window.__maamQuotaAt < 60000) return;
+            if (!force && window.__maamQuotaAt && now - window.__maamQuotaAt < 60000) return;
             window.__maamQuotaAt = now;
             let actionId = window.__maamQuotaAction || "";
             if (!actionId) {
@@ -284,6 +285,13 @@ enum MuseQuotaObserver {
               refreshMuseQuota();
             }
           });
+          // App 刚为需重新登录的账号打开页面后调用这里：马上读一次页面上的用量，
+          // 后台打开的页面也照读；读不到时什么都不发，卡片沿用原来的用量。
+          window.__maamQuotaNow = function () {
+            report();
+            refreshMuseQuota(true);
+          };
+
           setTimeout(report, 1200);
           setTimeout(refreshMuseQuota, 1600);
           setInterval(refreshMuseQuota, 120000);
