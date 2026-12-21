@@ -891,7 +891,7 @@ struct ContentView: View {
             }
     }
 
-    var body: some View {
+    private var rootLifecycle: some View {
         Group {
             if isLocked {
                 privacyLockScreen
@@ -915,46 +915,7 @@ struct ContentView: View {
         .background(accountSwitcherShortcuts)
         .tint(AppTint.activeColor)
         .task {
-            Haptics.prepare()
-            Task {
-                try? await Task.sleep(for: .milliseconds(700))
-                withAnimation(.easeOut(duration: 0.25)) {
-                    isShowingLaunchSplash = false
-                }
-            }
-            await restoreFromICloudIfNeeded()
-            MusePagePool.shared.onPreviewCaptured = { profileID, text in
-                store.updateLatestMessagePreview(profileID, text: text)
-                LocalNotices.shared.notify(
-                    profileID: profileID,
-                    name: store.profile(with: profileID)?.name ?? "账号",
-                    preview: text
-                )
-            }
-            MusePagePool.shared.onLoginRequired = { profileID, needsReLogin, loginPageAddress in
-                store.setNeedsReLogin(
-                    profileID,
-                    needsReLogin,
-                    loginPageAddress: loginPageAddress
-                )
-            }
-            MusePagePool.shared.onQuotaCaptured = { profileID, text in
-                store.updateQuota(profileID, text: text)
-            }
-            LocalNotices.shared.install()
-            LocalNotices.shared.activeProfileID = navigationPath.last
-            authenticateForLockIfNeeded()
-            startSyncRetryMonitor()
-            ICloudBackup.refreshAvailability()
-            if let notice = store.loadNotice {
-                batchFavoriteMessage = notice
-                store.loadNotice = nil
-            }
-            // A request left by a Siri or Shortcuts action is acted on once per launch.
-            if let pending = PendingDeepLink.takePending() {
-                handleDeepLink(pending)
-            }
-            await automaticSyncOnLaunch()
+            await performLaunchTasks()
         }
         .onChange(of: store.contentVersion) { _, _ in
             saveToICloud()
@@ -1028,6 +989,10 @@ struct ContentView: View {
         } message: {
             Text(templateExportNoticeMessage)
         }
+    }
+
+    private var rootSiteAndShare: some View {
+        rootLifecycle
         .confirmationDialog(
             "按网站导出账号",
             isPresented: $isShowingSiteExportPicker,
@@ -1078,6 +1043,10 @@ struct ContentView: View {
         .sheet(isPresented: $isShowingShareSheet) {
             ActivityShareSheet(items: [shareSummaryText])
         }
+    }
+
+    var body: some View {
+        rootSiteAndShare
         .alert("移动到工作区", isPresented: $isShowingMoveWorkspacePrompt) {
             TextField("工作区名称（可新建）", text: $moveWorkspaceName)
             Button("取消", role: .cancel) {
@@ -1129,6 +1098,49 @@ struct ContentView: View {
         } message: {
             Text("会把所选的 \(selectedProfileIDs.count) 个账号的私有备注一次设为所选模板的文字；名称、工作区、收藏、头像、置顶和归档状态、消息预览、最近访问页面、最近打开时间和 Muse 会话都会保留。")
         }
+    }
+
+    private func performLaunchTasks() async {
+        Haptics.prepare()
+        Task {
+            try? await Task.sleep(for: .milliseconds(700))
+            withAnimation(.easeOut(duration: 0.25)) {
+                isShowingLaunchSplash = false
+            }
+        }
+        await restoreFromICloudIfNeeded()
+        MusePagePool.shared.onPreviewCaptured = { profileID, text in
+            store.updateLatestMessagePreview(profileID, text: text)
+            LocalNotices.shared.notify(
+                profileID: profileID,
+                name: store.profile(with: profileID)?.name ?? "账号",
+                preview: text
+            )
+        }
+        MusePagePool.shared.onLoginRequired = { profileID, needsReLogin, loginPageAddress in
+            store.setNeedsReLogin(
+                profileID,
+                needsReLogin,
+                loginPageAddress: loginPageAddress
+            )
+        }
+        MusePagePool.shared.onQuotaCaptured = { profileID, text in
+            store.updateQuota(profileID, text: text)
+        }
+        LocalNotices.shared.install()
+        LocalNotices.shared.activeProfileID = navigationPath.last
+        authenticateForLockIfNeeded()
+        startSyncRetryMonitor()
+        ICloudBackup.refreshAvailability()
+        if let notice = store.loadNotice {
+            batchFavoriteMessage = notice
+            store.loadNotice = nil
+        }
+        // A request left by a Siri or Shortcuts action is acted on once per launch.
+        if let pending = PendingDeepLink.takePending() {
+            handleDeepLink(pending)
+        }
+        await automaticSyncOnLaunch()
     }
 
     private var autoLockDelay: PrivacyAutoLockDelay {
