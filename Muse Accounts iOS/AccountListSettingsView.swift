@@ -259,6 +259,23 @@ struct AccountListSettingsView: View {
         accountProfiles.filter(\.isArchived).count
     }
 
+    /// How many sites the saved accounts are spread across, and the sites that
+    /// hold the most accounts, busiest first, for the settings footer.
+    private var siteAccountSummaryLine: String {
+        let counts = Dictionary(grouping: accountProfiles, by: \.siteHost)
+            .mapValues { $0.count }
+        guard !counts.isEmpty else { return "还没有账号，暂无各网站的账号数。" }
+        let topSites = counts
+            .sorted { first, second in
+                if first.value != second.value { return first.value > second.value }
+                return first.key.localizedStandardCompare(second.key) == .orderedAscending
+            }
+            .prefix(3)
+            .map { "\($0.key)（\($0.value) 个）" }
+            .joined(separator: "、")
+        return "现在有 \(accountProfiles.count) 个账号分布在 \(counts.count) 个网站，账号最多的是 \(topSites)。"
+    }
+
     /// Every archived account's outline, one line per account: the account name
     /// first, then its workspace and site.
     private var archivedAccountsText: String {
@@ -445,6 +462,7 @@ struct AccountListSettingsView: View {
                 } header: {
                     Text("账号")
                 } footer: {
+                    Text(siteAccountSummaryLine)
                     Text("现在有 \(accountsWithNoteCount) 个账号保存了备注。")
                     Text("现在有 \(archivedAccountCount) 个账号已归档。")
                     Text("现在有 \(accountsWithQuotaCount) 个账号保存了用量记录。")
