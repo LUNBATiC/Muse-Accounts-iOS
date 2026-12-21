@@ -10,9 +10,106 @@ struct MuseGatewayCredentials: Equatable {
     let notaryToken: String?
 }
 
+/// 直连对话里审批卡片的四种选择，与 Muse 的审批接口对应。
+enum MuseApprovalDecision: String, CaseIterable, Identifiable {
+    case allowOnce = "allow_once"
+    case allowAlways = "allow_always"
+    case deny = "deny"
+    case denyAlways = "deny_always"
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .allowOnce: return "允许一次"
+        case .allowAlways: return "始终允许"
+        case .deny: return "拒绝"
+        case .denyAlways: return "始终拒绝"
+        }
+    }
+
+    var resolvedLabel: String {
+        switch self {
+        case .allowOnce: return "已允许一次"
+        case .allowAlways: return "已始终允许"
+        case .deny: return "已拒绝"
+        case .denyAlways: return "已始终拒绝"
+        }
+    }
+
+    var isDestructive: Bool {
+        self == .deny || self == .denyAlways
+    }
+
+    static func normalized(_ raw: String) -> String {
+        switch raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "allow", "approve", "approve_once", "allow_this_time":
+            return MuseApprovalDecision.allowOnce.rawValue
+        case "allow_always_scoped":
+            return MuseApprovalDecision.allowAlways.rawValue
+        default:
+            return raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        }
+    }
+
+    static func fromWire(_ raw: String) -> MuseApprovalDecision? {
+        let clean = normalized(raw)
+        if let direct = MuseApprovalDecision(rawValue: clean) { return direct }
+        switch clean {
+        case "allow": return .allowOnce
+        case "allow_session": return .allowOnce
+        default:
+            if clean.contains("deny") { return .deny }
+            return nil
+        }
+    }
+}
+
+/// 按账号的自动批准设置：开关与这一轮最多自动批准的次数。
+struct MuseAutoApprovePolicy {
+    let enabled: Bool
+    let maxRounds: Int
+
+    func pickDecision(for request: MuseApprovalRequest) -> MuseApprovalDecision? {
+        guard enabled, maxRounds > 0 else { return nil }
+        return .allowOnce
+    }
+}
+
+struct MuseApprovalOption: Equatable, Identifiable {
+    let label: String
+    let decision: String
+    let destructive: Bool
+    var id: String { decision + "|" + label }
+}
+
+/// 一次 Muse 审批请求：卡片展示的文字、可选范围和发回决定要用的 revision。
+struct MuseApprovalRequest: Equatable, Identifiable {
+    let approvalID: String
+    let summary: String
+    let displayHint: String?
+    let allowAlwaysScope: String?
+    let messageRevision: Int?
+    let options: [MuseApprovalOption]
+
+    var id: String { approvalID }
+}
+
+enum MuseApprovalError: LocalizedError {
+    case invalidID
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidID:
+            return "Muse 审批 ID 格式无效"
+        }
+    }
+}
+
 /// 直连回复的结果：真正读到文字才算成功；协议用不上时由调用方回到网页会话。
 enum MuseChatOutcome {
     case success(String)
+    case awaitingApproval(partial: String, approval: MuseApprovalRequest)
     case needsAuth(String)
     case unavailable(String)
     case failed(String)
@@ -31,6 +128,12 @@ private enum MuseWSReadResult {
     case message(Data)
     case timeout
     case closed
+}
+
+private enum MuseApprovalFetchOutcome {
+    case requests([MuseApprovalRequest])
+    case needsAuth
+    case failed(String)
 }
 
 /// 一次只允许一个 receive 挂起；超时只是不占用等待者，连接仍然能继续收后面的消息。
@@ -260,6 +363,99 @@ private final class MuseNoiseConnection {
         }
     }
 
+    // MARK: - 审批请求与决定
+
+    func fetchAllPendingApprovals() async -> MuseApprovalFetchOutcome {
+        do {
+            let result = try await unary(
+                service: 1,
+                verb: "GET",
+                path: "/approvals",
+                body: Data(),
+                timeout: 8
+            )
+            let status = Int(result.status)
+            if status == 401 || status == 403 { return .needsAuth }
+            guard (200..<300).contains(status) else {
+                return .failed("Muse 审批列表返回 HTTP \(status)")
+            }
+            guard let json = try? JSONSerialization.jsonObject(
+                with: result.data,
+                options: [.fragmentsAllowed]
+            ) else {
+                return .failed("Muse 审批列表无法解析")
+            }
+            return .requests(parseMuseApprovalRequests(json))
+        } catch {
+            return .failed(error.localizedDescription)
+        }
+    }
+
+    /// 查一次待处理的审批；需要时再等一小会儿重查一遍。
+    func fetchPendingApproval(
+        ignoring ignoredIDs: Set<String>,
+        retryDelay: TimeInterval = 0
+    ) async -> MuseApprovalFetchOutcome {
+        var outcome = await fetchAllPendingApprovals()
+        if case .requests(let requests) = outcome,
+           requests.contains(where: { !ignoredIDs.contains($0.approvalID) }) {
+            return outcome
+        }
+        if case .needsAuth = outcome { return outcome }
+        guard retryDelay > 0 else { return outcome }
+        if Task.isCancelled { return outcome }
+        try? await Task.sleep(nanoseconds: UInt64(max(retryDelay, 0.01) * 1_000_000_000))
+        if Task.isCancelled { return outcome }
+        outcome = await fetchAllPendingApprovals()
+        return outcome
+    }
+
+    /// 把卡片上的选择发回 Muse：/approvals/{id}/decide（走 SENTINEL 服务）。
+    func decideApproval(
+        approvalID: String,
+        rawDecision: String,
+        expectedMessageRevision: Int?,
+        allowAlwaysScope: String?,
+        timeout: TimeInterval = 15
+    ) async throws -> (status: UInt64, data: Data) {
+        let cleanID = approvalID.trimmingCharacters(in: .whitespacesAndNewlines)
+        if cleanID.isEmpty
+            || cleanID.contains("/")
+            || cleanID.contains("?")
+            || cleanID.contains("#")
+            || cleanID.contains("\\")
+            || cleanID.contains("..") {
+            throw MuseApprovalError.invalidID
+        }
+        let decision = MuseApprovalDecision.normalized(rawDecision)
+        var body: [String: Any] = [
+            "approval_id": cleanID,
+            "decision": decision,
+            "notification_channel": "ui"
+        ]
+        if decision == MuseApprovalDecision.allowAlways.rawValue
+            || decision == MuseApprovalDecision.denyAlways.rawValue {
+            let scope = allowAlwaysScope?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let resolvedScope = scope.isEmpty ? "destination_domain" : scope
+            body["always_scope"] = resolvedScope
+            if decision == MuseApprovalDecision.allowAlways.rawValue {
+                body["allow_always_scope"] = resolvedScope
+            }
+        }
+        if let revision = expectedMessageRevision {
+            body["expected_message_revision"] = revision
+        }
+        let bodyData = try JSONSerialization.data(withJSONObject: body)
+        return try await unary(
+            service: 1,
+            verb: "POST",
+            path: "/approvals/\(cleanID)/decide",
+            body: bodyData,
+            timeout: timeout
+        )
+    }
+
     func takeQueuedSubLine() -> String? {
         guard !queuedSubLines.isEmpty else { return nil }
         return queuedSubLines.removeFirst()
@@ -445,7 +641,9 @@ final class MuseChatClient {
     /// 直接发一条文字；成功后返回完整回复（流里没收全时再从历史补最后一条）。
     func send(
         prompt: String,
-        onPartial: @escaping @MainActor (String) -> Void
+        autoApprove: MuseAutoApprovePolicy? = nil,
+        onPartial: @escaping @MainActor (String) -> Void,
+        onAutoApproved: (@MainActor (MuseApprovalRequest, MuseApprovalDecision, Int) -> Void)? = nil
     ) async -> MuseChatOutcome {
         let trimmedPrompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedPrompt.isEmpty else { return .failed("消息为空") }
@@ -515,10 +713,21 @@ final class MuseChatClient {
             connection: connection,
             chatStreamID: streamID,
             onPartial: onPartial,
-            isCancelled: { [weak self] in self?.cancelled ?? true }
+            isCancelled: { [weak self] in self?.cancelled ?? true },
+            ignoredApprovalIDs: [],
+            autoApprove: autoApprove,
+            onAutoApproved: onAutoApproved
         )
         let result = await reader.run()
         if result.stopped || cancelled || Task.isCancelled { return .stopped }
+        if let approval = result.approval {
+            return .awaitingApproval(partial: result.text, approval: approval)
+        }
+        if let approvalFailure = result.approvalFailure {
+            return result.approvalNeedsAuth
+                ? .needsAuth(approvalFailure)
+                : .unavailable(approvalFailure)
+        }
 
         var finalText = result.text
         if let historyText = await fetchLastHistoryText(connection: connection, sentNodeID: nodeID),
@@ -539,6 +748,103 @@ final class MuseChatClient {
             return .failed(failure)
         }
         return .failed("Muse 没有返回文字回复")
+    }
+
+    /// 把审批卡片上的决定发回 Muse，再接着读同一段回复；协议处理不了时回到网页会话。
+    func resolveApproval(
+        approval: MuseApprovalRequest,
+        decision: MuseApprovalDecision,
+        autoApprove: MuseAutoApprovePolicy? = nil,
+        onPartial: @escaping @MainActor (String) -> Void,
+        onAutoApproved: (@MainActor (MuseApprovalRequest, MuseApprovalDecision, Int) -> Void)? = nil
+    ) async -> MuseChatOutcome {
+        if cancelled || Task.isCancelled { return .stopped }
+        let cookieHeader = await Self.cookieHeader(for: profileID)
+        guard !cookieHeader.isEmpty else { return .needsAuth("缺少 Muse 登录 Cookie") }
+        if cancelled || Task.isCancelled { return .stopped }
+
+        let connection: MuseNoiseConnection
+        switch await connect(cookieHeader: cookieHeader) {
+        case .ok(let value):
+            connection = value
+        case .needsAuth:
+            return .needsAuth("Muse 登录已过期")
+        case .unavailable(let reason):
+            return .unavailable(reason)
+        case .stopped:
+            return .stopped
+        }
+        self.connection = connection
+        defer {
+            connection.close()
+            self.connection = nil
+        }
+        if cancelled || Task.isCancelled { return .stopped }
+
+        do {
+            try await connection.sendRequest(
+                streamID: 1,
+                service: 0,
+                verb: "POST",
+                path: "/chat/subscribe",
+                body: Data("{\"delta_stream\":true}".utf8)
+            )
+            await connection.awaitSubscribeAck(timeout: 2.0)
+        } catch {
+            if cancelled || Task.isCancelled { return .stopped }
+            return .unavailable("Muse chat.subscribe 发送失败：\(error.localizedDescription)，已回到网页会话")
+        }
+        if cancelled || Task.isCancelled { return .stopped }
+
+        do {
+            let decided = try await connection.decideApproval(
+                approvalID: approval.approvalID,
+                rawDecision: decision.rawValue,
+                expectedMessageRevision: approval.messageRevision,
+                allowAlwaysScope: approval.allowAlwaysScope,
+                timeout: 15
+            )
+            let status = Int(decided.status)
+            if status == 401 || status == 403 {
+                return .needsAuth("Muse 登录已过期")
+            }
+            if !(200..<300).contains(status) && ![404, 409, 410].contains(status) {
+                return .unavailable("Muse 审批提交返回 HTTP \(status)，已回到网页会话")
+            }
+        } catch MuseApprovalError.invalidID {
+            return .unavailable("Muse 审批 ID 格式无效，已回到网页会话")
+        } catch {
+            if cancelled || Task.isCancelled { return .stopped }
+            return .unavailable("Muse 审批提交失败：\(error.localizedDescription)，已回到网页会话")
+        }
+        if cancelled || Task.isCancelled { return .stopped }
+
+        let reader = MuseChatStreamReader(
+            connection: connection,
+            chatStreamID: nil,
+            onPartial: onPartial,
+            isCancelled: { [weak self] in self?.cancelled ?? true },
+            ignoredApprovalIDs: [approval.approvalID],
+            autoApprove: autoApprove,
+            onAutoApproved: onAutoApproved
+        )
+        let result = await reader.run()
+        if result.stopped || cancelled || Task.isCancelled { return .stopped }
+        if let nextApproval = result.approval {
+            return .awaitingApproval(partial: result.text, approval: nextApproval)
+        }
+        if let approvalFailure = result.approvalFailure {
+            return result.approvalNeedsAuth
+                ? .needsAuth(approvalFailure)
+                : .unavailable(approvalFailure)
+        }
+        if result.needsAuth {
+            return .needsAuth(result.failure ?? "Muse 登录已过期")
+        }
+        if let failure = result.failure {
+            return .unavailable("\(failure)，已回到网页会话")
+        }
+        return .success(result.text)
     }
 
     // MARK: - 连接
@@ -1163,14 +1469,19 @@ private struct MuseChatStreamResult {
     var failure: String?
     var needsAuth = false
     var stopped = false
+    var approval: MuseApprovalRequest?
+    var approvalFailure: String?
+    var approvalNeedsAuth = false
 }
 
 @MainActor
 private final class MuseChatStreamReader {
     private let connection: MuseNoiseConnection
-    private let chatStreamID: UInt64
+    private let chatStreamID: UInt64?
     private let onPartial: (String) -> Void
     private let isCancelled: () -> Bool
+    private let autoApprove: MuseAutoApprovePolicy?
+    private let onAutoApproved: ((MuseApprovalRequest, MuseApprovalDecision, Int) -> Void)?
 
     private var replyText = ""
     private var appendedMessageIDs: Set<String> = []
@@ -1191,16 +1502,44 @@ private final class MuseChatStreamReader {
     private var failure: String?
     private var needsAuth = false
 
+    private var ignoredApprovalIDs: Set<String>
+    private var autoApprovalRounds = 0
+    private var approvalCheckTrigger: ApprovalCheckTrigger?
+    private var pendingApproval: MuseApprovalRequest?
+    private var approvalFailure: String?
+    private var approvalNeedsAuth = false
+    private var lastApprovalProbeAt = Date.distantPast
+
+    private enum ApprovalCheckTrigger {
+        case direct
+        case retry
+        case probe
+    }
+
+    private enum ApprovalCheckResult {
+        case none
+        case continued
+        case waiting(MuseApprovalRequest)
+        case stopped
+        case failed
+    }
+
     init(
         connection: MuseNoiseConnection,
-        chatStreamID: UInt64,
+        chatStreamID: UInt64?,
         onPartial: @escaping (String) -> Void,
-        isCancelled: @escaping () -> Bool
+        isCancelled: @escaping () -> Bool,
+        ignoredApprovalIDs: Set<String>,
+        autoApprove: MuseAutoApprovePolicy?,
+        onAutoApproved: ((MuseApprovalRequest, MuseApprovalDecision, Int) -> Void)?
     ) {
         self.connection = connection
         self.chatStreamID = chatStreamID
         self.onPartial = onPartial
         self.isCancelled = isCancelled
+        self.ignoredApprovalIDs = ignoredApprovalIDs
+        self.autoApprove = autoApprove
+        self.onAutoApproved = onAutoApproved
     }
 
     func run() async -> MuseChatStreamResult {
@@ -1217,8 +1556,13 @@ private final class MuseChatStreamReader {
                 break
             }
 
-            while let line = connection.takeQueuedSubLine() {
-                processEventLine(line)
+            switch await drainQueuedSubLines() {
+            case .proceed:
+                break
+            case .continueStream:
+                continue
+            case .returned(let value):
+                return value
             }
             if hadProgress {
                 idleDeadline = min(Date().addingTimeInterval(75), hardDeadline)
@@ -1228,11 +1572,19 @@ private final class MuseChatStreamReader {
 
             let now = Date()
             if let settle = settleDeadline, now >= settle {
-                if !replyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    emitIfNeeded(force: true)
-                    return result(stopped: false)
+                switch await handleApprovalCheck(.direct) {
+                case .proceed:
+                    if !replyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        emitIfNeeded(force: true)
+                        return result(stopped: false)
+                    }
+                    settleDeadline = nil
+                case .continueStream:
+                    idleDeadline = min(Date().addingTimeInterval(75), hardDeadline)
+                    continue
+                case .returned(let value):
+                    return value
                 }
-                settleDeadline = nil
             }
 
             let readTimeout: TimeInterval
@@ -1266,14 +1618,42 @@ private final class MuseChatStreamReader {
                     && (isMuseWaitingActivity(lastActivityCode) || activeSubagentCount > 0) {
                     idleDeadline = min(Date().addingTimeInterval(75), hardDeadline)
                 }
+                if Date().timeIntervalSince(lastApprovalProbeAt) >= 2 {
+                    lastApprovalProbeAt = Date()
+                    switch await handleApprovalCheck(.probe) {
+                    case .proceed:
+                        break
+                    case .continueStream:
+                        idleDeadline = min(Date().addingTimeInterval(75), hardDeadline)
+                        continue
+                    case .returned(let value):
+                        return value
+                    }
+                }
                 if let settle = settleDeadline, Date() >= settle,
                    !replyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    emitIfNeeded(force: true)
-                    return result(stopped: false)
+                    switch await handleApprovalCheck(.direct) {
+                    case .proceed:
+                        emitIfNeeded(force: true)
+                        return result(stopped: false)
+                    case .continueStream:
+                        idleDeadline = min(Date().addingTimeInterval(75), hardDeadline)
+                        continue
+                    case .returned(let value):
+                        return value
+                    }
                 }
                 if quietReady() {
-                    emitIfNeeded(force: true)
-                    return result(stopped: false)
+                    switch await handleApprovalCheck(.direct) {
+                    case .proceed:
+                        emitIfNeeded(force: true)
+                        return result(stopped: false)
+                    case .continueStream:
+                        idleDeadline = min(Date().addingTimeInterval(75), hardDeadline)
+                        continue
+                    case .returned(let value):
+                        return value
+                    }
                 }
                 continue
             }
@@ -1336,8 +1716,13 @@ private final class MuseChatStreamReader {
 
             if stopReading { break }
 
-            while let line = connection.takeQueuedSubLine() {
-                processEventLine(line)
+            switch await drainQueuedSubLines() {
+            case .proceed:
+                break
+            case .continueStream:
+                continue
+            case .returned(let value):
+                return value
             }
             if hadProgress {
                 idleDeadline = min(Date().addingTimeInterval(75), hardDeadline)
@@ -1347,12 +1732,28 @@ private final class MuseChatStreamReader {
 
             if let settle = settleDeadline, Date() >= settle,
                !replyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                emitIfNeeded(force: true)
-                return result(stopped: false)
+                switch await handleApprovalCheck(.direct) {
+                case .proceed:
+                    emitIfNeeded(force: true)
+                    return result(stopped: false)
+                case .continueStream:
+                    idleDeadline = min(Date().addingTimeInterval(75), hardDeadline)
+                    continue
+                case .returned(let value):
+                    return value
+                }
             }
             if quietReady() {
-                emitIfNeeded(force: true)
-                return result(stopped: false)
+                switch await handleApprovalCheck(.direct) {
+                case .proceed:
+                    emitIfNeeded(force: true)
+                    return result(stopped: false)
+                case .continueStream:
+                    idleDeadline = min(Date().addingTimeInterval(75), hardDeadline)
+                    continue
+                case .returned(let value):
+                    return value
+                }
             }
         }
 
@@ -1366,12 +1767,119 @@ private final class MuseChatStreamReader {
         return result(stopped: false)
     }
 
+    private enum ApprovalLoopResult {
+        case proceed
+        case continueStream
+        case returned(MuseChatStreamResult)
+    }
+
+    private func drainQueuedSubLines() async -> ApprovalLoopResult {
+        while let line = connection.takeQueuedSubLine() {
+            processEventLine(line)
+            guard let trigger = approvalCheckTrigger else { continue }
+            approvalCheckTrigger = nil
+            switch await handleApprovalCheck(trigger) {
+            case .proceed:
+                continue
+            case .continueStream:
+                hadProgress = true
+                continue
+            case .returned(let value):
+                return .returned(value)
+            }
+        }
+        return .proceed
+    }
+
+    private func handleApprovalCheck(_ trigger: ApprovalCheckTrigger) async -> ApprovalLoopResult {
+        switch await runApprovalCheck(trigger) {
+        case .none:
+            return .proceed
+        case .continued:
+            return .continueStream
+        case .waiting(let request):
+            pendingApproval = request
+            emitIfNeeded(force: true)
+            return .returned(result(stopped: false))
+        case .stopped:
+            return .returned(result(stopped: true))
+        case .failed:
+            return .returned(result(stopped: false))
+        }
+    }
+
+    private func runApprovalCheck(_ trigger: ApprovalCheckTrigger) async -> ApprovalCheckResult {
+        if isCancelled() || Task.isCancelled { return .stopped }
+        let retryDelay: TimeInterval = trigger == .retry ? 0.35 : 0
+        let outcome = await connection.fetchPendingApproval(
+            ignoring: ignoredApprovalIDs,
+            retryDelay: retryDelay
+        )
+        if isCancelled() || Task.isCancelled { return .stopped }
+
+        let requests: [MuseApprovalRequest]
+        switch outcome {
+        case .requests(let list):
+            requests = list
+        case .needsAuth:
+            approvalFailure = "Muse 登录已过期"
+            approvalNeedsAuth = true
+            return .failed
+        case .failed(let message):
+            if trigger == .retry {
+                approvalFailure = "无法读取 Muse 审批（\(message)），已回到网页会话"
+                return .failed
+            }
+            return .none
+        }
+
+        guard let request = requests.first(where: { !ignoredApprovalIDs.contains($0.approvalID) }) else {
+            return .none
+        }
+
+        if let policy = autoApprove,
+           autoApprovalRounds < policy.maxRounds,
+           let decision = policy.pickDecision(for: request) {
+            do {
+                let result = try await connection.decideApproval(
+                    approvalID: request.approvalID,
+                    rawDecision: decision.rawValue,
+                    expectedMessageRevision: request.messageRevision,
+                    allowAlwaysScope: request.allowAlwaysScope,
+                    timeout: 12
+                )
+                if isCancelled() || Task.isCancelled { return .stopped }
+                let status = Int(result.status)
+                if (200..<300).contains(status) || [404, 409, 410].contains(status) {
+                    ignoredApprovalIDs.insert(request.approvalID)
+                    autoApprovalRounds += 1
+                    settleDeadline = nil
+                    lastMeaningfulEventAt = Date()
+                    onAutoApproved?(request, decision, autoApprovalRounds)
+                    return .continued
+                }
+                if status == 401 || status == 403 {
+                    approvalFailure = "Muse 登录已过期"
+                    approvalNeedsAuth = true
+                    return .failed
+                }
+            } catch {
+                if isCancelled() || Task.isCancelled { return .stopped }
+                // 自动批准没发出去时，把这张卡片留给用户自己选。
+            }
+        }
+        return .waiting(request)
+    }
+
     private func result(stopped: Bool) -> MuseChatStreamResult {
         MuseChatStreamResult(
             text: replyText,
             failure: failure,
             needsAuth: needsAuth,
-            stopped: stopped
+            stopped: stopped,
+            approval: pendingApproval,
+            approvalFailure: approvalFailure,
+            approvalNeedsAuth: approvalNeedsAuth
         )
     }
 
@@ -1505,6 +2013,7 @@ private final class MuseChatStreamReader {
                 let code = museStatusCode(payload)
                 if isMuseApprovalActivity(code) {
                     settleDeadline = nil
+                    approvalCheckTrigger = .retry
                 } else if isMuseActiveActivity(code) {
                     settleDeadline = nil
                 }
@@ -1513,6 +2022,9 @@ private final class MuseChatStreamReader {
             let code = applyRootAgentStatus(payload: payload)
             if isMuseApprovalActivity(code) || isMuseActiveActivity(code) || activeSubagentCount > 0 {
                 settleDeadline = nil
+                if isMuseApprovalActivity(code) {
+                    approvalCheckTrigger = .retry
+                }
                 return
             }
             if isMuseIdleActivity(code)
@@ -1520,6 +2032,7 @@ private final class MuseChatStreamReader {
                 && sawMessageDone
                 && !replyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 settleDeadline = Date().addingTimeInterval(2.5)
+                approvalCheckTrigger = .direct
             }
 
         case "delta.message_done":
@@ -1571,6 +2084,7 @@ private final class MuseChatStreamReader {
                     settleDeadline = Date().addingTimeInterval(wait)
                 }
             }
+            approvalCheckTrigger = .direct
 
         case "message.assistant":
             if subagent {
@@ -1610,8 +2124,13 @@ private final class MuseChatStreamReader {
             if eventLower.contains("approval")
                 || eventLower.contains("permission")
                 || eventLower.contains("confirm")
-                || eventLower.contains("consent") {
+                || eventLower.contains("consent")
+                || eventLower.contains("authorize")
+                || eventLower.contains("egress")
+                || string(payload["approval_id"]) != nil
+                || string(payload["approvalId"]) != nil {
                 settleDeadline = nil
+                approvalCheckTrigger = .retry
             }
         }
     }
@@ -1672,6 +2191,155 @@ private final class MuseChatStreamReader {
 }
 
 // MARK: - 事件与历史用到的判断
+
+private func approvalArray(in dict: [String: Any]) -> [Any]? {
+    for key in ["pending_approvals", "pending", "approvals", "items"] {
+        if let value = dict[key], let array = value as? [Any] { return array }
+    }
+    return nil
+}
+
+private func parseMuseApprovalRequests(_ json: Any) -> [MuseApprovalRequest] {
+    var rawArray: [Any]?
+    if let array = json as? [Any] {
+        rawArray = array
+    } else if let dict = json as? [String: Any] {
+        rawArray = approvalArray(in: dict)
+        if rawArray == nil, let data = dict["data"] as? [String: Any] {
+            rawArray = approvalArray(in: data)
+        }
+    }
+    guard let array = rawArray else { return [] }
+
+    var requests: [MuseApprovalRequest] = []
+    for raw in array {
+        guard let item = raw as? [String: Any] else { continue }
+        let status = string(item["status"])?.lowercased() ?? "pending"
+        if !["", "pending", "waiting", "awaiting_decision", "open"].contains(status) {
+            continue
+        }
+        let approvalID = string(item["approval_id"])
+            ?? string(item["approvalId"])
+            ?? string(item["id"])
+            ?? ""
+        if approvalID.isEmpty { continue }
+        requests.append(buildMuseApprovalRequest(item: item, approvalID: approvalID))
+    }
+    return requests
+}
+
+private func buildMuseApprovalRequest(item: [String: Any], approvalID: String) -> MuseApprovalRequest {
+    var title: String?
+    var detail: String?
+    if let display = item["display"] as? [String: Any] {
+        title = string(display["title"]) ?? string(display["heading"]) ?? string(display["label"])
+        detail = string(display["summary"]) ?? string(display["description"]) ?? string(display["subtitle"])
+    }
+    if title == nil { title = string(item["title"]) }
+    if detail == nil {
+        detail = string(item["summary"])
+            ?? string(item["description"])
+            ?? string(item["command"])
+            ?? string(item["destination"])
+            ?? string(item["connector_slug"])
+    }
+
+    let summary: String
+    if let title, let detail, title != detail {
+        summary = "\(title)：\(detail)"
+    } else if let title {
+        summary = title
+    } else if let detail {
+        summary = detail
+    } else {
+        summary = "Muse 请求授权确认"
+    }
+
+    var resolvedScope = ""
+    var options: [MuseApprovalOption] = []
+    var rawOptions: [Any]?
+    if let array = item["decision_options"] as? [Any] {
+        rawOptions = array
+    } else if let presentation = item["server_presentation"] as? [String: Any] {
+        rawOptions = presentation["decision_options"] as? [Any]
+    }
+    if let rawOptions {
+        for raw in rawOptions {
+            if resolvedScope.isEmpty,
+               let dict = raw as? [String: Any],
+               let label = dict["label"] as? [String: Any],
+               let scope = string(label["scope"]) {
+                resolvedScope = scope
+            }
+            var kind: String?
+            if let text = raw as? String {
+                kind = string(text)
+            } else if let dict = raw as? [String: Any] {
+                kind = string(dict["kind"])
+                    ?? string(dict["decision"])
+                    ?? string(dict["value"])
+                    ?? string(dict["id"])
+            }
+            if let kind {
+                options.append(mapMuseApprovalOption(kind))
+            }
+        }
+    }
+    if options.isEmpty {
+        options = [mapMuseApprovalOption("allow_once"), mapMuseApprovalOption("deny")]
+    }
+
+    let allowAlwaysScope: String
+    if !resolvedScope.isEmpty {
+        allowAlwaysScope = resolvedScope
+    } else if let explicitScope = string(item["always_scope"])
+                ?? string(item["allow_always_scope"]) {
+        allowAlwaysScope = explicitScope
+    } else if item["space_reader_grant_eligible"] as? Bool == true
+                || string(item["connector_slug"]) != nil {
+        allowAlwaysScope = "entity"
+    } else {
+        allowAlwaysScope = "destination_domain"
+    }
+
+    let revisionValue = (item["message_revision"] as? NSNumber)
+        ?? (item["expected_message_revision"] as? NSNumber)
+    let displayHint = ["approval_type", "tool_name", "action_type"]
+        .compactMap { string(item[$0]) }
+        .joined(separator: " | ")
+
+    return MuseApprovalRequest(
+        approvalID: approvalID,
+        summary: summary,
+        displayHint: displayHint.isEmpty ? nil : displayHint,
+        allowAlwaysScope: allowAlwaysScope,
+        messageRevision: revisionValue?.intValue,
+        options: options
+    )
+}
+
+private func mapMuseApprovalOption(_ raw: String) -> MuseApprovalOption {
+    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    let clean = trimmed.lowercased()
+    let mapped: (label: String, decision: String, destructive: Bool)
+    switch clean {
+    case "allow":
+        mapped = ("允许", "allow", false)
+    case "allow_once":
+        mapped = ("允许一次", "allow_once", false)
+    case "allow_session":
+        mapped = ("本次任务允许", "allow_session", false)
+    case "allow_always", "allow_always_scoped":
+        mapped = ("始终允许", "allow_always", false)
+    case "deny":
+        mapped = ("拒绝", "deny", true)
+    case "deny_always":
+        mapped = ("始终拒绝", "deny_always", true)
+    default:
+        mapped = (trimmed, clean, clean.contains("deny"))
+    }
+    return MuseApprovalOption(label: mapped.label, decision: mapped.decision, destructive: mapped.destructive)
+}
 
 private func string(_ value: Any?) -> String? {
     guard let value = value as? String else { return nil }
