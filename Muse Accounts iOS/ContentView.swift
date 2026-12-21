@@ -585,6 +585,11 @@ struct ContentView: View {
         store.profiles.compactMap(\.latestMessagePreviewUpdatedAt).max()
     }
 
+    /// When a quota／usage line was last read or refreshed, across every account.
+    private var newestQuotaAt: Date? {
+        store.profiles.compactMap(\.quotaUpdatedAt).max()
+    }
+
     /// 外接键盘上 ⌘1…⌘9 直接打开列表里的第 1–9 个账号，iPad 上换号不用点。
     private var accountSwitcherShortcuts: some View {
         ForEach(Array(visibleProfiles.prefix(9).enumerated()), id: \.element.id) { index, profile in
@@ -1948,6 +1953,7 @@ struct ContentView: View {
                 keychainBackupFailed: keychainBackupFailed,
                 accountsWithPreviewCount: visiblePreviewCount,
                 newestPreviewAt: newestPreviewAt,
+                newestQuotaAt: newestQuotaAt,
                 accountProfiles: store.profiles,
                 onClearAllNotes: { store.clearAllNotes() },
                 onClearAllQuotas: { store.clearAllQuotas() },

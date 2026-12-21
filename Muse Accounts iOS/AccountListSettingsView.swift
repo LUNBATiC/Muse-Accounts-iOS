@@ -18,6 +18,8 @@ struct AccountListSettingsView: View {
     let accountsWithPreviewCount: Int
     /// When the newest cached latest message arrived, across every account.
     let newestPreviewAt: Date?
+    /// When a quota／usage line was last read or refreshed, across every account.
+    let newestQuotaAt: Date?
     /// Every saved account, so all of their visited pages can be exported at once.
     let accountProfiles: [MuseProfile]
     /// Clears every account's saved private note from the store.
@@ -380,6 +382,11 @@ struct AccountListSettingsView: View {
                 } footer: {
                     Text("现在有 \(accountsWithNoteCount) 个账号保存了备注。")
                     Text("现在有 \(accountsWithQuotaCount) 个账号保存了用量记录。")
+                    if let newestQuotaAt {
+                        Text("最近一次读入或刷新用量是在 \(newestQuotaAt, style: .relative)。")
+                    } else {
+                        Text("尚未更新用量。")
+                    }
                     Text("已保存 \(noteTemplates.templates.count) 条备注模板，其中 \(inUseNoteTemplateCount) 条正被账号备注使用。")
                     Text("「新建账号默认模板」会在新建账号时把所选模板的文字预填到备注输入框；确认保存前不会写入任何账号，模板和已有账号的备注都不会改变。")
                 }
