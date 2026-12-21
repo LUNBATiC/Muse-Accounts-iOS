@@ -99,6 +99,7 @@ struct ContentView: View {
     @State private var pendingSessionClearIDs: Set<UUID> = []
     @State private var isShowingBatchClearConfirmation = false
     @State private var isShowingClearAllSessionsConfirmation = false
+    @State private var isShowingUnarchiveAllConfirmation = false
     @State private var isShowingBatchDeleteConfirmation = false
     @State private var isShowingBatchPreviewClearConfirmation = false
     @State private var isShowingBatchVisitedClearConfirmation = false
@@ -225,7 +226,7 @@ struct ContentView: View {
     }
 
     private var groups: [String] {
-        WorkspaceOrdering.names(from: store.profiles, storedOrder: storedGroupOrder)
+        WorkspaceOrdering.names(from: scopedProfiles, storedOrder: storedGroupOrder)
     }
 
     private var siteHosts: [String] {
@@ -423,6 +424,12 @@ struct ContentView: View {
         archivedFilter == .archived ? archivedProfiles.count : unarchivedProfiles.count
     }
 
+    /// The accounts the archive filter lets through. 编组和“全部”的数量都按这份算，
+    /// 否则归档的账号会让菜单写着 9 个、点进去只有 6 个。
+    private var scopedProfiles: [MuseProfile] {
+        archivedFilter == .archived ? archivedProfiles : unarchivedProfiles
+    }
+
     /// True while any filter or the search narrows the account list.
     private var hasActiveFilters: Bool {
         archivedFilter != .active
@@ -471,7 +478,7 @@ struct ContentView: View {
     }
 
     private func workspaceCount(_ group: String) -> Int {
-        store.profiles.filter { $0.group == group }.count
+        scopedProfiles.filter { $0.group == group }.count
     }
 
     private var normalizedSearchText: String {
@@ -1415,7 +1422,7 @@ struct ContentView: View {
         sections.append(
             AppFilterSection(
                 title: "编组",
-                options: [AppFilterOption(value: "", title: "全部编组", count: store.profiles.count)]
+                options: [AppFilterOption(value: "", title: "全部编组", count: scopedAccountCount)]
                     + groups.map { group in
                         AppFilterOption(value: group, title: group, count: workspaceCount(group))
                     },
@@ -1467,7 +1474,7 @@ struct ContentView: View {
                 groupChipsRow
             } else {
                 AppOverviewBar(
-                    totalCount: store.profiles.count,
+                    totalCount: scopedAccountCount,
                     needsReLoginCount: needsReLoginCount,
                     newMessageCount: newMessageAccountCount,
                     previewCount: visiblePreviewCount,
@@ -1486,7 +1493,68 @@ struct ContentView: View {
                     onTapSync: { isShowingSyncSheet = true }
                 )
                 groupChipsRow
+                archivedBanner
                 filterPillsRow
+            }
+        }
+    }
+
+    /// 归档的账号默认不在列表里，所以这里固定给一个入口：平时显示有多少个已归档，
+    /// 正在看已归档时可以直接把它们全部恢复回来。
+    @ViewBuilder
+    private var archivedBanner: some View {
+        if !archivedProfiles.isEmpty {
+            if archivedFilter == .archived {
+                HStack(spacing: 8) {
+                    Image(systemName: "archivebox.fill")
+                        .foregroundStyle(.secondary)
+                    Text("正在查看 \(archivedProfiles.count) 个已归档账号")
+                        .lineLimit(1)
+                    Spacer(minLength: 6)
+                    Button {
+                        Haptics.buttonTap()
+                        isShowingUnarchiveAllConfirmation = true
+                    } label: {
+                        Text("恢复全部")
+                            .fontWeight(.semibold)
+                            .foregroundStyle(AppTint.activeColor)
+                    }
+                    .buttonStyle(.plain)
+                }
+                .font(.footnote)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .floatingCapsule()
+                .padding(.horizontal, AppDesignTokens.horizontalPadding)
+                .padding(.top, 2)
+                .padding(.bottom, 6)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("正在查看 \(archivedProfiles.count) 个已归档账号，可以恢复全部")
+            } else {
+                Button {
+                    Haptics.selectionChanged()
+                    storedArchivedFilter = ProfileArchivedFilter.archived.rawValue
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "archivebox")
+                            .foregroundStyle(.secondary)
+                        Text("\(archivedProfiles.count) 个账号在「已归档」")
+                            .lineLimit(1)
+                        Spacer(minLength: 6)
+                        Text("查看")
+                            .fontWeight(.semibold)
+                            .foregroundStyle(AppTint.activeColor)
+                    }
+                    .font(.footnote)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .floatingCapsule()
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, AppDesignTokens.horizontalPadding)
+                .padding(.top, 2)
+                .padding(.bottom, 6)
+                .accessibilityLabel("\(archivedProfiles.count) 个账号已归档，点按查看")
             }
         }
     }
@@ -1495,7 +1563,7 @@ struct ContentView: View {
     private var groupChipsRow: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                groupChip(title: "全部", value: "", count: store.profiles.count, isActive: selectedGroup == nil)
+                groupChip(title: "全部", value: "", count: scopedAccountCount, isActive: selectedGroup == nil)
                 ForEach(groups, id: \.self) { group in
                     groupChip(
                         title: group,
@@ -1622,7 +1690,7 @@ struct ContentView: View {
             Button {
                 storedSelectedGroup = ""
             } label: {
-                Label("全部账号（\(store.profiles.count)）", systemImage: selectedGroup == nil ? "checkmark" : "folder")
+                Label("全部账号（\(scopedAccountCount)）", systemImage: selectedGroup == nil ? "checkmark" : "folder")
             }
             if !groups.isEmpty {
                 Divider()
@@ -1637,6 +1705,25 @@ struct ContentView: View {
                         } else {
                             Text(title)
                         }
+                    }
+                }
+            }
+            if !archivedProfiles.isEmpty {
+                Divider()
+                // 归档的账号不在默认列表里，直接从标题这里给出入口和数量，
+                // 免得看起来像“账号少了”。
+                Button {
+                    Haptics.selectionChanged()
+                    storedArchivedFilter = archivedFilter == .archived
+                        ? ProfileArchivedFilter.active.rawValue
+                        : ProfileArchivedFilter.archived.rawValue
+                    normalizeArchivedFilter()
+                } label: {
+                    let title = "已归档（\(archivedProfiles.count)）"
+                    if archivedFilter == .archived {
+                        Label("取消查看" + title, systemImage: "archivebox.fill")
+                    } else {
+                        Label(title, systemImage: "archivebox")
                     }
                 }
             }
@@ -2164,6 +2251,18 @@ struct ContentView: View {
             Text("只会清除每个账号保存的 Muse 网站数据；名称、备注、工作区、收藏、头像、置顶状态、消息预览和最近打开时间都会保留。")
         }
         .confirmationDialog(
+            "把 \(archivedProfiles.count) 个已归档账号全部恢复到列表？",
+            isPresented: $isShowingUnarchiveAllConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("恢复全部") {
+                unarchiveAllProfiles()
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("恢复后它们会重新出现在账号列表里，名称、备注、工作区、收藏、头像、置顶状态、消息预览和 Muse 会话都不变。")
+        }
+        .confirmationDialog(
             "删除所选的 \(selectedProfileIDs.count) 个账号？",
             isPresented: $isShowingBatchDeleteConfirmation,
             titleVisibility: .visible
@@ -2661,9 +2760,9 @@ struct ContentView: View {
                 storedSelectedGroup = ""
             } label: {
                 if selectedGroup == nil {
-                    Label("全部工作区（\(store.profiles.count)）", systemImage: "checkmark")
+                    Label("全部工作区（\(scopedAccountCount)）", systemImage: "checkmark")
                 } else {
-                    Text("全部工作区（\(store.profiles.count)）")
+                    Text("全部工作区（\(scopedAccountCount)）")
                 }
             }
 
@@ -3234,8 +3333,8 @@ struct ContentView: View {
                 isShowingProfileOptions = false
             },
             onRestoreFromICloud: {
-                guard let contents = ICloudBackup.load() ?? KeychainBackup.load(), !contents.profiles.isEmpty else {
-                    batchFavoriteMessage = "还没有备份"
+                guard let contents = ICloudBackup.latest(), !contents.profiles.isEmpty else {
+                    batchFavoriteMessage = backupMissingMessage()
                     isShowingProfileOptions = false
                     return
                 }
@@ -3257,10 +3356,15 @@ struct ContentView: View {
                         isArchived: original.isArchived
                     )
                 }
-                store.appendImportedProfiles(restored)
+                let result = store.appendImportedProfiles(restored)
                 if let settings = contents.settings { applyImportedSettings(settings) }
-                restoreCloudVisitedPages(contents, profiles: restored)
-                batchFavoriteMessage = "已从备份恢复 \(contents.profiles.count) 个账号"
+                restoreCloudVisitedPages(contents, profiles: restored, targets: result.pageTargets)
+                batchFavoriteMessage = restoreFromBackupMessage(
+                    added: result.added,
+                    skipped: result.skipped,
+                    backupCount: contents.profiles.count,
+                    archivedCount: contents.profiles.filter(\.isArchived).count
+                )
                 isShowingProfileOptions = false
             },
             onImportBackup: { runAfterOptionsDismiss { isImportingBackup = true } }
@@ -3493,6 +3597,15 @@ struct ContentView: View {
         batchFavoriteMessage = isArchived
             ? "已归档 \(selected.count) 个账号"
             : "已取消 \(selected.count) 个账号的归档"
+    }
+
+    /// Brings every archived account back to the main list at once.
+    private func unarchiveAllProfiles() {
+        let ids = Set(archivedProfiles.map(\.id))
+        guard !ids.isEmpty else { return }
+        store.setArchived(ids, isArchived: false)
+        storedArchivedFilter = ProfileArchivedFilter.active.rawValue
+        batchFavoriteMessage = "已恢复 \(ids.count) 个账号"
     }
 
     private func applyBatchFavorite(_ isFavorite: Bool) {
@@ -3923,17 +4036,62 @@ struct ContentView: View {
         batchFavoriteMessage = "已从备份恢复 \(restoredCount) 个账号"
     }
 
-    /// Gives a backup's saved pages back to the accounts it restored.
+    /// Gives a backup's saved pages back to the accounts it restored. `targets`
+    /// maps each backup account to the local account that actually received it,
+    /// so pages are never written to a copy the restore skipped.
     private func restoreCloudVisitedPages(
         _ contents: ICloudBackup.Contents,
-        profiles: [MuseProfile]
+        profiles: [MuseProfile],
+        targets: [UUID: UUID] = [:]
     ) {
         guard let visitedPages = contents.visitedPages else { return }
         for (original, restored) in zip(contents.profiles, profiles) {
-            if let pages = visitedPages[original.id.uuidString] {
-                VisitedPageStore.shared.restorePages(pages, for: restored.id)
-            }
+            guard let target = restoreTarget(for: restored, in: targets),
+                  let pages = visitedPages[original.id.uuidString] else { continue }
+            VisitedPageStore.shared.restorePages(pages, for: target)
         }
+    }
+
+    /// The local account a restored profile ended up as: the mapping the import
+    /// returned, the profile itself when it came back with its own ID, or the
+    /// account already saved under the same name and workspace.
+    private func restoreTarget(for profile: MuseProfile, in targets: [UUID: UUID]) -> UUID? {
+        if let mapped = targets[profile.id] { return mapped }
+        if store.profile(with: profile.id) != nil { return profile.id }
+        let key = ProfileStore.importKey(for: profile)
+        return store.profiles.first { ProfileStore.importKey(for: $0) == key }?.id
+    }
+
+    /// 找不到备份时也要说清是哪一种，而不是笼统一句“还没有备份”。
+    private func backupMissingMessage() -> String {
+        if ICloudBackup.isAvailable {
+            return ICloudBackup.hasBackupFile
+                ? "iCloud 备份存在但读不出来，钥匙串里也没有可用备份"
+                : "iCloud 里还没有备份，钥匙串里也没有"
+        }
+        return "这台手机的 iCloud 不可用，钥匙串里也没有可用备份"
+    }
+
+    /// 恢复结果照实说：真正新增了几个、跳过几个，以及备份里有多少是已归档的。
+    private func restoreFromBackupMessage(
+        added: Int,
+        skipped: Int,
+        backupCount: Int,
+        archivedCount: Int
+    ) -> String {
+        var message: String
+        if added == 0 {
+            message = "备份里的 \(backupCount) 个账号本机都已经有了，没有新增"
+        } else {
+            message = "已从备份恢复 \(added) 个账号"
+        }
+        if skipped > 0, added > 0 {
+            message += "，跳过本机已有的 \(skipped) 个"
+        }
+        if archivedCount > 0, added > 0 {
+            message += "；其中 \(archivedCount) 个是已归档，在「已归档」里"
+        }
+        return message
     }
 
     private func saveToICloud() {
@@ -4114,7 +4272,10 @@ struct ContentView: View {
         }
         lastSyncTimestamp = pendingCloudRestoreUpdatedAt?.timeIntervalSince1970 ?? Date().timeIntervalSince1970
         lastKnownProfileCount = store.profileCount
-        syncStatusMessage = "已同步 \(syncTimeText())"
+        let archivedCount = store.profiles.filter(\.isArchived).count
+        syncStatusMessage = archivedCount > 0
+            ? "已同步 \(syncTimeText())，其中 \(archivedCount) 个已归档"
+            : "已同步 \(syncTimeText())"
     }
 
     private func downloadFromSync() async -> String {

@@ -96,10 +96,28 @@ enum ICloudBackup {
     }
 
     static func load() -> Contents? {
-        guard let url = backupURL, let data = try? Data(contentsOf: url) else { return nil }
+        guard let url = backupURL, let data = readData(at: url) else { return nil }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         return try? decoder.decode(Contents.self, from: data)
+    }
+
+    /// True when a backup file is there, whether or not it can be read.
+    static var hasBackupFile: Bool {
+        guard let url = backupURL else { return false }
+        return FileManager.default.fileExists(atPath: url.path)
+    }
+
+    /// Reads the backup from iCloud Drive. iCloud may have moved the file off the
+    /// device, and a plain read of a file that is not downloaded looks exactly
+    /// like "there is no backup", so ask for it and read it coordinated.
+    private static func readData(at url: URL) -> Data? {
+        try? FileManager.default.startDownloadingUbiquitousItem(at: url)
+        var data: Data?
+        NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: nil) { readableURL in
+            data = try? Data(contentsOf: readableURL)
+        }
+        return data
     }
 
     /// The newest backup kept anywhere, so an older iCloud copy never hides a
@@ -126,7 +144,7 @@ enum ICloudBackup {
         guard let url = backupURL, FileManager.default.fileExists(atPath: url.path) else {
             return .none
         }
-        guard let data = try? Data(contentsOf: url) else {
+        guard let data = readData(at: url) else {
             return .corrupt
         }
         let decoder = JSONDecoder()
