@@ -448,6 +448,22 @@ final class ProfileStore: ObservableObject {
         saveProfiles()
     }
 
+    /// Resets the opened record of the given profiles to never opened, leaving
+    /// every other detail and the saved Muse sessions untouched.
+    func clearOpenedRecords(_ profileIDs: Set<UUID>) {
+        guard !profileIDs.isEmpty else { return }
+        var didChange = false
+        for index in profiles.indices where profileIDs.contains(profiles[index].id) {
+            if profiles[index].hasBeenOpened || profiles[index].lastOpenedAt != nil {
+                profiles[index].hasBeenOpened = false
+                profiles[index].lastOpenedAt = nil
+                didChange = true
+            }
+        }
+        guard didChange else { return }
+        saveProfiles(countsAsContentChange: false)
+    }
+
     func updateLatestMessagePreview(_ id: UUID, text: String) {
         let normalizedText = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         let preview = String(normalizedText.prefix(MessagePreviewLength.current.rawValue))
