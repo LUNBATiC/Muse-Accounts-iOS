@@ -34,7 +34,7 @@ struct ContentView: View {
     @AppStorage("muse-accounts:ios:visited-pages-filter:v1") private var storedVisitedPagesFilter = ProfileVisitedPagesFilter.all.rawValue
     @AppStorage("muse-accounts:ios:list-search-text:v1") private var searchText = ""
     @State private var noteFilter = ProfileNoteFilter.all
-    @State private var openedFilter = ProfileOpenedFilter.all
+    @AppStorage("muse-accounts:ios:opened-filter:v1") private var storedOpenedFilter = ProfileOpenedFilter.all.rawValue
     @State private var quotaFilter = ProfileQuotaFilter.all
     @State private var quotaRangeFilter = ProfileQuotaRangeFilter.all
     @State private var quotaUpdatedFilter = ProfileQuotaUpdatedFilter.all
@@ -479,6 +479,10 @@ struct ContentView: View {
         store.profiles.filter(\.hasBeenOpened).count
     }
 
+    private var openedFilter: ProfileOpenedFilter {
+        ProfileOpenedFilter(rawValue: storedOpenedFilter) ?? .all
+    }
+
     private var neverOpenedAccountCount: Int {
         store.profiles.filter { !$0.hasBeenOpened }.count
     }
@@ -563,7 +567,7 @@ struct ContentView: View {
         storedVisitedSiteHost = ""
         storedPreviewFilter = ProfilePreviewFilter.all.rawValue
         noteFilter = ProfileNoteFilter.all
-        openedFilter = .all
+        storedOpenedFilter = ProfileOpenedFilter.all.rawValue
         quotaFilter = ProfileQuotaFilter.all
         quotaRangeFilter = ProfileQuotaRangeFilter.all
         quotaUpdatedFilter = ProfileQuotaUpdatedFilter.all
@@ -1548,10 +1552,7 @@ struct ContentView: View {
                         )
                     )
                 },
-                selection: Binding(
-                    get: { openedFilter.rawValue },
-                    set: { openedFilter = ProfileOpenedFilter(rawValue: $0) ?? .all }
-                )
+                selection: $storedOpenedFilter
             ),
             AppFilterSection(
                 title: "消息预览",
