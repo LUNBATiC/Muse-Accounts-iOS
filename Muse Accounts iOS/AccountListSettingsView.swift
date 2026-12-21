@@ -381,6 +381,15 @@ struct AccountListSettingsView: View {
                     .disabled(accountProfiles.isEmpty)
                     Button {
                         Haptics.buttonTap()
+                        exportDocument = VisitedPagesTextDocument(text: allSiteAddressesText)
+                        exportFilename = "Muse-Accounts-全部账号网站地址"
+                        isExporting = true
+                    } label: {
+                        Label("导出全部账号网站地址", systemImage: "square.and.arrow.up")
+                    }
+                    .disabled(accountProfiles.isEmpty)
+                    Button {
+                        Haptics.buttonTap()
                         isImportingNotes = true
                     } label: {
                         Label("导入账号备注", systemImage: "square.and.arrow.down")
