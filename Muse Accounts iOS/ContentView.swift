@@ -159,6 +159,7 @@ struct ContentView: View {
     @State private var isShowingWebDAV = false
     @State private var profileForHistory: MuseProfile?
     @State private var profileForCookieImport: MuseProfile?
+    @State private var profileForDirectChat: MuseProfile?
     @State private var isShowingEncryptedExportPassword = false
     @State private var isShowingEncryptedImportPassword = false
     @State private var pendingEncryptedProfiles: [MuseProfile] = []
@@ -2045,6 +2046,15 @@ struct ContentView: View {
                     markInboxSeen()
                     store.markOpened(profileID)
                 },
+                onOpenDirectChat: { profileID in
+                    isShowingInbox = false
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(350))
+                        if let profile = store.profile(with: profileID) {
+                            profileForDirectChat = profile
+                        }
+                    }
+                },
                 opensInPlace: true
             )
         }
@@ -2062,6 +2072,20 @@ struct ContentView: View {
                     MusePagePool.shared.evict(profile.id)
                 }
             }
+        }
+        .sheet(item: $profileForDirectChat) { profile in
+            DirectChatView(
+                profileID: profile.id,
+                store: store,
+                session: MuseDirectChatStore.shared.session(for: profile.id, store: store),
+                onFallbackToWeb: {
+                    profileForDirectChat = nil
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(300))
+                        openAccount(profile.id)
+                    }
+                }
+            )
         }
         .sheet(isPresented: $isShowingSessionCheck) {
             SessionCheckView(profiles: store.profiles) { outcomes in
@@ -4212,6 +4236,13 @@ struct ContentView: View {
         } label: {
             Label("复制账号名", systemImage: "character.cursor.ibeam")
         }
+        Button {
+            Haptics.buttonTap()
+            profileForDirectChat = profile
+        } label: {
+            Label("直连对话", systemImage: "bubble.left.and.bubble.right")
+        }
+        .disabled(!profile.isMuseSite)
         ProfileMessageMenuItems(
             profile: profile,
             areMessagePreviewsRevealed: areMessagePreviewsRevealed,

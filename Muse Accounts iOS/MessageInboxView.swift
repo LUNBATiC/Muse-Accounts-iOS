@@ -12,6 +12,8 @@ struct MessageInboxView: View {
     let onOpenAccount: (UUID) -> Void
     /// 消息页自己打开账号时调用：记下已读并更新最近访问。
     var onOpenInPlace: (UUID) -> Void = { _ in }
+    /// 不打开网页，直接进入这个账号的直连对话。
+    var onOpenDirectChat: (UUID) -> Void = { _ in }
     /// 是否正停在某个账号的 Muse 页面里，外壳据此收起底部导航。
     var isShowingAccount: Binding<Bool> = .constant(false)
     /// 打开账号时留在消息页里，不跳回账号列表。
@@ -158,12 +160,25 @@ struct MessageInboxView: View {
                         }
                         Section {
                             ForEach(visibleEntries, id: \.profile.id) { entry in
-                                Button {
-                                    open(entry.profile.id)
-                                } label: {
-                                    row(entry)
+                                HStack(spacing: 4) {
+                                    Button {
+                                        open(entry.profile.id)
+                                    } label: {
+                                        row(entry)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                    }
+                                    .buttonStyle(.plain)
+                                    Button {
+                                        onOpenDirectChat(entry.profile.id)
+                                    } label: {
+                                        Image(systemName: "bubble.left.and.bubble.right")
+                                            .font(.body)
+                                            .foregroundStyle(AppTint.activeColor)
+                                            .frame(width: 40, height: 44)
+                                    }
+                                    .buttonStyle(.borderless)
+                                    .accessibilityLabel("直连对话")
                                 }
-                                .buttonStyle(.plain)
                                 .glassPanelRow()
                             }
                         } footer: {
