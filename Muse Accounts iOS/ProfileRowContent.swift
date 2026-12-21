@@ -123,20 +123,7 @@ struct ProfileRowContent: View {
 
     /// Reads the percentage out of the quota line, e.g. 「已使用 42%」 -> 0.42.
     private var quotaPercent: Double? {
-        guard let text = profile.quotaText else { return nil }
-        // 用量详情里还有重置日期之类的数字，所以先找带 % 的那个数。
-        if let range = text.range(of: #"\d+(?:\.\d+)?\s*%"#, options: .regularExpression) {
-            let digits = text[range].filter { $0.isNumber || $0 == "." }
-            if let value = Double(digits) {
-                return min(max(value / 100, 0), 1)
-            }
-        }
-        let numbers = text.split(whereSeparator: { !$0.isNumber && $0 != "." })
-        guard var value = numbers.compactMap({ Double($0) }).first else { return nil }
-        if text.contains("%") || value > 1 {
-            value /= 100
-        }
-        return min(max(value, 0), 1)
+        profile.quotaPercent
     }
 
     /// 用量颜色：0% 绿色，过半转黄，75% 转橙，满额深红，中间平滑过渡。

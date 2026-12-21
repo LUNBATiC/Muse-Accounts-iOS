@@ -654,6 +654,19 @@ struct ContentView: View {
                         return firstHasNote
                     }
                     return first.name.localizedStandardCompare(second.name) == .orderedAscending
+                case .quotaFirst:
+                    switch (first.quotaPercent, second.quotaPercent) {
+                    case let (.some(firstPercent), .some(secondPercent))
+                        where firstPercent != secondPercent:
+                        return firstPercent > secondPercent
+                    case (.some, .none):
+                        return true
+                    case (.none, .some):
+                        return false
+                    default:
+                        break
+                    }
+                    return first.name.localizedStandardCompare(second.name) == .orderedAscending
                 case .recentlyOpened:
                     return first.name.localizedStandardCompare(second.name) == .orderedAscending
                 case .visitedPages:
@@ -5136,6 +5149,7 @@ private enum ProfileSortOrder: String, CaseIterable, Identifiable {
     case workspace
     case site
     case noteFirst
+    case quotaFirst
     case recentlyOpened
     case visitedPages
     case manual
@@ -5152,6 +5166,8 @@ private enum ProfileSortOrder: String, CaseIterable, Identifiable {
             return "网站 A–Z"
         case .noteFirst:
             return "备注优先"
+        case .quotaFirst:
+            return "用量最高优先"
         case .recentlyOpened:
             return "最近打开"
         case .visitedPages:

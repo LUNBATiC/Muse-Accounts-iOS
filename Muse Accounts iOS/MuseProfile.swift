@@ -149,6 +149,24 @@ extension MuseProfile {
         return host.lowercased()
     }
 
+    /// 用量文字里的百分比，例如「已使用 42%」→ 0.42；没有用量记录或读不出时为 nil。
+    var quotaPercent: Double? {
+        guard let text = quotaText else { return nil }
+        // 用量详情里还有重置日期之类的数字，所以先找带 % 的那个数。
+        if let range = text.range(of: #"\d+(?:\.\d+)?\s*%"#, options: .regularExpression) {
+            let digits = text[range].filter { $0.isNumber || $0 == "." }
+            if let value = Double(digits) {
+                return min(max(value / 100, 0), 1)
+            }
+        }
+        let numbers = text.split(whereSeparator: { !$0.isNumber && $0 != "." })
+        guard var value = numbers.compactMap({ Double($0) }).first else { return nil }
+        if text.contains("%") || value > 1 {
+            value /= 100
+        }
+        return min(max(value, 0), 1)
+    }
+
     /// Matches the same fields the desktop launcher searches, plus the profile's workspace.
     func matchesSearch(_ query: String) -> Bool {
         let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]
