@@ -24,6 +24,7 @@ struct AccountListOptionsPanel: View {
     let onExportVisibleList: () -> Void
     let onExportVisibleNotes: () -> Void
     let onExportVisibleQuotas: () -> Void
+    let onShareVisibleQuotas: () -> Void
     let onExportTemplateNotes: () -> Void
     let onShareTemplateNotes: () -> Void
     let onShareVisibleNotes: () -> Void
@@ -70,6 +71,13 @@ struct AccountListOptionsPanel: View {
                     "导出当前列表用量",
                     "gauge.with.dots.needle.33percent",
                     action: onExportVisibleQuotas
+                )
+                    .disabled(visibleAccountsWithQuotaCount == 0)
+                Divider()
+                optionButton(
+                    "分享当前列表用量",
+                    "square.and.arrow.up",
+                    action: onShareVisibleQuotas
                 )
                     .disabled(visibleAccountsWithQuotaCount == 0)
                 Divider()

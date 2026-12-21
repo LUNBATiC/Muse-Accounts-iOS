@@ -3479,6 +3479,7 @@ struct ContentView: View {
             onExportVisibleList: { runAfterOptionsDismiss { prepareVisibleListExport() } },
             onExportVisibleNotes: { runAfterOptionsDismiss { prepareVisibleNotesExport() } },
             onExportVisibleQuotas: { runAfterOptionsDismiss { prepareVisibleQuotasExport() } },
+            onShareVisibleQuotas: { runAfterOptionsDismiss { shareVisibleQuotas() } },
             onExportTemplateNotes: { runAfterOptionsDismiss { isShowingTemplateExportPicker = true } },
             onShareTemplateNotes: { runAfterOptionsDismiss { isShowingTemplateSharePicker = true } },
             onShareVisibleNotes: { runAfterOptionsDismiss { shareVisibleNotes() } },
@@ -5046,6 +5047,16 @@ struct ContentView: View {
         notesExportDocument = VisitedPagesTextDocument(text: text)
         notesExportFilename = "Muse-Accounts-Visible-Quotas"
         isExportingNotes = true
+    }
+
+    /// Shares only the shown accounts' saved quota lines and update times as
+    /// plain text, one line per account with a quota record; accounts without
+    /// one are skipped and nothing else is changed.
+    private func shareVisibleQuotas() {
+        let text = visibleQuotaText
+        guard !text.isEmpty else { return }
+        shareSummaryText = text
+        isShowingShareSheet = true
     }
 
     /// A plain-text line for each profile currently shown after filters and search.
