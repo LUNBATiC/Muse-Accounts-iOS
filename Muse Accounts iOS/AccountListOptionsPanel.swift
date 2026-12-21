@@ -6,6 +6,7 @@ struct AccountListOptionsPanel: View {
     let layoutToggleIcon: String
     let isGroupingByWorkspace: Bool
     let visibleAccountsWithNoteCount: Int
+    let visibleAccountsWithQuotaCount: Int
     let canExportTemplateNotes: Bool
     let canShareTemplateNotes: Bool
     let syncTitle: String
@@ -22,6 +23,7 @@ struct AccountListOptionsPanel: View {
     let onExportBackup: () -> Void
     let onExportVisibleList: () -> Void
     let onExportVisibleNotes: () -> Void
+    let onExportVisibleQuotas: () -> Void
     let onExportTemplateNotes: () -> Void
     let onShareTemplateNotes: () -> Void
     let onShareVisibleNotes: () -> Void
@@ -63,6 +65,13 @@ struct AccountListOptionsPanel: View {
                 Divider()
                 optionButton("导出当前列表备注", "square.and.arrow.up", action: onExportVisibleNotes)
                     .disabled(visibleAccountsWithNoteCount == 0)
+                Divider()
+                optionButton(
+                    "导出当前列表用量",
+                    "gauge.with.dots.needle.33percent",
+                    action: onExportVisibleQuotas
+                )
+                    .disabled(visibleAccountsWithQuotaCount == 0)
                 Divider()
                 optionButton("按备注模板导出", "note.text.badge.plus", action: onExportTemplateNotes)
                     .disabled(!canExportTemplateNotes)

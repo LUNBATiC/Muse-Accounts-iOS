@@ -3349,6 +3349,7 @@ struct ContentView: View {
             layoutToggleIcon: listLayout.toggleIcon,
             isGroupingByWorkspace: isGroupingByWorkspace,
             visibleAccountsWithNoteCount: visibleAccountsWithNoteCount,
+            visibleAccountsWithQuotaCount: visibleAccountsWithQuotaCount,
             canExportTemplateNotes: !noteTemplates.templates.isEmpty,
             canShareTemplateNotes: !noteTemplates.templates.isEmpty,
             syncTitle: SyncClient.storedEmail().map { "云同步（\($0)）" } ?? "云同步",
@@ -3375,6 +3376,7 @@ struct ContentView: View {
             onExportBackup: { runAfterOptionsDismiss { prepareBackupExport() } },
             onExportVisibleList: { runAfterOptionsDismiss { prepareVisibleListExport() } },
             onExportVisibleNotes: { runAfterOptionsDismiss { prepareVisibleNotesExport() } },
+            onExportVisibleQuotas: { runAfterOptionsDismiss { prepareVisibleQuotasExport() } },
             onExportTemplateNotes: { runAfterOptionsDismiss { isShowingTemplateExportPicker = true } },
             onShareTemplateNotes: { runAfterOptionsDismiss { isShowingTemplateSharePicker = true } },
             onShareVisibleNotes: { runAfterOptionsDismiss { shareVisibleNotes() } },
@@ -4837,6 +4839,43 @@ struct ContentView: View {
         guard !text.isEmpty else { return }
         notesExportDocument = VisitedPagesTextDocument(text: text)
         notesExportFilename = "Muse-Accounts-Visible-Notes"
+        isExportingNotes = true
+    }
+
+    /// Accounts currently shown that hold a saved quota／usage line.
+    private var visibleAccountsWithQuotaCount: Int {
+        visibleProfiles.filter { profile in
+            let quota = profile.quotaText?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return !quota.isEmpty
+        }.count
+    }
+
+    /// Every shown account's saved quota／usage line and update time, one line per
+    /// account: the account name first, then the quota and when it was updated.
+    /// Line breaks are flattened, and accounts without a quota line are left out.
+    private var visibleQuotaText: String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd HH:mm"
+        return visibleProfiles.compactMap { profile -> String? in
+            let quota = profile.quotaText?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            guard !quota.isEmpty else { return nil }
+            let flattened = quota
+                .replacingOccurrences(of: "\r\n", with: " ")
+                .replacingOccurrences(of: "\r", with: " ")
+                .replacingOccurrences(of: "\n", with: " ")
+            let updated = profile.quotaUpdatedAt.map { formatter.string(from: $0) } ?? "未知"
+            return "\(profile.name)｜\(flattened)｜\(updated)"
+        }
+        .joined(separator: "\n")
+    }
+
+    /// Saves only the shown accounts' quota records as a plain-text file and
+    /// leaves everything else, including the saved Muse sessions, as it is.
+    private func prepareVisibleQuotasExport() {
+        let text = visibleQuotaText
+        guard !text.isEmpty else { return }
+        notesExportDocument = VisitedPagesTextDocument(text: text)
+        notesExportFilename = "Muse-Accounts-Visible-Quotas"
         isExportingNotes = true
     }
 
