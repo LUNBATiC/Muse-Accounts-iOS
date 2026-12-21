@@ -118,19 +118,19 @@ enum MuseChatOutcome {
 
 // MARK: - 走 Noise 的连接里收到的事件
 
-private enum MuseStreamEvent {
+enum MuseStreamEvent {
     case response(streamID: UInt64, status: UInt64, body: Data, endBody: Bool)
     case bodyChunk(streamID: UInt64, data: Data, endBody: Bool)
     case reset(streamID: UInt64, code: UInt64, reason: String)
 }
 
-private enum MuseWSReadResult {
+enum MuseWSReadResult {
     case message(Data)
     case timeout
     case closed
 }
 
-private enum MuseApprovalFetchOutcome {
+enum MuseApprovalFetchOutcome {
     case requests([MuseApprovalRequest])
     case needsAuth
     case failed(String)
@@ -138,7 +138,7 @@ private enum MuseApprovalFetchOutcome {
 
 /// 一次只允许一个 receive 挂起；超时只是不占用等待者，连接仍然能继续收后面的消息。
 @MainActor
-private final class MuseWSChannel {
+final class MuseWSChannel {
     private let socket: URLSessionWebSocketTask
     private var buffer: [Data] = []
     private var waiters: [(id: UUID, continuation: CheckedContinuation<MuseWSReadResult, Never>)] = []
@@ -224,7 +224,7 @@ private final class MuseWSChannel {
 
 /// 握手完成后的 Muse Noise 连接：负责分帧、加密、protobuf 和请求/响应。
 @MainActor
-private final class MuseNoiseConnection {
+final class MuseNoiseConnection {
     private let channel: MuseWSChannel
     private let session: URLSession
     private var transport: MuseNoiseTransport
@@ -638,15 +638,21 @@ final class MuseChatClient {
         connection?.close()
     }
 
-    /// 直接发一条文字；成功后返回完整回复（流里没收全时再从历史补最后一条）。
+    /// 直接发一条文字（可以带图片/文件）；成功后返回完整回复（流里没收全时再从历史补最后一条）。
     func send(
         prompt: String,
+        attachments: [MuseUploadAttachment] = [],
         autoApprove: MuseAutoApprovePolicy? = nil,
         onPartial: @escaping @MainActor (String) -> Void,
-        onAutoApproved: (@MainActor (MuseApprovalRequest, MuseApprovalDecision, Int) -> Void)? = nil
+        onAutoApproved: (@MainActor (MuseApprovalRequest, MuseApprovalDecision, Int) -> Void)? = nil,
+        onAttachmentsUploaded: (@MainActor () -> Void)? = nil,
+        onMedia: (@MainActor ([MuseChatMediaItem]) -> Void)? = nil
     ) async -> MuseChatOutcome {
         let trimmedPrompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedPrompt.isEmpty else { return .failed("消息为空") }
+        guard !trimmedPrompt.isEmpty || !attachments.isEmpty else { return .failed("消息为空") }
+        if attachments.count > MuseMediaLimits.maxCount {
+            return .failed("一条消息最多 12 个附件")
+        }
         if cancelled || Task.isCancelled { return .stopped }
 
         let cookieHeader = await Self.cookieHeader(for: profileID)
@@ -686,9 +692,27 @@ final class MuseChatClient {
         }
         if cancelled || Task.isCancelled { return .stopped }
 
+        var items: [[String: Any]] = []
+        if !attachments.isEmpty {
+            do {
+                items = try await connection.uploadMuseAttachments(attachments)
+                onAttachmentsUploaded?()
+            } catch {
+                if cancelled || Task.isCancelled { return .stopped }
+                return .unavailable("\(error.localizedDescription)，已回到网页会话")
+            }
+        }
+        if cancelled || Task.isCancelled { return .stopped }
+
+        let effectivePrompt = trimmedPrompt.isEmpty && !items.isEmpty
+            ? "请查看并处理我上传的附件。"
+            : trimmedPrompt
+        if !effectivePrompt.isEmpty || items.isEmpty {
+            items.append(["type": "text", "text": effectivePrompt])
+        }
         let nodeID = UUID().uuidString.lowercased()
         let bodyObject: [String: Any] = [
-            "items": [["type": "text", "text": trimmedPrompt]],
+            "items": items,
             "node_id": nodeID,
             "capabilities": ["delta_stream"]
         ]
@@ -721,7 +745,10 @@ final class MuseChatClient {
         let result = await reader.run()
         if result.stopped || cancelled || Task.isCancelled { return .stopped }
         if let approval = result.approval {
-            return .awaitingApproval(partial: result.text, approval: approval)
+            return .awaitingApproval(
+                partial: MuseMediaCollector.stripSandboxPlaceholders(from: result.text),
+                approval: approval
+            )
         }
         if let approvalFailure = result.approvalFailure {
             return result.approvalNeedsAuth
@@ -729,16 +756,33 @@ final class MuseChatClient {
                 : .unavailable(approvalFailure)
         }
 
+        let history = await fetchHistorySupplement(
+            connection: connection,
+            sentNodeID: nodeID,
+            replyText: result.text
+        )
         var finalText = result.text
-        if let historyText = await fetchLastHistoryText(connection: connection, sentNodeID: nodeID),
+        if let historyText = history.text,
            !historyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             if finalText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 || historyText.count > finalText.count {
                 finalText = historyText
             }
         }
+        let media = await resolveReplyMedia(
+            connection: connection,
+            cookieHeader: cookieHeader,
+            result: result,
+            history: history,
+            replyText: finalText
+        )
+        if cancelled || Task.isCancelled { return .stopped }
+        if !media.isEmpty {
+            onMedia?(media)
+        }
+        finalText = MuseMediaCollector.stripSandboxPlaceholders(from: finalText)
 
-        if !finalText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        if !finalText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !media.isEmpty {
             return .success(finalText)
         }
         if result.needsAuth {
@@ -756,7 +800,8 @@ final class MuseChatClient {
         decision: MuseApprovalDecision,
         autoApprove: MuseAutoApprovePolicy? = nil,
         onPartial: @escaping @MainActor (String) -> Void,
-        onAutoApproved: (@MainActor (MuseApprovalRequest, MuseApprovalDecision, Int) -> Void)? = nil
+        onAutoApproved: (@MainActor (MuseApprovalRequest, MuseApprovalDecision, Int) -> Void)? = nil,
+        onMedia: (@MainActor ([MuseChatMediaItem]) -> Void)? = nil
     ) async -> MuseChatOutcome {
         if cancelled || Task.isCancelled { return .stopped }
         let cookieHeader = await Self.cookieHeader(for: profileID)
@@ -831,7 +876,10 @@ final class MuseChatClient {
         let result = await reader.run()
         if result.stopped || cancelled || Task.isCancelled { return .stopped }
         if let nextApproval = result.approval {
-            return .awaitingApproval(partial: result.text, approval: nextApproval)
+            return .awaitingApproval(
+                partial: MuseMediaCollector.stripSandboxPlaceholders(from: result.text),
+                approval: nextApproval
+            )
         }
         if let approvalFailure = result.approvalFailure {
             return result.approvalNeedsAuth
@@ -844,7 +892,24 @@ final class MuseChatClient {
         if let failure = result.failure {
             return .unavailable("\(failure)，已回到网页会话")
         }
-        return .success(result.text)
+
+        let history = await fetchHistorySupplement(
+            connection: connection,
+            sentNodeID: "",
+            replyText: result.text
+        )
+        let media = await resolveReplyMedia(
+            connection: connection,
+            cookieHeader: cookieHeader,
+            result: result,
+            history: history,
+            replyText: result.text
+        )
+        if cancelled || Task.isCancelled { return .stopped }
+        if !media.isEmpty {
+            onMedia?(media)
+        }
+        return .success(MuseMediaCollector.stripSandboxPlaceholders(from: result.text))
     }
 
     // MARK: - 连接
@@ -1131,12 +1196,18 @@ final class MuseChatClient {
         )
     }
 
-    // MARK: - 从 /chat/history 补拉最后一条助手回复
+    // MARK: - 从 /chat/history 补拉最后一条助手回复与当前轮的媒体
 
-    private func fetchLastHistoryText(
+    private struct MuseHistorySupplement {
+        var text: String?
+        var mediaCandidates: [MuseMediaCandidate]
+    }
+
+    private func fetchHistorySupplement(
         connection: MuseNoiseConnection,
-        sentNodeID: String
-    ) async -> String? {
+        sentNodeID: String,
+        replyText: String
+    ) async -> MuseHistorySupplement {
         do {
             let result = try await connection.unary(
                 service: 0,
@@ -1145,12 +1216,106 @@ final class MuseChatClient {
                 body: Data(),
                 timeout: 8
             )
-            guard (200..<300).contains(Int(result.status)), !result.data.isEmpty else { return nil }
+            guard (200..<300).contains(Int(result.status)), !result.data.isEmpty else {
+                return MuseHistorySupplement(text: nil, mediaCandidates: [])
+            }
             let json = try JSONSerialization.jsonObject(with: result.data, options: [.fragmentsAllowed])
-            return Self.lastAssistantHistoryText(json, sentNodeID: sentNodeID)
+            let text = Self.lastAssistantHistoryText(json, sentNodeID: sentNodeID)
+            let media = Self.historyMediaCandidates(
+                json,
+                sentNodeID: sentNodeID,
+                replyText: replyText
+            )
+            return MuseHistorySupplement(text: text, mediaCandidates: media)
         } catch {
-            return nil
+            return MuseHistorySupplement(text: nil, mediaCandidates: [])
         }
+    }
+
+    private func resolveReplyMedia(
+        connection: MuseNoiseConnection,
+        cookieHeader: String,
+        result: MuseChatStreamResult,
+        history: MuseHistorySupplement,
+        replyText: String
+    ) async -> [MuseChatMediaItem] {
+        var candidates = result.mediaCandidates
+        var seen = Set(candidates.map(\.dedupKey))
+        let textCandidates = MuseMediaCollector.markdownRelativeDaemonImages(in: replyText)
+            + MuseMediaCollector.bracketMediaTags(in: replyText)
+            + MuseMediaCollector.markdownMedia(in: replyText)
+        for candidate in textCandidates {
+            MuseMediaCollector.append(candidate, to: &candidates, seen: &seen)
+        }
+        for candidate in history.mediaCandidates {
+            MuseMediaCollector.append(candidate, to: &candidates, seen: &seen)
+        }
+        guard !candidates.isEmpty else { return [] }
+        return await connection.resolveMuseMediaCandidates(
+            candidates,
+            cookieHeader: cookieHeader
+        )
+    }
+
+    private static func historyMediaCandidates(
+        _ json: Any,
+        sentNodeID: String,
+        replyText: String
+    ) -> [MuseMediaCandidate] {
+        var rawEntries: [Any] = []
+        if let root = historyRoot(json) {
+            if let entries = root["chat_events"] as? [Any] {
+                rawEntries = entries
+            } else if let entries = root["messages"] as? [Any] {
+                rawEntries = entries
+            } else if let entries = root["items"] as? [Any] {
+                rawEntries = entries
+            }
+        } else if let entries = json as? [Any] {
+            rawEntries = entries
+        }
+        let entries = rawEntries.compactMap { $0 as? [String: Any] }
+        guard !entries.isEmpty else { return [] }
+
+        let matchedUserIndex: Int?
+        if !sentNodeID.isEmpty {
+            matchedUserIndex = entries.lastIndex { entry in
+                historyRole(entry) == "user" && historyEntryMatchesID(entry, target: sentNodeID)
+            }
+        } else {
+            matchedUserIndex = nil
+        }
+        let startIndex: Int
+        if let matchedUserIndex {
+            startIndex = matchedUserIndex + 1
+        } else if let lastUserIndex = entries.lastIndex(where: { historyRole($0) == "user" }) {
+            startIndex = lastUserIndex + 1
+        } else {
+            startIndex = 0
+        }
+        guard startIndex < entries.count else { return [] }
+
+        var out: [MuseMediaCandidate] = []
+        var seen: Set<String> = []
+        for entry in entries[startIndex...] {
+            if historyRole(entry) == "user" { continue }
+            for candidate in MuseMediaCollector.candidates(from: entry) {
+                MuseMediaCollector.append(candidate, to: &out, seen: &seen)
+            }
+            let payload = entry["payload"] as? [String: Any] ?? entry
+            for container in [entry, payload] {
+                for key in ["display_text", "content"] {
+                    guard let text = container[key] as? String else { continue }
+                    let candidates = MuseMediaCollector.markdownRelativeDaemonImages(in: text)
+                        + MuseMediaCollector.bracketMediaTags(in: text)
+                        + MuseMediaCollector.markdownMedia(in: text)
+                    for candidate in candidates {
+                        MuseMediaCollector.append(candidate, to: &out, seen: &seen)
+                    }
+                }
+            }
+        }
+        return out
     }
 
     private static func lastAssistantHistoryText(_ json: Any, sentNodeID: String) -> String? {
@@ -1472,6 +1637,7 @@ private struct MuseChatStreamResult {
     var approval: MuseApprovalRequest?
     var approvalFailure: String?
     var approvalNeedsAuth = false
+    var mediaCandidates: [MuseMediaCandidate] = []
 }
 
 @MainActor
@@ -1484,6 +1650,8 @@ private final class MuseChatStreamReader {
     private let onAutoApproved: ((MuseApprovalRequest, MuseApprovalDecision, Int) -> Void)?
 
     private var replyText = ""
+    private var mediaCandidates: [MuseMediaCandidate] = []
+    private var seenMediaKeys: Set<String> = []
     private var appendedMessageIDs: Set<String> = []
     private var curMessageHasText = false
     private var needParagraphSep = false
@@ -1509,6 +1677,32 @@ private final class MuseChatStreamReader {
     private var approvalFailure: String?
     private var approvalNeedsAuth = false
     private var lastApprovalProbeAt = Date.distantPast
+
+    private var hasReplyContent: Bool {
+        !replyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !mediaCandidates.isEmpty
+    }
+
+    private func appendMediaCandidates(_ candidates: [MuseMediaCandidate]) {
+        for candidate in candidates {
+            guard mediaCandidates.count < 64 else { return }
+            if seenMediaKeys.insert(candidate.dedupKey).inserted {
+                mediaCandidates.append(candidate)
+            }
+        }
+    }
+
+    private func collectEventMedia(_ event: [String: Any], payload: [String: Any]) {
+        appendMediaCandidates(MuseMediaCollector.candidates(from: event))
+        for container in [event, payload] {
+            for key in ["display_text", "content"] {
+                guard let text = container[key] as? String else { continue }
+                appendMediaCandidates(MuseMediaCollector.markdownRelativeDaemonImages(in: text))
+                appendMediaCandidates(MuseMediaCollector.bracketMediaTags(in: text))
+                appendMediaCandidates(MuseMediaCollector.markdownMedia(in: text))
+            }
+        }
+    }
 
     private enum ApprovalCheckTrigger {
         case direct
@@ -1574,7 +1768,7 @@ private final class MuseChatStreamReader {
             if let settle = settleDeadline, now >= settle {
                 switch await handleApprovalCheck(.direct) {
                 case .proceed:
-                    if !replyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    if hasReplyContent {
                         emitIfNeeded(force: true)
                         return result(stopped: false)
                     }
@@ -1631,7 +1825,7 @@ private final class MuseChatStreamReader {
                     }
                 }
                 if let settle = settleDeadline, Date() >= settle,
-                   !replyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                   hasReplyContent {
                     switch await handleApprovalCheck(.direct) {
                     case .proceed:
                         emitIfNeeded(force: true)
@@ -1698,7 +1892,7 @@ private final class MuseChatStreamReader {
             case .reset(let streamID, let code, let reason):
                 if streamID == chatStreamID {
                     chatStreamEnded = true
-                    if replyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !sawMessageDone {
+                    if !hasReplyContent && !sawMessageDone {
                         let trimmedReason = reason.trimmingCharacters(in: .whitespacesAndNewlines)
                         failure = trimmedReason.isEmpty
                             ? "Muse chat.stream 重置（\(code)）"
@@ -1708,7 +1902,7 @@ private final class MuseChatStreamReader {
                                 && activeSubagentCount == 0
                                 && !isMuseWaitingActivity(lastActivityCode)
                                 && settleDeadline == nil
-                                && !replyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                && hasReplyContent {
                         settleDeadline = Date().addingTimeInterval(2.5)
                     }
                 }
@@ -1731,7 +1925,7 @@ private final class MuseChatStreamReader {
             if needsAuth || failure != nil { break }
 
             if let settle = settleDeadline, Date() >= settle,
-               !replyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+               hasReplyContent {
                 switch await handleApprovalCheck(.direct) {
                 case .proceed:
                     emitIfNeeded(force: true)
@@ -1760,7 +1954,7 @@ private final class MuseChatStreamReader {
         if stopped || isCancelled() || Task.isCancelled {
             return result(stopped: true)
         }
-        if !replyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        if hasReplyContent {
             emitIfNeeded(force: true)
             return result(stopped: false)
         }
@@ -1879,7 +2073,8 @@ private final class MuseChatStreamReader {
             stopped: stopped,
             approval: pendingApproval,
             approvalFailure: approvalFailure,
-            approvalNeedsAuth: approvalNeedsAuth
+            approvalNeedsAuth: approvalNeedsAuth,
+            mediaCandidates: mediaCandidates
         )
     }
 
@@ -1889,14 +2084,14 @@ private final class MuseChatStreamReader {
             && activeSubagentCount == 0
             && !isMuseWaitingActivity(lastActivityCode)
             && settleDeadline == nil
-            && !replyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            && hasReplyContent {
             settleDeadline = Date().addingTimeInterval(2.5)
         }
     }
 
     private func quietReady() -> Bool {
         guard sawMessageDone,
-              !replyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+              hasReplyContent else {
             return false
         }
         let elapsed = Date().timeIntervalSince(lastMeaningfulEventAt)
@@ -1916,7 +2111,7 @@ private final class MuseChatStreamReader {
            Date().timeIntervalSince(lastEmitAt) < 0.04 {
             return
         }
-        onPartial(replyText)
+        onPartial(MuseMediaCollector.stripSandboxPlaceholders(from: replyText))
         lastEmitAt = Date()
         lastEmitLength = replyText.count
     }
@@ -2030,12 +2225,13 @@ private final class MuseChatStreamReader {
             if isMuseIdleActivity(code)
                 && activeSubagentCount == 0
                 && sawMessageDone
-                && !replyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                && hasReplyContent {
                 settleDeadline = Date().addingTimeInterval(2.5)
                 approvalCheckTrigger = .direct
             }
 
         case "delta.message_done":
+            collectEventMedia(event, payload: payload)
             if subagent {
                 settleDeadline = nil
                 return
@@ -2076,7 +2272,7 @@ private final class MuseChatStreamReader {
             rootCompletedBubbles += 1
             curMessageHasText = false
             needParagraphSep = !replyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            if !replyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            if hasReplyContent {
                 if museTurnStillWorking(payload: payload) {
                     settleDeadline = nil
                 } else {
@@ -2087,6 +2283,7 @@ private final class MuseChatStreamReader {
             approvalCheckTrigger = .direct
 
         case "message.assistant":
+            collectEventMedia(event, payload: payload)
             if subagent {
                 settleDeadline = nil
                 return
@@ -2105,7 +2302,7 @@ private final class MuseChatStreamReader {
             sawMessageDone = true
             rootCompletedBubbles += 1
             needParagraphSep = !replyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            if !replyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            if hasReplyContent {
                 if museTurnStillWorking(payload: payload) {
                     settleDeadline = nil
                 } else {
@@ -2115,6 +2312,22 @@ private final class MuseChatStreamReader {
             }
 
         default:
+            if eventLower.contains("image")
+                || eventLower.contains("media")
+                || eventLower.contains("file")
+                || eventLower.contains("attach")
+                || eventLower.contains("artifact")
+                || eventLower.contains("content")
+                || eventLower.contains("part")
+                || eventLower.contains("item")
+                || eventLower.contains("message")
+                || eventLower.contains("tool")
+                || eventLower.contains("presentation")
+                || eventLower.contains("placeholder")
+                || eventLower.contains("widget")
+                || eventLower.contains("resource") {
+                collectEventMedia(event, payload: payload)
+            }
             if (eventLower.hasPrefix("tool.")
                 || eventLower.contains("tool_call")
                 || eventLower.contains("tool_use"))

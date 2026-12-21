@@ -1,4 +1,8 @@
+import PhotosUI
+import QuickLook
 import SwiftUI
+import UIKit
+import UniformTypeIdentifiers
 
 enum DirectChatRole: Equatable {
     case user
@@ -118,6 +122,7 @@ struct DirectChatMessage: Identifiable, Equatable {
     var status: DirectChatStatus
     var errorMessage: String?
     var approvals: [DirectChatApproval]
+    var media: [MuseChatMediaItem]
 
     init(
         id: UUID = UUID(),
@@ -125,7 +130,8 @@ struct DirectChatMessage: Identifiable, Equatable {
         text: String,
         status: DirectChatStatus,
         errorMessage: String? = nil,
-        approvals: [DirectChatApproval] = []
+        approvals: [DirectChatApproval] = [],
+        media: [MuseChatMediaItem] = []
     ) {
         self.id = id
         self.role = role
@@ -133,6 +139,7 @@ struct DirectChatMessage: Identifiable, Equatable {
         self.status = status
         self.errorMessage = errorMessage
         self.approvals = approvals
+        self.media = media
     }
 }
 
@@ -162,30 +169,53 @@ final class DirectChatSession: ObservableObject {
         fallbackHandler = handler
     }
 
-    func send(_ text: String) {
+    func send(_ text: String, attachments: [MuseChatMediaItem] = []) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !isSending else { return }
+        guard (!trimmed.isEmpty || !attachments.isEmpty), !isSending else { return }
 
+        var outgoing = attachments
+        for index in outgoing.indices {
+            outgoing[index].direction = .outgoing
+            outgoing[index].state = .ready
+            outgoing[index].serverPath = nil
+        }
         let assistantID = UUID()
-        messages.append(DirectChatMessage(role: .user, text: trimmed, status: .done))
+        messages.append(
+            DirectChatMessage(
+                role: .user,
+                text: trimmed,
+                status: .done,
+                media: outgoing
+            )
+        )
         messages.append(DirectChatMessage(id: assistantID, role: .assistant, text: "", status: .sending))
-        startSend(prompt: trimmed, assistantID: assistantID)
+        startSend(prompt: trimmed, attachments: outgoing, assistantID: assistantID)
     }
 
     func retry(_ messageID: UUID) {
         guard !isSending,
               let index = messages.firstIndex(where: { $0.id == messageID }),
               messages[index].role == .assistant,
-              let prompt = messages[..<index].last(where: { $0.role == .user })?.text else {
+              let userIndex = messages[..<index].lastIndex(where: { $0.role == .user }) else {
             return
         }
+        let prompt = messages[userIndex].text
+        var retryMedia = messages[userIndex].media
+        guard !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !retryMedia.isEmpty else {
+            return
+        }
+        for mediaIndex in retryMedia.indices {
+            retryMedia[mediaIndex].state = .ready
+        }
+        messages[userIndex].media = retryMedia
         messages[index].text = ""
         messages[index].status = .sending
         messages[index].errorMessage = nil
         messages[index].approvals = []
+        messages[index].media = []
         pendingApproval = nil
         pendingApprovalMessageID = nil
-        startSend(prompt: prompt, assistantID: messageID)
+        startSend(prompt: prompt, attachments: retryMedia, assistantID: messageID)
     }
 
     func stop() {
@@ -199,6 +229,11 @@ final class DirectChatSession: ObservableObject {
             sendTask?.cancel()
             activeClient?.cancel()
             return
+        }
+        if let assistantIndex = messages.lastIndex(where: {
+            $0.role == .assistant && ($0.status == .sending || $0.status == .streaming)
+        }) {
+            failUploadingUserMediaIfNeeded(assistantID: messages[assistantIndex].id)
         }
         sendTask?.cancel()
         activeClient?.cancel()
@@ -239,6 +274,9 @@ final class DirectChatSession: ObservableObject {
                         request: autoRequest,
                         assistantID: messageID
                     )
+                },
+                onMedia: { [weak self] media in
+                    self?.appendAssistantMedia(media, assistantID: messageID)
                 }
             )
             self.activeClient = nil
@@ -264,11 +302,56 @@ final class DirectChatSession: ObservableObject {
         }
     }
 
-    private func startSend(prompt: String, assistantID: UUID) {
+    private func startSend(
+        prompt: String,
+        attachments: [MuseChatMediaItem],
+        assistantID: UUID
+    ) {
         fallbackFired = false
         isSending = true
         pendingApproval = nil
         pendingApprovalMessageID = nil
+
+        let uploads: [MuseUploadAttachment]
+        if attachments.isEmpty {
+            uploads = []
+        } else {
+            var built: [MuseUploadAttachment] = []
+            var missing = false
+            for media in attachments {
+                guard let url = media.localURL,
+                      let data = try? Data(contentsOf: url, options: .mappedIfSafe) else {
+                    missing = true
+                    break
+                }
+                let mime = media.mimeType
+                    ?? MuseMediaCollector.detectMimeFromMagic(data)
+                    ?? MuseMediaCollector.inferMimeFromExtension(media.filename)
+                    ?? "application/octet-stream"
+                built.append(
+                    MuseUploadAttachment(
+                        name: media.filename,
+                        mimeType: mime,
+                        data: data
+                    )
+                )
+            }
+            if missing {
+                setUserMediaFailedIfUnsent(for: assistantID, message: "无法读取附件")
+                forceUpdateAssistant(
+                    assistantID,
+                    status: .failed,
+                    errorMessage: "有附件读不出来了，去掉后重新发送。"
+                )
+                isSending = false
+                return
+            }
+            uploads = built
+        }
+        if !attachments.isEmpty {
+            setUserMediaState(for: assistantID, state: .uploading)
+        }
+
         let client = MuseChatClient(profileID: profileID)
         activeClient = client
         let policy = DirectAutoApproveSettings.shared.policy(for: profileID)
@@ -276,6 +359,7 @@ final class DirectChatSession: ObservableObject {
         sendTask = Task { @MainActor in
             let outcome = await client.send(
                 prompt: prompt,
+                attachments: uploads,
                 autoApprove: policy,
                 onPartial: { [weak self] partial in
                     self?.updateAssistant(assistantID, text: partial, status: .streaming)
@@ -286,6 +370,12 @@ final class DirectChatSession: ObservableObject {
                         request: request,
                         assistantID: assistantID
                     )
+                },
+                onAttachmentsUploaded: { [weak self] in
+                    self?.setUserMediaState(for: assistantID, state: .uploaded)
+                },
+                onMedia: { [weak self] media in
+                    self?.appendAssistantMedia(media, assistantID: assistantID)
                 }
             )
             self.activeClient = nil
@@ -293,6 +383,57 @@ final class DirectChatSession: ObservableObject {
             self.isSending = false
             self.finish(outcome: outcome, assistantID: assistantID)
         }
+    }
+
+    private func setUserMediaState(for assistantID: UUID, state: MuseChatMediaState) {
+        guard let assistantIndex = messages.firstIndex(where: { $0.id == assistantID }),
+              let userIndex = messages[..<assistantIndex].lastIndex(where: { $0.role == .user }) else {
+            return
+        }
+        guard !messages[userIndex].media.isEmpty else { return }
+        for index in messages[userIndex].media.indices {
+            messages[userIndex].media[index].state = state
+        }
+    }
+
+    private func setUserMediaFailedIfUnsent(for assistantID: UUID, message: String) {
+        guard let assistantIndex = messages.firstIndex(where: { $0.id == assistantID }),
+              let userIndex = messages[..<assistantIndex].lastIndex(where: { $0.role == .user }) else {
+            return
+        }
+        for index in messages[userIndex].media.indices {
+            switch messages[userIndex].media[index].state {
+            case .uploaded, .received:
+                continue
+            default:
+                messages[userIndex].media[index].state = .failed(message)
+            }
+        }
+    }
+
+    private func failUploadingUserMediaIfNeeded(assistantID: UUID) {
+        guard let assistantIndex = messages.firstIndex(where: { $0.id == assistantID }),
+              let userIndex = messages[..<assistantIndex].lastIndex(where: { $0.role == .user }) else {
+            return
+        }
+        for index in messages[userIndex].media.indices {
+            if case .uploading = messages[userIndex].media[index].state {
+                messages[userIndex].media[index].state = .failed("已停止")
+            }
+        }
+    }
+
+    private func appendAssistantMedia(_ media: [MuseChatMediaItem], assistantID: UUID) {
+        guard let index = messages.firstIndex(where: { $0.id == assistantID }) else { return }
+        var updated = messages[index]
+        for item in media {
+            guard !updated.media.contains(where: { $0.id == item.id }) else { continue }
+            var copy = item
+            copy.direction = .incoming
+            copy.state = .received
+            updated.media.append(copy)
+        }
+        messages[index] = updated
     }
 
     private func updateAssistant(
@@ -372,12 +513,15 @@ final class DirectChatSession: ObservableObject {
                 assistantID: assistantID
             )
         case .stopped:
+            failUploadingUserMediaIfNeeded(assistantID: assistantID)
             forceUpdateAssistant(assistantID, status: .stopped)
         case .failed(let message):
+            setUserMediaFailedIfUnsent(for: assistantID, message: message)
             forceUpdateAssistant(assistantID, status: .failed, errorMessage: message)
         case .needsAuth(let message):
             markNeedsAuthAndFallback(assistantID, message: message)
         case .unavailable(let message):
+            setUserMediaFailedIfUnsent(for: assistantID, message: message)
             forceUpdateAssistant(assistantID, status: .failed, errorMessage: message)
             triggerFallback()
         }
@@ -410,7 +554,13 @@ final class DirectChatSession: ObservableObject {
     private func markNeedsAuthAndFallback(_ assistantID: UUID, message: String) {
         let address = store.profile(with: profileID)?.loginPageAddress
         store.setNeedsReLogin(profileID, true, loginPageAddress: address)
+        setUserMediaFailedIfUnsent(for: assistantID, message: message)
         forceUpdateAssistant(assistantID, status: .failed, errorMessage: message)
+        triggerFallback()
+    }
+
+    /// 让失败的消息也能直接回到这个账号的网页会话。
+    func fallbackToWeb() {
         triggerFallback()
     }
 
@@ -473,6 +623,12 @@ struct DirectChatView: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var autoApprove = DirectAutoApproveSettings.shared
     @State private var draft = ""
+    @State private var pendingAttachments: [MuseChatMediaItem] = []
+    @State private var pickedPhotos: [PhotosPickerItem] = []
+    @State private var isShowingPhotosPicker = false
+    @State private var isShowingFileImporter = false
+    @State private var isShowingAttachmentLimitAlert = false
+    @State private var mediaSheet: DirectMediaSheet?
     @FocusState private var isComposerFocused: Bool
 
     private var profile: MuseProfile? {
@@ -480,7 +636,9 @@ struct DirectChatView: View {
     }
 
     private var canSend: Bool {
-        session.isSending || !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        session.isSending
+            || !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !pendingAttachments.isEmpty
     }
 
     var body: some View {
@@ -527,6 +685,36 @@ struct DirectChatView: View {
             .onDisappear {
                 session.setFallbackHandler(nil)
             }
+            .photosPicker(
+                isPresented: $isShowingPhotosPicker,
+                selection: $pickedPhotos,
+                maxSelectionCount: max(1, MuseMediaLimits.maxCount - pendingAttachments.count),
+                matching: .images
+            )
+            .onChange(of: pickedPhotos) { _, items in
+                guard !items.isEmpty else { return }
+                loadPickedPhotos(items)
+            }
+            .fileImporter(
+                isPresented: $isShowingFileImporter,
+                allowedContentTypes: [.item],
+                allowsMultipleSelection: true,
+                onCompletion: handleFileImport
+            )
+            .alert("最多 12 个附件", isPresented: $isShowingAttachmentLimitAlert) {
+                Button("好", role: .cancel) {}
+            } message: {
+                Text("一条消息最多带 12 个图片或文件，多出来的没有加入。")
+            }
+            .sheet(item: $mediaSheet) { sheet in
+                switch sheet {
+                case .preview(let url):
+                    DirectMediaQuickLook(url: url)
+                        .ignoresSafeArea()
+                case .share(let url):
+                    ActivityShareSheet(items: [url])
+                }
+            }
         }
     }
 
@@ -549,14 +737,21 @@ struct DirectChatView: View {
         if message.role == .user {
             HStack {
                 Spacer(minLength: 48)
-                Text(message.text)
-                    .textSelection(.enabled)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(
-                        AppTint.activeColor.opacity(0.28),
-                        in: RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    )
+                VStack(alignment: .trailing, spacing: 8) {
+                    if !message.media.isEmpty {
+                        mediaGallery(message.media, outgoing: true)
+                    }
+                    if !message.text.isEmpty {
+                        Text(message.text)
+                            .textSelection(.enabled)
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(
+                    AppTint.activeColor.opacity(0.28),
+                    in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+                )
             }
         } else {
             VStack(alignment: .leading, spacing: 6) {
@@ -568,10 +763,13 @@ struct DirectChatView: View {
                     Text("正在回复…")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                } else if message.status == .waitingApproval && message.approvals.isEmpty {
+                } else if message.status == .waitingApproval && message.approvals.isEmpty && message.media.isEmpty {
                     Text("等待批准后继续…")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
+                }
+                if !message.media.isEmpty {
+                    mediaGallery(message.media, outgoing: false)
                 }
                 if !message.approvals.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
@@ -591,15 +789,25 @@ struct DirectChatView: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
-                    Button {
-                        Haptics.buttonTap()
-                        session.retry(message.id)
-                    } label: {
-                        Label("重试", systemImage: "arrow.clockwise")
-                            .font(.footnote.weight(.semibold))
+                    HStack(spacing: 8) {
+                        Button {
+                            Haptics.buttonTap()
+                            session.retry(message.id)
+                        } label: {
+                            Label("重试", systemImage: "arrow.clockwise")
+                                .font(.footnote.weight(.semibold))
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(session.isSending)
+                        Button {
+                            Haptics.buttonTap()
+                            session.fallbackToWeb()
+                        } label: {
+                            Label("回到网页", systemImage: "safari")
+                                .font(.footnote.weight(.semibold))
+                        }
+                        .buttonStyle(.bordered)
                     }
-                    .buttonStyle(.bordered)
-                    .disabled(session.isSending)
                 }
             }
             .padding(.horizontal, 12)
@@ -771,37 +979,474 @@ struct DirectChatView: View {
     }
 
     private var composer: some View {
-        HStack(alignment: .bottom, spacing: 8) {
-            TextField("发消息…", text: $draft, axis: .vertical)
-                .lineLimit(1...5)
-                .textInputAutocapitalization(.never)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 9)
-                .background(
-                    Color.white.opacity(0.08),
-                    in: RoundedRectangle(cornerRadius: 18, style: .continuous)
+        VStack(spacing: 0) {
+            if !pendingAttachments.isEmpty {
+                pendingAttachmentsBar
+            }
+            HStack(alignment: .bottom, spacing: 8) {
+                attachmentMenu
+                TextField("发消息…", text: $draft, axis: .vertical)
+                    .lineLimit(1...5)
+                    .textInputAutocapitalization(.never)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 9)
+                    .background(
+                        Color.white.opacity(0.08),
+                        in: RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    )
+                    .focused($isComposerFocused)
+                    .disabled(session.isSending)
+                Button {
+                    Haptics.buttonTap()
+                    if session.isSending {
+                        session.stop()
+                    } else {
+                        let text = draft
+                        let attachments = pendingAttachments
+                        draft = ""
+                        pendingAttachments = []
+                        session.send(text, attachments: attachments)
+                    }
+                } label: {
+                    Image(systemName: session.isSending ? "stop.circle.fill" : "arrow.up.circle.fill")
+                        .font(.system(size: 30))
+                        .foregroundStyle(canSend ? AppTint.activeColor : Color.secondary)
+                }
+                .accessibilityLabel(session.isSending ? "停止" : "发送")
+                .disabled(
+                    !session.isSending
+                        && draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        && pendingAttachments.isEmpty
                 )
-                .focused($isComposerFocused)
-                .disabled(session.isSending)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+        }
+        .background(.ultraThinMaterial)
+    }
+
+    private var attachmentMenu: some View {
+        Menu {
             Button {
                 Haptics.buttonTap()
-                if session.isSending {
-                    session.stop()
-                } else {
-                    let text = draft
-                    draft = ""
-                    session.send(text)
-                }
+                isShowingPhotosPicker = true
             } label: {
-                Image(systemName: session.isSending ? "stop.circle.fill" : "arrow.up.circle.fill")
-                    .font(.system(size: 30))
-                    .foregroundStyle(canSend ? AppTint.activeColor : Color.secondary)
+                Label("选择图片", systemImage: "photo.on.rectangle")
             }
-            .accessibilityLabel(session.isSending ? "停止" : "发送")
-            .disabled(!session.isSending && draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            Button {
+                Haptics.buttonTap()
+                isShowingFileImporter = true
+            } label: {
+                Label("选择文件", systemImage: "folder")
+            }
+        } label: {
+            Image(systemName: "plus.circle.fill")
+                .font(.system(size: 27))
+                .foregroundStyle(
+                    session.isSending || pendingAttachments.count >= MuseMediaLimits.maxCount
+                        ? Color.secondary
+                        : AppTint.activeColor
+                )
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(.ultraThinMaterial)
+        .disabled(session.isSending || pendingAttachments.count >= MuseMediaLimits.maxCount)
+        .accessibilityLabel("添加图片或文件")
+    }
+
+    private var pendingAttachmentsBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(pendingAttachments) { media in
+                    pendingAttachmentChip(media)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 8)
+            .padding(.bottom, 2)
+        }
+    }
+
+    private func pendingAttachmentChip(_ media: MuseChatMediaItem) -> some View {
+        HStack(spacing: 6) {
+            if media.kind == .image,
+               let url = media.localURL,
+               let image = UIImage(contentsOfFile: url.path) {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 34, height: 34)
+                    .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+            } else {
+                Image(systemName: media.kind == .image ? "photo" : "doc.fill")
+                    .font(.body)
+                    .foregroundStyle(AppTint.activeColor)
+                    .frame(width: 34, height: 34)
+            }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(media.filename)
+                    .font(.caption)
+                    .lineLimit(1)
+                    .frame(maxWidth: 110, alignment: .leading)
+                if let size = media.sizeBytes {
+                    Text(ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Button {
+                Haptics.buttonTap()
+                pendingAttachments.removeAll { $0.id == media.id }
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("去掉附件")
+        }
+        .padding(6)
+        .background(
+            Color.white.opacity(0.08),
+            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+        )
+    }
+
+    private func loadPickedPhotos(_ items: [PhotosPickerItem]) {
+        let remaining = max(0, MuseMediaLimits.maxCount - pendingAttachments.count)
+        pickedPhotos = []
+        guard remaining > 0 else {
+            isShowingAttachmentLimitAlert = true
+            return
+        }
+        let chosen = Array(items.prefix(remaining))
+        let dropped = items.count > chosen.count
+        Task { @MainActor in
+            for item in chosen {
+                guard let data = try? await item.loadTransferable(type: Data.self),
+                      !data.isEmpty else { continue }
+                let type = item.supportedContentTypes.first
+                let mime = type?.preferredMIMEType
+                    ?? MuseMediaCollector.detectMimeFromMagic(data)
+                    ?? "image/jpeg"
+                let ext = type?.preferredFilenameExtension
+                    ?? MuseMediaCollector.preferredExtension(forMime: mime)
+                    ?? "jpg"
+                let filename = "photo-\(UUID().uuidString.prefix(6).lowercased()).\(ext)"
+                guard let local = MuseMediaFileStore.writeTemporary(
+                    data: data,
+                    filename: filename,
+                    mimeType: mime
+                ) else { continue }
+                guard pendingAttachments.count < MuseMediaLimits.maxCount else { break }
+                pendingAttachments.append(
+                    MuseChatMediaItem(
+                        kind: .image,
+                        filename: filename,
+                        mimeType: mime,
+                        sizeBytes: data.count,
+                        localURL: local,
+                        direction: .outgoing,
+                        state: .ready
+                    )
+                )
+            }
+            if dropped {
+                isShowingAttachmentLimitAlert = true
+            }
+        }
+    }
+
+    private func handleFileImport(_ result: Result<[URL], Error>) {
+        guard case .success(let urls) = result else { return }
+        let remaining = max(0, MuseMediaLimits.maxCount - pendingAttachments.count)
+        guard remaining > 0 else {
+            isShowingAttachmentLimitAlert = true
+            return
+        }
+        let chosen = Array(urls.prefix(remaining))
+        let dropped = urls.count > chosen.count
+        for url in chosen {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer {
+                if scoped { url.stopAccessingSecurityScopedResource() }
+            }
+            if (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true {
+                continue
+            }
+            let filename = url.lastPathComponent.isEmpty ? "file" : url.lastPathComponent
+            let mime = MuseMediaCollector.inferMimeFromExtension(filename)
+                ?? "application/octet-stream"
+            let originalSize = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize
+            guard let local = MuseMediaFileStore.copyTemporary(
+                from: url,
+                filename: filename,
+                mimeType: mime
+            ) else { continue }
+            guard pendingAttachments.count < MuseMediaLimits.maxCount else { break }
+            let kind = MuseMediaCollector.classifyKind(path: filename, mime: mime, name: filename)
+            pendingAttachments.append(
+                MuseChatMediaItem(
+                    kind: kind,
+                    filename: filename,
+                    mimeType: mime,
+                    sizeBytes: MuseMediaFileStore.size(of: local) ?? originalSize,
+                    localURL: local,
+                    direction: .outgoing,
+                    state: .ready
+                )
+            )
+        }
+        if dropped {
+            isShowingAttachmentLimitAlert = true
+        }
+    }
+
+    @ViewBuilder
+    private func mediaGallery(_ media: [MuseChatMediaItem], outgoing: Bool) -> some View {
+        let images = media.filter { $0.kind == .image }
+        let files = media.filter { $0.kind != .image }
+        VStack(alignment: outgoing ? .trailing : .leading, spacing: 8) {
+            if !images.isEmpty {
+                LazyVGrid(
+                    columns: [GridItem(.adaptive(minimum: 100), spacing: 6)],
+                    spacing: 6
+                ) {
+                    ForEach(images) { item in
+                        mediaImageTile(item)
+                    }
+                }
+                .frame(maxWidth: 212, alignment: outgoing ? .trailing : .leading)
+            }
+            if !files.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(files) { item in
+                        mediaFileRow(item, outgoing: outgoing)
+                    }
+                }
+                .frame(maxWidth: 260, alignment: outgoing ? .trailing : .leading)
+            }
+        }
+    }
+
+    private func mediaImageTile(_ media: MuseChatMediaItem) -> some View {
+        ZStack(alignment: .topTrailing) {
+            Button {
+                Haptics.buttonTap()
+                openMedia(media)
+            } label: {
+                ChatMediaThumbnail(media: media)
+            }
+            .buttonStyle(.plain)
+
+            if let saveURL = media.localURL ?? media.remoteURL {
+                Button {
+                    Haptics.buttonTap()
+                    mediaSheet = .share(saveURL)
+                } label: {
+                    Image(systemName: "square.and.arrow.down")
+                        .font(.system(size: 11, weight: .semibold))
+                        .padding(5)
+                        .background(.ultraThinMaterial, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("保存到文件")
+                .padding(4)
+            }
+
+            if case .uploading = media.state {
+                ProgressView()
+                    .scaleEffect(0.7)
+                    .frame(width: 100, height: 100)
+                    .background(Color.black.opacity(0.28))
+            }
+        }
+        .frame(width: 100, height: 100)
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(alignment: .bottomLeading) {
+            if case .failed(let message) = media.state {
+                Text(message)
+                    .font(.caption2)
+                    .lineLimit(1)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 2)
+                    .background(.red.opacity(0.88), in: Capsule())
+                    .foregroundStyle(.white)
+                    .padding(4)
+            }
+        }
+    }
+
+    private func mediaFileRow(_ media: MuseChatMediaItem, outgoing: Bool) -> some View {
+        ZStack(alignment: .trailing) {
+            Button {
+                Haptics.buttonTap()
+                openMedia(media)
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: media.kind == .image ? "photo" : "doc.fill")
+                        .font(.title3)
+                        .foregroundStyle(outgoing ? Color.white.opacity(0.9) : AppTint.activeColor)
+                        .frame(width: 28, height: 28)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(media.filename)
+                            .font(.caption.weight(.semibold))
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                        fileSubtitle(media)
+                    }
+                    Spacer(minLength: 26)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .background(
+                    outgoing ? Color.white.opacity(0.16) : Color.white.opacity(0.07),
+                    in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+            .buttonStyle(.plain)
+
+            if let saveURL = media.localURL ?? media.remoteURL {
+                Button {
+                    Haptics.buttonTap()
+                    mediaSheet = .share(saveURL)
+                } label: {
+                    Image(systemName: "square.and.arrow.down")
+                        .font(.footnote.weight(.semibold))
+                        .padding(8)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("保存到文件")
+            }
+        }
+        .frame(maxWidth: 260, alignment: outgoing ? .trailing : .leading)
+    }
+
+    @ViewBuilder
+    private func fileSubtitle(_ media: MuseChatMediaItem) -> some View {
+        HStack(spacing: 6) {
+            if let size = media.sizeBytes {
+                Text(ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file))
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            switch media.state {
+            case .uploading:
+                Text("上传中…")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            case .failed(let message):
+                Text("未上传：\(message)")
+                    .font(.caption2)
+                    .foregroundStyle(.red)
+                    .lineLimit(1)
+            default:
+                EmptyView()
+            }
+        }
+    }
+
+    private func openMedia(_ media: MuseChatMediaItem) {
+        if let localURL = media.localURL {
+            mediaSheet = .preview(localURL)
+        } else if let remoteURL = media.remoteURL {
+            mediaSheet = .share(remoteURL)
+        }
+    }
+}
+
+private enum DirectMediaSheet: Identifiable {
+    case preview(URL)
+    case share(URL)
+
+    var id: String {
+        switch self {
+        case .preview(let url):
+            return "preview-\(url.absoluteString)"
+        case .share(let url):
+            return "share-\(url.absoluteString)"
+        }
+    }
+}
+
+private struct DirectMediaQuickLook: UIViewControllerRepresentable {
+    let url: URL
+
+    func makeUIViewController(context: Context) -> QLPreviewController {
+        let controller = QLPreviewController()
+        controller.dataSource = context.coordinator
+        return controller
+    }
+
+    func updateUIViewController(_ controller: QLPreviewController, context: Context) {
+        context.coordinator.url = url
+        controller.reloadData()
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(url: url)
+    }
+
+    final class Coordinator: NSObject, QLPreviewControllerDataSource {
+        var url: URL
+
+        init(url: URL) {
+            self.url = url
+        }
+
+        func numberOfPreviewItems(in controller: QLPreviewController) -> Int {
+            1
+        }
+
+        func previewController(
+            _ controller: QLPreviewController,
+            previewItemAt index: Int
+        ) -> QLPreviewItem {
+            url as NSURL
+        }
+    }
+}
+
+private struct ChatMediaThumbnail: View {
+    let media: MuseChatMediaItem
+    @State private var image: UIImage?
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+            } else if let remoteURL = media.remoteURL {
+                AsyncImage(url: remoteURL) { phase in
+                    switch phase {
+                    case .success(let loaded):
+                        loaded
+                            .resizable()
+                            .scaledToFill()
+                    case .failure:
+                        placeholder
+                    default:
+                        ProgressView()
+                            .scaleEffect(0.7)
+                    }
+                }
+            } else {
+                placeholder
+            }
+        }
+        .frame(width: 100, height: 100)
+        .background(Color.white.opacity(0.06))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .task(id: media.localURL) {
+            guard let url = media.localURL else { return }
+            if let loaded = UIImage(contentsOfFile: url.path) {
+                image = loaded
+            }
+        }
+    }
+
+    private var placeholder: some View {
+        Image(systemName: "photo")
+            .font(.title3)
+            .foregroundStyle(.secondary)
     }
 }
