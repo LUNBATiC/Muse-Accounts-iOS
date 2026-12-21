@@ -511,6 +511,20 @@ final class ProfileStore: ObservableObject {
         saveProfiles(countsAsContentChange: false)
     }
 
+    /// 清除每个账号已保存的用量记录和更新时间。名称、备注、工作区、收藏、
+    /// 头像、置顶和归档状态、消息预览、最近访问、最近打开时间与 Muse 会话都不动。
+    func clearAllQuotas() {
+        var didChange = false
+        for index in profiles.indices
+        where profiles[index].quotaText != nil || profiles[index].quotaUpdatedAt != nil {
+            profiles[index].quotaText = nil
+            profiles[index].quotaUpdatedAt = nil
+            didChange = true
+        }
+        guard didChange else { return }
+        saveProfiles(countsAsContentChange: false)
+    }
+
     /// Clears the cached latest message and its update time for the given
     /// profiles only, leaving everything else about them as it is.
     func clearMessagePreviews(for profileIDs: Set<UUID>) {

@@ -22,6 +22,8 @@ struct AccountListSettingsView: View {
     let accountProfiles: [MuseProfile]
     /// Clears every account's saved private note from the store.
     let onClearAllNotes: () -> Void
+    /// Clears every account's saved quota／usage record from the store.
+    let onClearAllQuotas: () -> Void
     /// Clears every account's cached latest message preview from the store.
     let onClearAllPreviews: () -> Void
     /// Applies imported note lines to matching accounts, returning updated and skipped counts.
@@ -60,6 +62,7 @@ struct AccountListSettingsView: View {
     @State private var exportFilename = "Muse-Accounts-全部最近访问"
     @State private var isExporting = false
     @State private var isShowingClearAllNotesConfirmation = false
+    @State private var isShowingClearAllQuotasConfirmation = false
     @State private var isShowingNoteTemplates = false
     @State private var isShowingSiteAdapters = false
     @State private var isCheckingUpdate = false
@@ -359,6 +362,12 @@ struct AccountListSettingsView: View {
                         Label("清除全部账号备注", systemImage: "eraser")
                     }
                     .disabled(accountsWithNoteCount == 0)
+                    Button(role: .destructive) {
+                        isShowingClearAllQuotasConfirmation = true
+                    } label: {
+                        Label("清除全部账号用量", systemImage: "eraser")
+                    }
+                    .disabled(accountsWithQuotaCount == 0)
                 } header: {
                     Text("账号")
                 } footer: {
@@ -511,6 +520,18 @@ struct AccountListSettingsView: View {
                 Button("取消", role: .cancel) {}
             } message: {
                 Text("这只会清除每个账号保存的私有备注；名称、工作区、收藏、头像、置顶状态、归档状态、消息预览、最近访问页面、最近打开时间和 Muse 会话都会保留。")
+            }
+            .confirmationDialog(
+                "清除 \(accountsWithQuotaCount) 个账号的用量记录？",
+                isPresented: $isShowingClearAllQuotasConfirmation,
+                titleVisibility: .visible
+            ) {
+                Button("清除用量记录", role: .destructive) {
+                    onClearAllQuotas()
+                }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("这只会清除每个账号已保存的用量文字和更新时间；名称、备注、工作区、收藏、头像、置顶和归档状态、消息预览、最近访问页面、最近打开时间和 Muse 会话都会保留。")
             }
             .confirmationDialog(
                 "清除 \(accountsWithPreviewCount) 个账号的消息预览？",

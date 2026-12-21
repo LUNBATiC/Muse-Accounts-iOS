@@ -1883,6 +1883,7 @@ struct ContentView: View {
                 newestPreviewAt: newestPreviewAt,
                 accountProfiles: store.profiles,
                 onClearAllNotes: { store.clearAllNotes() },
+                onClearAllQuotas: { store.clearAllQuotas() },
                 onClearAllPreviews: {
                     store.clearAllMessagePreviews()
                     expandedPreviewIDs.removeAll()
