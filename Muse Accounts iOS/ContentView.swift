@@ -1185,6 +1185,7 @@ struct ContentView: View {
             handleDeepLink(pending)
         }
         await automaticSyncOnLaunch()
+        MuseQuotaRefresher.shared.refreshIfNeeded(profiles: store.profiles, store: store)
     }
 
     private var autoLockDelay: PrivacyAutoLockDelay {
@@ -1221,6 +1222,7 @@ struct ContentView: View {
         }
         store.expireStaleMessagePreviews()
         normalizeSelectedGroup()
+        MuseQuotaRefresher.shared.refreshIfNeeded(profiles: store.profiles, store: store)
         authenticateForLockIfNeeded()
     }
 
@@ -3997,34 +3999,58 @@ struct ContentView: View {
         return lines.joined(separator: "\n")
     }
 
-    /// 让这个账号自己的页面立刻读一次它显示的额度／用量，并更新卡片的用量文字、
-    /// 更新时间和颜色；页面没打开、还在加载或读不到时保留原来的用量并提示。
-    /// 只动这个账号的用量，不碰其他账号的资料、预览、最近访问或会话。
+    /// 先不打开网页，直接从账号自己的 Cookie 读 Muse 的额度与套餐；读不到时
+    /// 再让已经打开的页面读一次它显示的额度／用量。页面没打开、还在加载或
+    /// 读不到时保留原来的用量并提示；只动这个账号的用量，不碰其他账号。
     private func refreshQuota(for profile: MuseProfile) {
         guard profile.isMuseSite else { return }
         Haptics.buttonTap()
-        guard let page = MusePagePool.shared.pageIfPresent(for: profile.id) else {
-            batchFavoriteMessage = "「\(profile.name)」的页面还没打开，先打开账号再刷新用量"
-            return
-        }
-        guard !page.webView.isLoading else {
-            batchFavoriteMessage = "「\(profile.name)」的页面还在加载，请稍后再试"
-            return
-        }
-        page.refreshQuotaNowForCard { text in
-            guard let text else {
-                batchFavoriteMessage = "没有读到「\(profile.name)」的用量，已保留原来的用量"
-                return
+        let profileID = profile.id
+        let name = profile.name
+        Task { @MainActor in
+            let outcome = await MuseQuotaProtocol.fetch(profileID: profileID)
+            switch outcome {
+            case .success(let info):
+                let text = info.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !text.isEmpty else {
+                    refreshQuotaFromPage(profileID: profileID, name: name)
+                    return
+                }
+                MuseQuotaRefresher.apply(.success(info), profileID: profileID, store: store)
+                batchFavoriteMessage = "已刷新「\(name)」的用量"
+            case .needsAuth:
+                MuseQuotaRefresher.apply(.needsAuth, profileID: profileID, store: store)
+                batchFavoriteMessage = "「\(name)」需要重新登录"
+            case .fallback:
+                refreshQuotaFromPage(profileID: profileID, name: name)
             }
-            store.updateQuota(profile.id, text: text, refreshesTimestamp: true)
-            batchFavoriteMessage = "已刷新「\(profile.name)」的用量"
         }
     }
 
-    /// 在多选模式的「更多操作」里刷新所选账号的用量：给每个所选账号已经打开的
-    /// 页面立刻读一次它显示的额度／用量，读到的更新用量文字、更新时间和颜色。
-    /// 页面没打开、还在加载或读不到的账号保留原来的用量；资料、预览、最近访问
-    /// 和会话都不动，完成后清除选择并用一句提示说明结果。
+    /// 协议这一轮失败时保留原来的网页抓取：只读已经打开的页面，不改账号资料。
+    private func refreshQuotaFromPage(profileID: UUID, name: String) {
+        guard let page = MusePagePool.shared.pageIfPresent(for: profileID) else {
+            batchFavoriteMessage = "没有读到「\(name)」的用量，已保留原来的用量"
+            return
+        }
+        guard !page.webView.isLoading else {
+            batchFavoriteMessage = "「\(name)」的页面还在加载，请稍后再试"
+            return
+        }
+        page.refreshQuotaNowForCard { text in
+            guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                batchFavoriteMessage = "没有读到「\(name)」的用量，已保留原来的用量"
+                return
+            }
+            store.updateQuota(profileID, text: text, refreshesTimestamp: true)
+            batchFavoriteMessage = "已刷新「\(name)」的用量"
+        }
+    }
+
+    /// 在多选模式的「更多操作」里刷新所选账号的用量：先不打开网页，用协议读
+    /// Muse 的额度与套餐；协议失败时才让已经打开的页面读一次它显示的额度／用量。
+    /// 没读到或未登录的账号保留原来的用量；资料、预览、最近访问和会话都不动，
+    /// 完成后清除选择并用一句提示说明结果。
     private func refreshQuotasForSelection() {
         let ids = selectedProfileIDs
         guard !ids.isEmpty else { return }
@@ -4032,31 +4058,49 @@ struct ContentView: View {
         let readable = selected.filter(\.isMuseSite)
         guard !readable.isEmpty else { return }
         Haptics.buttonTap()
-        var pending = readable.count
-        var refreshed = 0
-        var skipped = 0
-        var unread = selected.count - readable.count
-        for profile in readable {
-            guard let page = MusePagePool.shared.pageIfPresent(for: profile.id),
-                  !page.webView.isLoading else {
-                skipped += 1
-                pending -= 1
-                continue
-            }
-            page.refreshQuotaNowForCard { text in
-                if let text {
-                    store.updateQuota(profile.id, text: text, refreshesTimestamp: true)
+        let profiles = readable
+        let nonMuseCount = selected.count - readable.count
+        Task { @MainActor in
+            var refreshed = 0
+            var skipped = 0
+            var unread = nonMuseCount
+            for profile in profiles {
+                guard store.profile(with: profile.id) != nil else { continue }
+                let outcome = await MuseQuotaProtocol.fetch(profileID: profile.id)
+                switch outcome {
+                case .success(let info):
+                    let text = info.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !text.isEmpty else {
+                        unread += 1
+                        continue
+                    }
+                    MuseQuotaRefresher.apply(.success(info), profileID: profile.id, store: store)
                     refreshed += 1
-                } else {
+                case .needsAuth:
+                    MuseQuotaRefresher.apply(.needsAuth, profileID: profile.id, store: store)
                     unread += 1
-                }
-                pending -= 1
-                if pending == 0 {
-                    finishBatchQuotaRefresh(refreshed: refreshed, skipped: skipped, unread: unread)
+                case .fallback:
+                    guard let page = MusePagePool.shared.pageIfPresent(for: profile.id) else {
+                        unread += 1
+                        continue
+                    }
+                    guard !page.webView.isLoading else {
+                        skipped += 1
+                        continue
+                    }
+                    let text: String? = await withCheckedContinuation { continuation in
+                        page.refreshQuotaNowForCard { text in
+                            continuation.resume(returning: text)
+                        }
+                    }
+                    if let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        store.updateQuota(profile.id, text: text, refreshesTimestamp: true)
+                        refreshed += 1
+                    } else {
+                        unread += 1
+                    }
                 }
             }
-        }
-        if pending == 0 {
             finishBatchQuotaRefresh(refreshed: refreshed, skipped: skipped, unread: unread)
         }
     }
