@@ -54,10 +54,14 @@ struct ContentView: View {
     @State private var notesExportFilename = "Muse-Accounts-Selected-Notes"
     @State private var isExportingNotes = false
     @State private var isShowingTemplateExportPicker = false
+    @State private var isShowingSiteExportPicker = false
     @State private var isShowingTemplateSharePicker = false
     @State private var templateExportNoticeTitle = ""
     @State private var templateExportNoticeMessage = ""
     @State private var isShowingTemplateExportNotice = false
+    @State private var siteExportNoticeTitle = ""
+    @State private var siteExportNoticeMessage = ""
+    @State private var isShowingSiteExportNotice = false
     @State private var isImportingBackup = false
     @State private var pendingImportProfiles: [MuseProfile] = []
     @State private var pendingImportSettings: AppSettingsBackup?
@@ -1022,6 +1026,25 @@ struct ContentView: View {
             Button("好", role: .cancel) {}
         } message: {
             Text(templateExportNoticeMessage)
+        }
+        .confirmationDialog(
+            "按网站导出账号",
+            isPresented: $isShowingSiteExportPicker,
+            titleVisibility: .visible
+        ) {
+            ForEach(siteHosts, id: \.self) { host in
+                Button(host) {
+                    prepareSiteAccountsExport(host)
+                }
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("会把打开该网站的账号写成纯文本文件，每行先账号名再工作区，跳过其他网站的账号；账号、资料、设置和 Muse 会话都保持不变。")
+        }
+        .alert(siteExportNoticeTitle, isPresented: $isShowingSiteExportNotice) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(siteExportNoticeMessage)
         }
         .confirmationDialog(
             "按备注模板分享账号",
@@ -3509,6 +3532,7 @@ struct ContentView: View {
             onExportVisibleQuotas: { runAfterOptionsDismiss { prepareVisibleQuotasExport() } },
             onShareVisibleQuotas: { runAfterOptionsDismiss { shareVisibleQuotas() } },
             onExportTemplateNotes: { runAfterOptionsDismiss { isShowingTemplateExportPicker = true } },
+            onExportSiteAccounts: { runAfterOptionsDismiss { isShowingSiteExportPicker = true } },
             onShareTemplateNotes: { runAfterOptionsDismiss { isShowingTemplateSharePicker = true } },
             onShareVisibleNotes: { runAfterOptionsDismiss { shareVisibleNotes() } },
             onShareVisibleList: { runAfterOptionsDismiss { shareVisibleList() } },
@@ -5158,6 +5182,31 @@ struct ContentView: View {
         .joined(separator: "\n")
         notesExportDocument = VisitedPagesTextDocument(text: text)
         notesExportFilename = "Muse-Accounts-Template-Notes"
+        isExportingNotes = true
+    }
+
+    /// Saves the accounts opened on one chosen site as a plain-text file, one
+    /// line per account with its name and workspace, skipping other sites.
+    /// When no account uses the site, no file is written and a notice says so.
+    private func prepareSiteAccountsExport(_ host: String) {
+        let matching = store.profiles.filter { $0.siteHost == host }
+        guard !matching.isEmpty else {
+            siteExportNoticeTitle = "没有该网站的账号"
+            siteExportNoticeMessage = "还没有账号在「\(host)」打开，因此没有生成文件。账号、资料、设置和 Muse 会话都保持不变。"
+            isShowingSiteExportNotice = true
+            return
+        }
+        let text = matching.map { profile in
+            let workspace = profile.group
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .replacingOccurrences(of: "\r\n", with: " ")
+                .replacingOccurrences(of: "\r", with: " ")
+                .replacingOccurrences(of: "\n", with: " ")
+            return "\(profile.name)｜\(workspace.isEmpty ? "未分组" : workspace)"
+        }
+        .joined(separator: "\n")
+        notesExportDocument = VisitedPagesTextDocument(text: text)
+        notesExportFilename = "Muse-Accounts-\(sanitizedFilename(host))"
         isExportingNotes = true
     }
 
