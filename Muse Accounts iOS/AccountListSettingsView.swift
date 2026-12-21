@@ -81,6 +81,7 @@ struct AccountListSettingsView: View {
     @State private var isShowingNotesShareSheet = false
     @State private var isShowingArchivedShareSheet = false
     @State private var isShowingAllSiteAddressesShareSheet = false
+    @State private var isShowingAllQuotasShareSheet = false
     @State private var isImportingNotes = false
     @State private var notesImportAlertTitle = "导入完成"
     @State private var notesImportMessage = ""
@@ -388,6 +389,13 @@ struct AccountListSettingsView: View {
                         UIPasteboard.general.string = allQuotaText
                     } label: {
                         Label("复制全部账号用量", systemImage: "doc.on.doc")
+                    }
+                    .disabled(accountsWithQuotaCount == 0)
+                    Button {
+                        Haptics.buttonTap()
+                        isShowingAllQuotasShareSheet = true
+                    } label: {
+                        Label("分享全部账号用量记录", systemImage: "square.and.arrow.up")
                     }
                     .disabled(accountsWithQuotaCount == 0)
                     Button {
@@ -725,6 +733,9 @@ struct AccountListSettingsView: View {
             }
             .sheet(isPresented: $isShowingAllSiteAddressesShareSheet) {
                 ActivityShareSheet(items: [allSiteAddressesText])
+            }
+            .sheet(isPresented: $isShowingAllQuotasShareSheet) {
+                ActivityShareSheet(items: [allQuotaText])
             }
             .fileImporter(
                 isPresented: $isImportingNotes,
