@@ -159,8 +159,9 @@ final class MusePagePool {
     /// Called when a page captures a newer latest-message preview.
     var onPreviewCaptured: ((UUID, String) -> Void)?
 
-    /// Called when an account's page lands on (or leaves) its sign-in page.
-    var onLoginRequired: ((UUID, Bool) -> Void)?
+    /// Called when an account's page lands on (or leaves) its sign-in page; the
+    /// address is the sign-in page it stopped on, nil once it is fine.
+    var onLoginRequired: ((UUID, Bool, String?) -> Void)?
 
     /// Called when a page shows a quota／usage line the app had not seen yet.
     var onQuotaCaptured: ((UUID, String) -> Void)?

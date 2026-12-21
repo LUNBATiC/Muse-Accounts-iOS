@@ -419,7 +419,7 @@ struct MuseWebView: UIViewRepresentable {
                 return
             }
             MusePagePool.shared.onPreviewCaptured?(profileID, text)
-            MusePagePool.shared.onLoginRequired?(profileID, false)
+            MusePagePool.shared.onLoginRequired?(profileID, false, nil)
         }
 
         func observeProgress(of webView: WKWebView) {
@@ -438,7 +438,11 @@ struct MuseWebView: UIViewRepresentable {
             guard let profileID = page?.profileID, let url else { return }
             let path = url.path.lowercased()
             let isLogin = path.contains("login") || path.contains("signin") || path.contains("sign-in") || path.contains("auth")
-            MusePagePool.shared.onLoginRequired?(profileID, isLogin)
+            MusePagePool.shared.onLoginRequired?(
+                profileID,
+                isLogin,
+                isLogin ? url.absoluteString : nil
+            )
         }
 
         func stopObservingProgress() {

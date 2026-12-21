@@ -137,6 +137,16 @@ struct ProfileTileContent<MenuContent: View>: View {
                         alignment: .center
                     )
 
+                    if let loginHost = profile.loginPageHost {
+                        Label(loginHost, systemImage: "key")
+                            .font(.caption2)
+                            .foregroundStyle(.orange)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .multilineTextAlignment(.center)
+                            .accessibilityLabel("停在登录页：\(loginHost)")
+                    }
+
                     if !profile.isMuseSite {
                         Label(profile.siteHost, systemImage: "globe")
                             .font(.caption2)

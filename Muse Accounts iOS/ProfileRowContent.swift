@@ -61,6 +61,15 @@ struct ProfileRowContent: View {
                         .accessibilityLabel(profile.note.isEmpty ? "网站：\(profile.siteHost)" : "备注：\(profile.note)")
                 }
 
+                if let loginHost = profile.loginPageHost {
+                    Label(loginHost, systemImage: "key")
+                        .font(.system(size: AppDesignTokens.captionSize))
+                        .foregroundStyle(.orange)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .accessibilityLabel("停在登录页：\(loginHost)")
+                }
+
                 if let quotaText = profile.quotaText, !isCompact {
                     quotaBar(quotaText)
                 }

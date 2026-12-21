@@ -817,8 +817,12 @@ struct ContentView: View {
                     preview: text
                 )
             }
-            MusePagePool.shared.onLoginRequired = { profileID, needsReLogin in
-                store.setNeedsReLogin(profileID, needsReLogin)
+            MusePagePool.shared.onLoginRequired = { profileID, needsReLogin, loginPageAddress in
+                store.setNeedsReLogin(
+                    profileID,
+                    needsReLogin,
+                    loginPageAddress: loginPageAddress
+                )
             }
             MusePagePool.shared.onQuotaCaptured = { profileID, text in
                 store.updateQuota(profileID, text: text)
@@ -5265,8 +5269,16 @@ extension ContentView {
         for outcome in outcomes {
             guard let profile = store.profile(with: outcome.profileID) else { continue }
             if profile.needsReLogin != outcome.needsReLogin {
-                store.setNeedsReLogin(outcome.profileID, outcome.needsReLogin)
+                store.setNeedsReLogin(
+                    outcome.profileID,
+                    outcome.needsReLogin,
+                    loginPageAddress: outcome.loginPageAddress
+                )
                 changed += 1
+            } else if let address = outcome.loginPageAddress,
+                      profile.needsReLogin,
+                      profile.loginPageAddress != address {
+                store.setNeedsReLogin(outcome.profileID, true, loginPageAddress: address)
             }
         }
         let needing = outcomes.filter(\.needsReLogin).count

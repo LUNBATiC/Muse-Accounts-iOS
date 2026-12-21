@@ -560,10 +560,20 @@ final class ProfileStore: ObservableObject {
     }
 
     /// Marks an account whose Muse page went back to its sign-in page, so the card
-    /// can show that it needs signing in again.
-    func setNeedsReLogin(_ id: UUID, _ needsReLogin: Bool) {        guard let index = profiles.firstIndex(where: { $0.id == id }),
-              profiles[index].needsReLogin != needsReLogin else { return }
+    /// can show that it needs signing in again and the page it stopped on. Clearing
+    /// the mark drops that login page address too.
+    func setNeedsReLogin(
+        _ id: UUID,
+        _ needsReLogin: Bool,
+        loginPageAddress: String? = nil
+    ) {
+        let trimmed = loginPageAddress?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let address = needsReLogin ? (trimmed?.isEmpty == false ? trimmed : nil) : nil
+        guard let index = profiles.firstIndex(where: { $0.id == id }),
+              profiles[index].needsReLogin != needsReLogin
+                || profiles[index].loginPageAddress != address else { return }
         profiles[index].needsReLogin = needsReLogin
+        profiles[index].loginPageAddress = address
         saveProfiles(countsAsContentChange: false)
     }
 

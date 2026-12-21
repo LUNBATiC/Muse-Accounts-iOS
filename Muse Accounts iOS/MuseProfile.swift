@@ -18,6 +18,8 @@ struct MuseProfile: Identifiable, Codable, Equatable {
     /// Set when the account's Muse page went back to its sign-in page, so the
     /// card can ask for a fresh sign-in without clearing the saved session.
     var needsReLogin: Bool
+    /// 停在的登录页地址；只有标记为需重新登录且知道停在哪一页时才有。
+    var loginPageAddress: String?
 
     /// 页面上读到的额度／用量那一行，例如「已使用 42%」；读不到时为空。
     var quotaText: String?
@@ -39,6 +41,7 @@ struct MuseProfile: Identifiable, Codable, Equatable {
         pinnedAt: Date? = nil,
         isArchived: Bool = false,
         needsReLogin: Bool = false,
+        loginPageAddress: String? = nil,
         quotaText: String? = nil,
         quotaUpdatedAt: Date? = nil
     ) {
@@ -57,6 +60,7 @@ struct MuseProfile: Identifiable, Codable, Equatable {
         self.pinnedAt = pinnedAt
         self.isArchived = isArchived
         self.needsReLogin = needsReLogin
+        self.loginPageAddress = loginPageAddress
         self.quotaText = quotaText
         self.quotaUpdatedAt = quotaUpdatedAt
     }
@@ -77,6 +81,7 @@ struct MuseProfile: Identifiable, Codable, Equatable {
         case pinnedAt
         case isArchived
         case needsReLogin
+        case loginPageAddress
         case quotaText
         case quotaUpdatedAt
     }
@@ -99,6 +104,7 @@ struct MuseProfile: Identifiable, Codable, Equatable {
         pinnedAt = try container.decodeIfPresent(Date.self, forKey: .pinnedAt)
         isArchived = try container.decodeIfPresent(Bool.self, forKey: .isArchived) ?? false
         needsReLogin = try container.decodeIfPresent(Bool.self, forKey: .needsReLogin) ?? false
+        loginPageAddress = try container.decodeIfPresent(String.self, forKey: .loginPageAddress)
         quotaText = try container.decodeIfPresent(String.self, forKey: .quotaText)
         quotaUpdatedAt = try container.decodeIfPresent(Date.self, forKey: .quotaUpdatedAt)
     }
@@ -133,6 +139,15 @@ extension MuseProfile {
     var isMuseSite: Bool { MuseSite.isMuse(siteAddress) }
 
     var siteHost: String { MuseSite.host(of: siteAddress) }
+
+    /// 停在的登录页域名，卡片上只显示这一段；没有记录或标记已清除时为空。
+    var loginPageHost: String? {
+        guard needsReLogin,
+              let address = loginPageAddress,
+              let host = URL(string: address)?.host,
+              !host.isEmpty else { return nil }
+        return host.lowercased()
+    }
 
     /// Matches the same fields the desktop launcher searches, plus the profile's workspace.
     func matchesSearch(_ query: String) -> Bool {

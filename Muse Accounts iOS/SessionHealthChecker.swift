@@ -8,6 +8,8 @@ struct SessionCheckOutcome: Identifiable, Equatable {
     let profileID: UUID
     let name: String
     let needsReLogin: Bool
+    /// 停在的登录页地址；正常或无法检查时为 nil。
+    let loginPageAddress: String?
     let detail: String
 }
 
@@ -43,6 +45,7 @@ final class SessionHealthChecker: NSObject {
                 profileID: profile.id,
                 name: profile.name,
                 needsReLogin: profile.needsReLogin,
+                loginPageAddress: profile.loginPageAddress,
                 detail: "无法检查"
             )
         }
@@ -65,6 +68,7 @@ final class SessionHealthChecker: NSObject {
             profileID: profile.id,
             name: profile.name,
             needsReLogin: needsReLogin,
+            loginPageAddress: needsReLogin ? finalURL.absoluteString : nil,
             detail: needsReLogin ? "停在登录页" : "正常"
         )
     }
