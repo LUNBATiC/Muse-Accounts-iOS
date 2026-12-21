@@ -30,6 +30,8 @@ struct AccountListSettingsView: View {
     let onClearArchivedAccounts: () -> Void
     /// Resets every account's opened record to never opened.
     let onClearAllOpenedRecords: () -> Void
+    /// Unpins every account at once.
+    let onClearAllPins: () -> Void
     /// Clears every account's cached latest message preview from the store.
     let onClearAllPreviews: () -> Void
     /// Applies imported note lines to matching accounts, returning updated and skipped counts.
@@ -76,6 +78,7 @@ struct AccountListSettingsView: View {
     @State private var isShowingClearAllQuotasConfirmation = false
     @State private var isShowingClearArchivedAccountsConfirmation = false
     @State private var isShowingClearAllOpenedRecordsConfirmation = false
+    @State private var isShowingClearAllPinsConfirmation = false
     @State private var isShowingNoteTemplates = false
     @State private var isShowingSiteAdapters = false
     @State private var isCheckingUpdate = false
@@ -271,6 +274,11 @@ struct AccountListSettingsView: View {
     /// Accounts that have been opened or carry a last-opened time.
     private var accountsWithOpenedRecord: [MuseProfile] {
         accountProfiles.filter { $0.hasBeenOpened || $0.lastOpenedAt != nil }
+    }
+
+    /// How many saved accounts are currently pinned.
+    private var pinnedAccountCount: Int {
+        accountProfiles.filter { $0.pinnedAt != nil }.count
     }
 
     /// How many saved accounts have been opened at least once.
@@ -506,6 +514,12 @@ struct AccountListSettingsView: View {
                     }
                     .disabled(accountsWithOpenedRecord.isEmpty)
                     Button(role: .destructive) {
+                        isShowingClearAllPinsConfirmation = true
+                    } label: {
+                        Label("取消全部置顶", systemImage: "pin.slash")
+                    }
+                    .disabled(pinnedAccountCount == 0)
+                    Button(role: .destructive) {
                         isShowingClearArchivedAccountsConfirmation = true
                     } label: {
                         Label("清空已归档账号", systemImage: "archivebox")
@@ -703,6 +717,18 @@ struct AccountListSettingsView: View {
                 Button("取消", role: .cancel) {}
             } message: {
                 Text("这只会清空全部账号的打开状态与上次打开时间；名称、备注、工作区、收藏、头像、置顶和归档状态、消息预览、最近访问页面、已保存的 Muse 会话和所有设置都会保留。")
+            }
+            .confirmationDialog(
+                "取消全部 \(pinnedAccountCount) 个账号的置顶？",
+                isPresented: $isShowingClearAllPinsConfirmation,
+                titleVisibility: .visible
+            ) {
+                Button("取消全部置顶", role: .destructive) {
+                    onClearAllPins()
+                }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("这只会取消每个账号的置顶，让列表恢复正常排序；名称、备注、工作区、收藏、头像、归档状态、消息预览、最近访问页面、打开记录、用量文字和 Muse 会话都会保留。")
             }
             .confirmationDialog(
                 "清空全部 \(archivedAccountCount) 个已归档账号？",

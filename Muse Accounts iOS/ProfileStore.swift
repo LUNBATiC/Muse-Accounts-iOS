@@ -246,6 +246,19 @@ final class ProfileStore: ObservableObject {
         saveProfiles()
     }
 
+    /// Unpins every account at once, leaving names, notes, workspaces,
+    /// favorites, avatars, archived state, previews, visited pages, opened
+    /// records and all saved Muse sessions untouched.
+    func clearAllPins() {
+        var didChange = false
+        for index in profiles.indices where profiles[index].pinnedAt != nil {
+            profiles[index].pinnedAt = nil
+            didChange = true
+        }
+        guard didChange else { return }
+        saveProfiles()
+    }
+
     func setFavorite(_ profileIDs: Set<UUID>, isFavorite: Bool) {
         guard !profileIDs.isEmpty else { return }
         var didChange = false

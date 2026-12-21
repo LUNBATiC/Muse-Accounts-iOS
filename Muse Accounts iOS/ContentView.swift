@@ -2122,6 +2122,7 @@ struct ContentView: View {
                 onClearAllQuotas: { store.clearAllQuotas() },
                 onClearArchivedAccounts: { clearAllArchivedAccounts() },
                 onClearAllOpenedRecords: { clearAllOpenedRecords() },
+                onClearAllPins: { clearAllPins() },
                 onClearAllPreviews: {
                     store.clearAllMessagePreviews()
                     expandedPreviewIDs.removeAll()
@@ -4961,6 +4962,15 @@ struct ContentView: View {
         guard count > 0 else { return }
         store.clearAllOpenedRecords()
         batchFavoriteMessage = "已清除 \(count) 个账号的打开记录"
+    }
+
+    /// Unpins every account at once, leaving each account's details, records,
+    /// previews and saved Muse sessions as they are.
+    private func clearAllPins() {
+        let count = store.profiles.filter { $0.pinnedAt != nil }.count
+        guard count > 0 else { return }
+        store.clearAllPins()
+        batchFavoriteMessage = "已取消 \(count) 个账号的置顶"
     }
 
     /// Clears every account's saved session in one go, leaving each account's
