@@ -199,6 +199,15 @@ struct AccountListSettingsView: View {
         .joined(separator: "\n")
     }
 
+    /// Every account's website address, one line per account: the account name
+    /// first, then the address it is set to open.
+    private var allSiteAddressesText: String {
+        accountProfiles.map { profile in
+            "\(profile.name)｜\(profile.siteAddress)"
+        }
+        .joined(separator: "\n")
+    }
+
     /// Accounts that currently have a saved quota／usage line.
     private var accountsWithQuotaCount: Int {
         accountProfiles.filter { profile in
@@ -363,6 +372,13 @@ struct AccountListSettingsView: View {
                         Label("复制全部账号用量", systemImage: "doc.on.doc")
                     }
                     .disabled(accountsWithQuotaCount == 0)
+                    Button {
+                        Haptics.buttonTap()
+                        UIPasteboard.general.string = allSiteAddressesText
+                    } label: {
+                        Label("复制全部账号网站地址", systemImage: "doc.on.doc")
+                    }
+                    .disabled(accountProfiles.isEmpty)
                     Button {
                         Haptics.buttonTap()
                         isImportingNotes = true
