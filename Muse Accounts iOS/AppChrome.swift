@@ -52,30 +52,43 @@ struct AppBottomNavBar: View {
     let tint: Color
     let onSelect: (AppShellTab) -> Void
 
+    /// 每次点按都让对应图标弹一下，选中切换时图标、文字与缩放一起弹回。
+    @State private var tapCounts: [AppShellTab: Int] = [:]
+
     var body: some View {
         HStack(spacing: 0) {
             Spacer(minLength: 0)
             HStack(spacing: 0) {
                 ForEach(AppShellTab.allCases) { tab in
+                    let isSelected = selection == tab
                     Button {
                         Haptics.selectionChanged()
+                        tapCounts[tab, default: 0] += 1
                         onSelect(tab)
                     } label: {
                         VStack(spacing: 3) {
                             Image(systemName: tab.icon)
                                 .font(.system(size: 20, weight: .semibold))
+                                .symbolEffect(
+                                    .bounce,
+                                    options: .nonRepeating,
+                                    value: tapCounts[tab, default: 0]
+                                )
                             Text(tab.title)
-                                .font(.system(size: 10, weight: selection == tab ? .semibold : .medium))
+                                .font(.system(size: 10, weight: isSelected ? .semibold : .medium))
                                 .lineLimit(1)
                         }
-                        .foregroundStyle(selection == tab ? tint : Color.white.opacity(0.60))
+                        .foregroundStyle(isSelected ? tint : Color.white.opacity(0.60))
+                        .scaleEffect(isSelected ? 1.08 : 1.0)
+                        .offset(y: isSelected ? -1 : 0)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
                         .contentShape(Rectangle())
+                        .animation(.spring(response: 0.36, dampingFraction: 0.60), value: selection)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(AppPressableButtonStyle())
                     .accessibilityLabel(tab.title)
-                    .accessibilityAddTraits(selection == tab ? .isSelected : [])
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
                 }
             }
             .padding(.horizontal, 6)
@@ -111,6 +124,18 @@ struct AppBottomNavBar: View {
         .padding(.horizontal, 14)
         .padding(.top, 4)
         .padding(.bottom, 4)
+    }
+}
+
+/// 点按时缩一下、松开弹回的按钮样式，给胶囊入口用，不带任何底板。
+struct AppPressableButtonStyle: ButtonStyle {
+    var pressedScale: CGFloat = 0.92
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? pressedScale : 1)
+            .opacity(configuration.isPressed ? 0.85 : 1)
+            .animation(.spring(response: 0.26, dampingFraction: 0.62), value: configuration.isPressed)
     }
 }
 
