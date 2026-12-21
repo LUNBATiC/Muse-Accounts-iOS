@@ -94,6 +94,18 @@ final class ProfileStore: ObservableObject {
         saveProfiles()
     }
 
+    /// Clears only the saved quota／usage line and update time of one profile,
+    /// leaving every other detail and saved Muse session untouched.
+    func clearQuota(_ profileID: UUID) {
+        guard let index = profiles.firstIndex(where: { $0.id == profileID }),
+              profiles[index].quotaText != nil || profiles[index].quotaUpdatedAt != nil else {
+            return
+        }
+        profiles[index].quotaText = nil
+        profiles[index].quotaUpdatedAt = nil
+        saveProfiles(countsAsContentChange: false)
+    }
+
     /// Applies imported notes to the accounts whose names match, leaving names,
     /// workspaces, favorites, avatars, pinned and archived state, previews,
     /// visited pages, last-opened dates and Muse sessions untouched. Returns how

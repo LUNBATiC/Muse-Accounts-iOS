@@ -101,6 +101,7 @@ struct ContentView: View {
     @State private var profileToClearSession: MuseProfile?
     @State private var profileToClearVisitedPages: MuseProfile?
     @State private var profileToClearNote: MuseProfile?
+    @State private var profileToClearQuota: MuseProfile?
     @State private var profileToEditNote: MuseProfile?
     @State private var editNoteText = ""
     @State private var pendingSessionClearIDs: Set<UUID> = []
@@ -2285,6 +2286,30 @@ struct ContentView: View {
         } message: {
             Text("只会清除该账号保存的私有备注；名称、工作区、收藏、头像、置顶状态、归档状态、消息预览、最近访问页面、最近打开时间和 Muse 会话都会保留。")
         }
+        .confirmationDialog(
+            "清除 \(profileToClearQuota?.name ?? "") 的用量记录？",
+            isPresented: Binding(
+                get: { profileToClearQuota != nil },
+                set: { isPresented in
+                    if !isPresented {
+                        profileToClearQuota = nil
+                    }
+                }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("清除用量", role: .destructive) {
+                if let profile = profileToClearQuota {
+                    store.clearQuota(profile.id)
+                }
+                profileToClearQuota = nil
+            }
+            Button("取消", role: .cancel) {
+                profileToClearQuota = nil
+            }
+        } message: {
+            Text("只会清除该账号保存的用量文字和更新时间；名称、备注、工作区、收藏、头像、置顶和归档状态、消息预览、最近访问页面、最近打开时间和 Muse 会话都会保留。")
+        }
     }
 
     private var accountListSelectionDialogs: some View {
@@ -3871,6 +3896,13 @@ struct ContentView: View {
             Label("刷新用量", systemImage: "arrow.clockwise")
         }
         .disabled(!profile.isMuseSite)
+        Button(role: .destructive) {
+            Haptics.buttonTap()
+            profileToClearQuota = profile
+        } label: {
+            Label("清除用量", systemImage: "eraser")
+        }
+        .disabled(!hasSavedQuota(profile))
         ProfileNoteMenuItems(
             profile: profile,
             hasSavedNote: hasSavedNote(profile),
