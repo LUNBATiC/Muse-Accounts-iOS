@@ -130,6 +130,11 @@ enum MuseSite {
         return host == "muse.ai" || host == "www.muse.ai"
     }
 
+    static func isHark(_ address: String) -> Bool {
+        let host = host(of: address)
+        return host == "hark.com" || host.hasSuffix(".hark.com")
+    }
+
     /// Reads the host without building a URL object every time a card is drawn.
     static func host(of address: String) -> String {
         let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -152,6 +157,8 @@ enum MuseSite {
 
 extension MuseProfile {
     var isMuseSite: Bool { MuseSite.isMuse(siteAddress) }
+
+    var isHarkSite: Bool { MuseSite.isHark(siteAddress) }
 
     var siteHost: String { MuseSite.host(of: siteAddress) }
 

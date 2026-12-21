@@ -20,9 +20,9 @@ enum DirectChatStatus: Equatable {
 
 enum DirectChatApprovalState: Equatable {
     case waiting
-    case submitting(MuseApprovalDecision)
-    case autoApproved(MuseApprovalDecision, round: Int)
-    case resolved(MuseApprovalDecision)
+    case submitting(MuseApprovalOption)
+    case autoApproved(MuseApprovalOption, round: Int)
+    case resolved(MuseApprovalOption)
     case cancelled
 }
 
@@ -32,6 +32,7 @@ struct DirectChatApproval: Identifiable, Equatable {
     let displayHint: String?
     let allowAlwaysScope: String?
     let messageRevision: Int?
+    let options: [MuseApprovalOption]
     var state: DirectChatApprovalState
 
     var id: String { approvalID }
@@ -42,6 +43,16 @@ struct DirectChatApproval: Identifiable, Equatable {
         self.displayHint = request.displayHint
         self.allowAlwaysScope = request.allowAlwaysScope
         self.messageRevision = request.messageRevision
+        if request.provider == .hark {
+            self.options = request.options.isEmpty
+                ? [
+                    MuseApprovalOption(label: "允许", decision: "approve", destructive: false),
+                    MuseApprovalOption(label: "拒绝", decision: "deny", destructive: true)
+                ]
+                : request.options
+        } else {
+            self.options = MuseApprovalDecision.allCases.map(\.option)
+        }
         self.state = state
     }
 
@@ -143,6 +154,100 @@ struct DirectChatMessage: Identifiable, Equatable {
     }
 }
 
+/// 按账号来源选择直连客户端：Muse 走加密通道，Hark 走网页自己的 HTTP 接口。
+@MainActor
+private enum DirectChatClient {
+    case muse(MuseChatClient)
+    case hark(HarkChatClient)
+
+    init(profileID: UUID, isHark: Bool) {
+        if isHark {
+            self = .hark(HarkChatClient(profileID: profileID))
+        } else {
+            self = .muse(MuseChatClient(profileID: profileID))
+        }
+    }
+
+    func cancel() {
+        switch self {
+        case .muse(let client):
+            client.cancel()
+        case .hark(let client):
+            client.cancel()
+        }
+    }
+
+    func send(
+        prompt: String,
+        attachments: [MuseUploadAttachment],
+        autoApprove: MuseAutoApprovePolicy?,
+        onPartial: @escaping @MainActor (String) -> Void,
+        onAutoApproved: (@MainActor (MuseApprovalRequest, MuseApprovalOption, Int) -> Void)?,
+        onAttachmentsUploaded: (@MainActor () -> Void)?,
+        onMedia: (@MainActor ([MuseChatMediaItem]) -> Void)?
+    ) async -> MuseChatOutcome {
+        switch self {
+        case .muse(let client):
+            return await client.send(
+                prompt: prompt,
+                attachments: attachments,
+                autoApprove: autoApprove,
+                onPartial: onPartial,
+                onAutoApproved: { request, decision, round in
+                    onAutoApproved?(request, decision.option, round)
+                },
+                onAttachmentsUploaded: onAttachmentsUploaded,
+                onMedia: onMedia
+            )
+        case .hark(let client):
+            return await client.send(
+                prompt: prompt,
+                attachments: attachments,
+                autoApprove: autoApprove,
+                onPartial: onPartial,
+                onAutoApproved: onAutoApproved,
+                onAttachmentsUploaded: onAttachmentsUploaded,
+                onMedia: onMedia
+            )
+        }
+    }
+
+    func resolveApproval(
+        approval: MuseApprovalRequest,
+        decision: MuseApprovalOption,
+        autoApprove: MuseAutoApprovePolicy?,
+        onPartial: @escaping @MainActor (String) -> Void,
+        onAutoApproved: (@MainActor (MuseApprovalRequest, MuseApprovalOption, Int) -> Void)?,
+        onMedia: (@MainActor ([MuseChatMediaItem]) -> Void)?
+    ) async -> MuseChatOutcome {
+        switch self {
+        case .muse(let client):
+            guard let museDecision = MuseApprovalDecision.fromWire(decision.decision) else {
+                return .unavailable("Muse 审批类型不支持：\(decision.decision)")
+            }
+            return await client.resolveApproval(
+                approval: approval,
+                decision: museDecision,
+                autoApprove: autoApprove,
+                onPartial: onPartial,
+                onAutoApproved: { request, autoDecision, round in
+                    onAutoApproved?(request, autoDecision.option, round)
+                },
+                onMedia: onMedia
+            )
+        case .hark(let client):
+            return await client.resolveApproval(
+                approval: approval,
+                decision: decision,
+                autoApprove: autoApprove,
+                onPartial: onPartial,
+                onAutoApproved: onAutoApproved,
+                onMedia: onMedia
+            )
+        }
+    }
+}
+
 /// 一个账号的直连会话：只发文字、收藏流式回复、停止和失败重试；
 /// 协议用不上时自动退回这个账号原来的网页会话。
 @MainActor
@@ -154,7 +259,7 @@ final class DirectChatSession: ObservableObject {
     @Published private(set) var isSending = false
 
     private var sendTask: Task<Void, Never>?
-    private var activeClient: MuseChatClient?
+    private var activeClient: DirectChatClient?
     private var fallbackHandler: (() -> Void)?
     private var fallbackFired = false
     private var pendingApproval: MuseApprovalRequest?
@@ -239,8 +344,8 @@ final class DirectChatSession: ObservableObject {
         activeClient?.cancel()
     }
 
-    /// 卡片上点了决定：把结果发回 Muse，然后接着读同一段回复。
-    func respondToApproval(messageID: UUID, approvalID: String, decision: MuseApprovalDecision) {
+    /// 卡片上点了决定：把结果发回 Muse / Hark，然后接着读同一段回复。
+    func respondToApproval(messageID: UUID, approvalID: String, decision: MuseApprovalOption) {
         guard isSending,
               let request = pendingApproval,
               request.approvalID == approvalID,
@@ -255,7 +360,10 @@ final class DirectChatSession: ObservableObject {
         pendingApprovalMessageID = nil
         setApprovalState(.submitting(decision), request: request, assistantID: messageID)
 
-        let client = MuseChatClient(profileID: profileID)
+        let client = DirectChatClient(
+            profileID: profileID,
+            isHark: store.profile(with: profileID)?.isHarkSite == true
+        )
         activeClient = client
         let policy = DirectAutoApproveSettings.shared.policy(for: profileID)
 
@@ -352,7 +460,10 @@ final class DirectChatSession: ObservableObject {
             setUserMediaState(for: assistantID, state: .uploading)
         }
 
-        let client = MuseChatClient(profileID: profileID)
+        let client = DirectChatClient(
+            profileID: profileID,
+            isHark: store.profile(with: profileID)?.isHarkSite == true
+        )
         activeClient = client
         let policy = DirectAutoApproveSettings.shared.policy(for: profileID)
 
@@ -723,7 +834,9 @@ struct DirectChatView: View {
             Image(systemName: "bubble.left.and.bubble.right")
                 .font(.system(size: 34))
                 .foregroundStyle(.secondary)
-            Text("不用打开网页，直接给这个 Muse 账号发消息。")
+            Text(profile?.isHarkSite == true
+                ? "不用打开网页，直接给这个 Hark 账号发消息。"
+                : "不用打开网页，直接给这个 Muse 账号发消息。")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -887,12 +1000,7 @@ struct DirectChatView: View {
                     ],
                     spacing: 8
                 ) {
-                    ForEach([
-                        MuseApprovalDecision.allowOnce,
-                        MuseApprovalDecision.allowAlways,
-                        MuseApprovalDecision.deny,
-                        MuseApprovalDecision.denyAlways
-                    ]) { decision in
+                    ForEach(approval.options) { decision in
                         Button {
                             Haptics.buttonTap()
                             session.respondToApproval(
@@ -917,7 +1025,7 @@ struct DirectChatView: View {
                 HStack(spacing: 6) {
                     ProgressView()
                         .scaleEffect(0.7)
-                    Text("正在把决定发回 Muse…")
+                    Text("正在把决定发回…")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }

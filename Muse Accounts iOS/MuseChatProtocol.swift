@@ -10,6 +10,12 @@ struct MuseGatewayCredentials: Equatable {
     let notaryToken: String?
 }
 
+/// 一次直连对话的来源；Muse 走 Noise 加密通道，Hark 走网页自己的 HTTP 接口。
+enum MuseChatProvider: Equatable {
+    case muse
+    case hark
+}
+
 /// 直连对话里审批卡片的四种选择，与 Muse 的审批接口对应。
 enum MuseApprovalDecision: String, CaseIterable, Identifiable {
     case allowOnce = "allow_once"
@@ -39,6 +45,14 @@ enum MuseApprovalDecision: String, CaseIterable, Identifiable {
 
     var isDestructive: Bool {
         self == .deny || self == .denyAlways
+    }
+
+    var option: MuseApprovalOption {
+        MuseApprovalOption(
+            label: label,
+            decision: rawValue,
+            destructive: isDestructive
+        )
     }
 
     static func normalized(_ raw: String) -> String {
@@ -81,9 +95,28 @@ struct MuseApprovalOption: Equatable, Identifiable {
     let decision: String
     let destructive: Bool
     var id: String { decision + "|" + label }
+
+    var isDestructive: Bool { destructive }
+
+    /// 卡片上已经选过这一项时显示的说明；Muse 的四种决定有固定文字。
+    var resolvedLabel: String {
+        switch decision.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "allow_once":
+            return "已允许一次"
+        case "allow_always":
+            return "已始终允许"
+        case "deny":
+            return "已拒绝"
+        case "deny_always":
+            return "已始终拒绝"
+        default:
+            return "已选择：\(label)"
+        }
+    }
 }
 
-/// 一次 Muse 审批请求：卡片展示的文字、可选范围和发回决定要用的 revision。
+/// 一次直连审批请求：卡片展示的文字、可选范围和发回决定要用的信息。
+/// Muse 用加密通道提交 revision；Hark 用会话、dispatch 与原始选择值提交。
 struct MuseApprovalRequest: Equatable, Identifiable {
     let approvalID: String
     let summary: String
@@ -91,8 +124,33 @@ struct MuseApprovalRequest: Equatable, Identifiable {
     let allowAlwaysScope: String?
     let messageRevision: Int?
     let options: [MuseApprovalOption]
+    let provider: MuseChatProvider
+    let conversationID: String?
+    let dispatchID: String?
 
     var id: String { approvalID }
+
+    init(
+        approvalID: String,
+        summary: String,
+        displayHint: String?,
+        allowAlwaysScope: String?,
+        messageRevision: Int?,
+        options: [MuseApprovalOption],
+        provider: MuseChatProvider = .muse,
+        conversationID: String? = nil,
+        dispatchID: String? = nil
+    ) {
+        self.approvalID = approvalID
+        self.summary = summary
+        self.displayHint = displayHint
+        self.allowAlwaysScope = allowAlwaysScope
+        self.messageRevision = messageRevision
+        self.options = options
+        self.provider = provider
+        self.conversationID = conversationID
+        self.dispatchID = dispatchID
+    }
 }
 
 enum MuseApprovalError: LocalizedError {

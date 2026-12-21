@@ -157,7 +157,7 @@ struct ProfileTileContent<MenuContent: View>: View {
                             .accessibilityLabel("停在登录页：\(loginHost)")
                     }
 
-                    if !profile.isMuseSite {
+                    if !profile.isMuseSite && !profile.isHarkSite {
                         Label(profile.siteHost, systemImage: "globe")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
