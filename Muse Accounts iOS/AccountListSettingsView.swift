@@ -79,6 +79,7 @@ struct AccountListSettingsView: View {
 
     @ObservedObject private var previewHistory = PreviewHistoryStore.shared
     @State private var isShowingNotesShareSheet = false
+    @State private var isShowingArchivedShareSheet = false
     @State private var isImportingNotes = false
     @State private var notesImportAlertTitle = "导入完成"
     @State private var notesImportMessage = ""
@@ -248,6 +249,16 @@ struct AccountListSettingsView: View {
         accountProfiles.filter(\.isArchived).count
     }
 
+    /// Every archived account's outline, one line per account: the account name
+    /// first, then its workspace and site.
+    private var archivedAccountsText: String {
+        accountProfiles.filter(\.isArchived).map { profile in
+            let workspace = profile.group.trimmingCharacters(in: .whitespacesAndNewlines)
+            return "\(profile.name)｜工作区：\(workspace.isEmpty ? "未分组" : workspace)｜网站：\(profile.siteHost)"
+        }
+        .joined(separator: "\n")
+    }
+
     /// How many saved note templates at least one account's note uses.
     private var inUseNoteTemplateCount: Int {
         let used = Set(accountProfiles.map { $0.note.trimmingCharacters(in: .whitespacesAndNewlines) })
@@ -389,6 +400,13 @@ struct AccountListSettingsView: View {
                         isShowingClearArchivedAccountsConfirmation = true
                     } label: {
                         Label("清空已归档账号", systemImage: "archivebox")
+                    }
+                    .disabled(archivedAccountCount == 0)
+                    Button {
+                        Haptics.buttonTap()
+                        isShowingArchivedShareSheet = true
+                    } label: {
+                        Label("分享已归档账号", systemImage: "square.and.arrow.up")
                     }
                     .disabled(archivedAccountCount == 0)
                 } header: {
@@ -650,6 +668,9 @@ struct AccountListSettingsView: View {
             }
             .sheet(isPresented: $isShowingNotesShareSheet) {
                 ActivityShareSheet(items: [allNotesText])
+            }
+            .sheet(isPresented: $isShowingArchivedShareSheet) {
+                ActivityShareSheet(items: [archivedAccountsText])
             }
             .fileImporter(
                 isPresented: $isImportingNotes,
