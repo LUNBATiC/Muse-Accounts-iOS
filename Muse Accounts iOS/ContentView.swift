@@ -1151,6 +1151,10 @@ struct ContentView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
             isHidingInSwitcher = false
+            // A launch that happened while the device was locked could not read
+            // the local list; read it again now before anything can be written.
+            store.reloadIfLoadDeferred()
+            visitedPageStore.reloadIfLoadDeferred()
         }
     }
 
@@ -3832,27 +3836,6 @@ struct ContentView: View {
             beginSelection()
             toggleSelection(of: profile)
         }
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 30)
-                .onEnded { value in
-                    guard !isSelectingProfiles, !isSearching else { return }
-                    let width = value.translation.width
-                    let height = value.translation.height
-                    guard abs(width) > 80, abs(width) > abs(height) * 1.5 else { return }
-                    Haptics.selectionChanged()
-                    if width < 0 {
-                        store.setArchived(profile.id, isArchived: !profile.isArchived)
-                        batchFavoriteMessage = profile.isArchived
-                            ? "已取消归档 \(profile.name)"
-                            : "已归档 \(profile.name)"
-                    } else {
-                        store.togglePin(profile.id)
-                        batchFavoriteMessage = profile.pinnedAt == nil
-                            ? "已置顶 \(profile.name)"
-                            : "已取消置顶 \(profile.name)"
-                    }
-                }
-        )
         .padding(.vertical, usesCompactCards ? 2 : 4)
     }
 
@@ -3898,10 +3881,11 @@ struct ContentView: View {
         batchFavoriteMessage = "已清除 \(affected) 个账号的最近访问"
     }
 
-    /// Brings back the account list and settings saved in iCloud on a fresh
-    /// install, when this device has no accounts of its own yet.
+    /// Brings back the account list and settings saved in a backup on a fresh
+    /// install, when this device has no accounts of its own yet. A local file
+    /// that just could not be read yet is left alone until it can be read.
     private func restoreFromICloudIfNeeded() async {
-        guard store.profiles.isEmpty else { return }
+        guard store.canRestoreFromCloud else { return }
         // Reading iCloud can wait on the network, so it stays off the main thread
         // and never holds up the first screen.
         let outcome = await Task.detached(priority: .utility) {
@@ -3917,18 +3901,26 @@ struct ContentView: View {
         case .none:
             break
         }
-        if contents == nil {
-            contents = await Task.detached(priority: .utility) {
-                KeychainBackup.load()
-            }.value
+        let keychain = await Task.detached(priority: .utility) {
+            KeychainBackup.load()
+        }.value
+        if let keychain {
+            if let cloud = contents {
+                let cloudDate = cloud.savedAt ?? .distantPast
+                let keychainDate = keychain.savedAt ?? .distantPast
+                if keychainDate > cloudDate { contents = keychain }
+            } else {
+                contents = keychain
+            }
         }
         guard let contents, !contents.profiles.isEmpty else { return }
-        store.restoreFromCloud(contents.profiles)
+        let restoredCount = store.restoreFromCloud(contents.profiles)
+        guard restoredCount > 0 else { return }
         if let settings = contents.settings {
             applyImportedSettings(settings)
         }
         restoreCloudVisitedPages(contents, profiles: contents.profiles)
-        batchFavoriteMessage = "已从备份恢复 \(contents.profiles.count) 个账号"
+        batchFavoriteMessage = "已从备份恢复 \(restoredCount) 个账号"
     }
 
     /// Gives a backup's saved pages back to the accounts it restored.
@@ -3945,6 +3937,9 @@ struct ContentView: View {
     }
 
     private func saveToICloud() {
+        // A list that could not be read yet is never backed up as empty over a
+        // good copy, either in iCloud or in the keychain.
+        guard !store.isLoadDeferred else { return }
         let visitedPages = VisitedPageStore.shared.pagesByProfileID(for: store.profiles)
         let savedToCloud = ICloudBackup.save(
             profiles: store.profiles,
@@ -4130,6 +4125,7 @@ struct ContentView: View {
     /// list is empty, ask before uploading when the list suddenly shrank, and
     /// upload normally otherwise.
     private func automaticSyncOnLaunch() async {
+        guard !store.isLoadDeferred else { return }
         guard SyncClient.storedToken() != nil else { return }
         if store.profiles.isEmpty {
             _ = await requestCloudRestore(isAutomatic: true)

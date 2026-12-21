@@ -42,13 +42,31 @@ final class VisitedPageStore: ObservableObject {
     }()
 
     @Published private var pages: [String: [VisitedPage]]
+    /// True when the saved file exists but could not be read yet, usually because
+    /// the device is still locked after an update. Nothing is written over it
+    /// until it can be read.
+    private var isLoadDeferred = false
 
     private init() {
+        pages = [:]
+        load()
+    }
+
+    private func load() {
         var stored: [String: [VisitedPage]] = [:]
         var migrated = false
-        if let data = try? Data(contentsOf: Self.storageURL),
-           let decoded = try? JSONDecoder().decode([String: [VisitedPage]].self, from: data) {
-            stored = decoded
+        let fileExists = FileManager.default.fileExists(atPath: Self.storageURL.path)
+        if fileExists {
+            guard let data = try? Data(contentsOf: Self.storageURL) else {
+                // The file is there but could not be read right now; keep it
+                // untouched and try again once the app is active.
+                isLoadDeferred = true
+                pages = stored
+                return
+            }
+            if let decoded = try? JSONDecoder().decode([String: [VisitedPage]].self, from: data) {
+                stored = decoded
+            }
         } else if let data = UserDefaults.standard.data(forKey: storageKey),
                   let legacy = try? JSONDecoder().decode([String: [VisitedPage]].self, from: data) {
             // Moves the list saved by older versions out of UserDefaults once.
@@ -60,6 +78,13 @@ final class VisitedPageStore: ObservableObject {
             save()
             UserDefaults.standard.removeObject(forKey: storageKey)
         }
+    }
+
+    /// Reads the saved pages again once the device is unlocked after a deferred load.
+    func reloadIfLoadDeferred() {
+        guard isLoadDeferred else { return }
+        isLoadDeferred = false
+        load()
     }
 
     func pages(for profileID: UUID) -> [VisitedPage] {
@@ -280,11 +305,15 @@ final class VisitedPageStore: ObservableObject {
     }
 
     private func save() {
+        guard !isLoadDeferred else { return }
         let trimmed = Self.trimmed(pages, to: globalLimit)
         guard let data = try? JSONEncoder().encode(trimmed) else { return }
         let directory = Self.storageURL.deletingLastPathComponent()
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try? data.write(to: Self.storageURL, options: [.atomic, .completeFileProtection])
+        try? data.write(
+            to: Self.storageURL,
+            options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
+        )
     }
 
     /// Drops the oldest saved pages once the whole list is over its cap.

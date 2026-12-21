@@ -11,6 +11,15 @@ final class ProfileStore: ObservableObject {
     /// Set once at launch when the saved list file could not be decoded, so the
     /// list can tell the user the bad file was kept aside.
     @Published var loadNotice: String?
+    /// True when the list file exists but could not be read yet, usually because
+    /// the device is still locked after an update. Nothing is written or restored
+    /// until it can be read, so a stale backup never replaces the local list.
+    @Published private(set) var isLoadDeferred = false
+    /// True only when the list can be restored from a backup without replacing
+    /// any local file that just could not be read yet.
+    var canRestoreFromCloud: Bool {
+        !isLoadDeferred && profiles.isEmpty
+    }
 
     private let storageKey = "muse-accounts:profiles:v1"
     private let storageURL = FileManager.default
@@ -379,12 +388,18 @@ final class ProfileStore: ObservableObject {
         return (added, skipped, overwritten, pageTargets)
     }
 
-    /// Puts back a cloud copy on a fresh install, keeping each profile's ID so
-    /// its own saved website session still lines up.
-    func restoreFromCloud(_ restoredProfiles: [MuseProfile]) {
-        guard profiles.isEmpty, !restoredProfiles.isEmpty else { return }
-        profiles = restoredProfiles
+    /// Puts back a backup's accounts that are missing locally, keeping every
+    /// account already on this device exactly as it is. A fresh install has no
+    /// local accounts, so all of the backup comes back with their own IDs.
+    @discardableResult
+    func restoreFromCloud(_ restoredProfiles: [MuseProfile]) -> Int {
+        guard !isLoadDeferred, !restoredProfiles.isEmpty else { return 0 }
+        let existing = Set(profiles.map(\.id))
+        let additions = restoredProfiles.filter { !existing.contains($0.id) }
+        guard !additions.isEmpty else { return 0 }
+        profiles.append(contentsOf: additions)
         saveProfiles()
+        return additions.count
     }
 
     /// Replaces the list with the copy pulled from the sync server, keeping
@@ -610,7 +625,15 @@ final class ProfileStore: ObservableObject {
     }
 
     private func loadProfiles() {
-        if let data = try? Data(contentsOf: storageURL) {
+        let fileManager = FileManager.default
+        if fileManager.fileExists(atPath: storageURL.path) {
+            guard let data = try? Data(contentsOf: storageURL) else {
+                // The file exists but could not be read right now (for example
+                // while the device is still locked after an update). Keep it
+                // untouched and try again once the app becomes active.
+                isLoadDeferred = true
+                return
+            }
             if let storedProfiles = try? JSONDecoder().decode([MuseProfile].self, from: data) {
                 profiles = storedProfiles
                 loadAvatarFiles()
@@ -623,7 +646,7 @@ final class ProfileStore: ObservableObject {
             let corruptName = "muse-accounts-profiles-v1-corrupt-\(formatter.string(from: Date())).json"
             let destination = storageURL.deletingLastPathComponent().appendingPathComponent(corruptName)
             do {
-                try FileManager.default.moveItem(at: storageURL, to: destination)
+                try fileManager.moveItem(at: storageURL, to: destination)
                 loadNotice = "本地资料文件已损坏，已改名保留为 \(corruptName)，并继续以空列表启动。"
             } catch {
                 loadNotice = "本地资料文件已损坏，无法读取也无法改名保留。"
@@ -640,7 +663,15 @@ final class ProfileStore: ObservableObject {
         persist(legacyData, removingLegacyPreferences: true)
     }
 
+    /// Reads the local list again once the device is unlocked after a deferred load.
+    func reloadIfLoadDeferred() {
+        guard isLoadDeferred else { return }
+        isLoadDeferred = false
+        loadProfiles()
+    }
+
     private func saveProfiles(countsAsContentChange: Bool = true) {
+        guard !isLoadDeferred else { return }
         if countsAsContentChange {
             contentVersion += 1
         }
@@ -679,7 +710,7 @@ final class ProfileStore: ObservableObject {
                     at: url.deletingLastPathComponent(),
                     withIntermediateDirectories: true
                 )
-                try? data.write(to: url, options: [.atomic, .completeFileProtection])
+                try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
                 writtenAvatarData[profile.id] = data
             } else if writtenAvatarData[profile.id] != nil || fileManager.fileExists(atPath: url.path) {
                 try? fileManager.removeItem(at: url)
@@ -709,10 +740,12 @@ final class ProfileStore: ObservableObject {
                     withIntermediateDirectories: true,
                     attributes: nil
                 )
-                // Profile names, notes and cached messages stay unreadable while the device is locked.
+                // Profile names, notes and cached messages stay unreadable until
+                // the device is first unlocked, and remain readable to a launch
+                // that happens in the background while locked later on.
                 try data.write(
                     to: url,
-                    options: [.atomic, .completeFileProtection]
+                    options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
                 )
                 if removingLegacyPreferences {
                     UserDefaults.standard.removeObject(forKey: legacyKey)

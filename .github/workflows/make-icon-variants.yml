@@ -20,8 +20,24 @@ jobs:
       - name: Check out the repository
         uses: actions/checkout@v4
 
-      - name: Generate dark and tinted icons
+      - name: Generate app icons
         run: swift "scripts/make-icon-variants.swift" "Muse Accounts iOS/Assets.xcassets/AppIcon.appiconset"
+
+      - name: Shrink the icon PNGs
+        run: |
+          PNGCRUSH=$(xcrun --find pngcrush 2>/dev/null || true)
+          if [ -z "$PNGCRUSH" ]; then
+            PNGCRUSH=$(find /Applications -path '*/Developer/usr/bin/pngcrush' -print -quit 2>/dev/null || true)
+          fi
+          echo "pngcrush: ${PNGCRUSH:-not found}"
+          if [ -n "$PNGCRUSH" ]; then
+            find "Muse Accounts iOS/Assets.xcassets" \
+              \( -path '*/AppIcon*.appiconset/*.png' -o -path '*/IconLook-*.imageset/*.png' \) -print0 |
+              while IFS= read -r -d '' file; do
+                "$PNGCRUSH" -reduce -rem alla "$file" "$file.shrunk" >/dev/null 2>&1 \
+                  && mv "$file.shrunk" "$file" || rm -f "$file.shrunk"
+              done
+          fi
 
       - name: Commit generated icons
         run: |

@@ -29,7 +29,8 @@ enum KeychainBackup {
         let contents = ICloudBackup.Contents(
             profiles: profiles,
             settings: settings,
-            visitedPages: visitedPages.isEmpty ? nil : visitedPages
+            visitedPages: visitedPages.isEmpty ? nil : visitedPages,
+            savedAt: Date()
         )
         guard let json = try? encoder.encode(contents) else {
             lastSaveFailed = true

@@ -10,6 +10,20 @@ enum ICloudBackup {
         let settings: AppSettingsBackup?
         /// Saved visited pages of the backup's accounts, keyed by each account's ID.
         let visitedPages: [String: [VisitedPage]]?
+        /// When this copy was written, so the newer of iCloud and the keychain wins.
+        let savedAt: Date?
+
+        init(
+            profiles: [MuseProfile],
+            settings: AppSettingsBackup?,
+            visitedPages: [String: [VisitedPage]]? = nil,
+            savedAt: Date? = nil
+        ) {
+            self.profiles = profiles
+            self.settings = settings
+            self.visitedPages = visitedPages
+            self.savedAt = savedAt
+        }
     }
 
     private static let availabilityLock = NSLock()
@@ -60,7 +74,8 @@ enum ICloudBackup {
         let contents = Contents(
             profiles: profiles,
             settings: settings,
-            visitedPages: visitedPages.isEmpty ? nil : visitedPages
+            visitedPages: visitedPages.isEmpty ? nil : visitedPages,
+            savedAt: Date()
         )
         guard let data = try? encoder.encode(contents) else {
             return false
@@ -85,6 +100,25 @@ enum ICloudBackup {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         return try? decoder.decode(Contents.self, from: data)
+    }
+
+    /// The newest backup kept anywhere, so an older iCloud copy never hides a
+    /// fresher keychain copy or the other way around.
+    static func latest() -> Contents? {
+        let cloud = load()
+        let keychain = KeychainBackup.load()
+        switch (cloud, keychain) {
+        case let (cloud?, keychain?):
+            let cloudDate = cloud.savedAt ?? .distantPast
+            let keychainDate = keychain.savedAt ?? .distantPast
+            return keychainDate > cloudDate ? keychain : cloud
+        case let (cloud?, nil):
+            return cloud
+        case let (nil, keychain?):
+            return keychain
+        case (nil, nil):
+            return nil
+        }
     }
 
     /// Tells "there is no backup" apart from "the backup file could not be read".
