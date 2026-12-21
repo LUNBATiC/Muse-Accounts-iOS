@@ -36,6 +36,7 @@ struct ContentView: View {
     @State private var noteFilter = ProfileNoteFilter.all
     @State private var quotaFilter = ProfileQuotaFilter.all
     @State private var quotaRangeFilter = ProfileQuotaRangeFilter.all
+    @State private var quotaUpdatedFilter = ProfileQuotaUpdatedFilter.all
     @State private var noteTemplateFilter = NoteTemplateFilter.all
     @ObservedObject private var noteTemplates = NoteTemplateStore.shared
     @State private var isSearching = false
@@ -371,6 +372,28 @@ struct ContentView: View {
         }
     }
 
+    /// Matches accounts by when their saved quota line was last read or
+    /// refreshed. Accounts without a saved quota record only pass 全部.
+    private func matchesQuotaUpdatedFilter(_ profile: MuseProfile) -> Bool {
+        guard quotaUpdatedFilter != .all else { return true }
+        guard hasSavedQuota(profile) else { return false }
+        switch quotaUpdatedFilter {
+        case .all:
+            return true
+        case .today:
+            guard let updatedAt = profile.quotaUpdatedAt else { return false }
+            return Calendar.current.isDateInToday(updatedAt)
+        case .last7Days:
+            guard let updatedAt = profile.quotaUpdatedAt else { return false }
+            return updatedAt >= Date().addingTimeInterval(-7 * 24 * 60 * 60)
+        case .last30Days:
+            guard let updatedAt = profile.quotaUpdatedAt else { return false }
+            return updatedAt >= Date().addingTimeInterval(-30 * 24 * 60 * 60)
+        case .neverUpdated:
+            return profile.quotaUpdatedAt == nil
+        }
+    }
+
     private func noteText(of profile: MuseProfile) -> String {
         profile.note.trimmingCharacters(in: .whitespacesAndNewlines)
     }
@@ -489,6 +512,7 @@ struct ContentView: View {
             || noteFilter != .all
             || quotaFilter != .all
             || quotaRangeFilter != .all
+            || quotaUpdatedFilter != .all
             || noteTemplateFilter != .all
             || lastOpenedFilter != .all
             || visitedPagesFilter != .all
@@ -512,6 +536,7 @@ struct ContentView: View {
         noteFilter = ProfileNoteFilter.all
         quotaFilter = ProfileQuotaFilter.all
         quotaRangeFilter = ProfileQuotaRangeFilter.all
+        quotaUpdatedFilter = ProfileQuotaUpdatedFilter.all
         noteTemplateFilter = .all
         storedLastOpenedFilter = ProfileLastOpenedFilter.all.rawValue
         storedVisitedPagesFilter = ProfileVisitedPagesFilter.all.rawValue
@@ -622,6 +647,7 @@ struct ContentView: View {
                     && matchesNoteFilter(profile)
                     && matchesQuotaFilter(profile)
                     && matchesQuotaRangeFilter(profile)
+                    && matchesQuotaUpdatedFilter(profile)
                     && matchesNoteTemplateFilter(profile)
                     && matchesVisitedPagesFilter(profile)
                     && matchesLastOpenedFilter(profile)
@@ -1441,6 +1467,16 @@ struct ContentView: View {
                 )
             ),
             AppFilterSection(
+                title: "用量更新时间",
+                options: ProfileQuotaUpdatedFilter.allCases.map {
+                    AppFilterOption(value: $0.rawValue, title: $0.title)
+                },
+                selection: Binding(
+                    get: { quotaUpdatedFilter.rawValue },
+                    set: { quotaUpdatedFilter = ProfileQuotaUpdatedFilter(rawValue: $0) ?? .all }
+                )
+            ),
+            AppFilterSection(
                 title: "备注模板",
                 options: [AppFilterOption(value: "", title: "全部备注", count: store.profiles.count)]
                     + noteTemplates.templates.map { template in
@@ -1779,6 +1815,7 @@ struct ContentView: View {
         if noteFilter != .all { count += 1 }
         if quotaFilter != .all { count += 1 }
         if quotaRangeFilter != .all { count += 1 }
+        if quotaUpdatedFilter != .all { count += 1 }
         if noteTemplateFilter != .all { count += 1 }
         if lastOpenedFilter != .all { count += 1 }
         if visitedPagesFilter != .all { count += 1 }
@@ -5356,6 +5393,31 @@ private enum ProfileQuotaRangeFilter: String, CaseIterable, Identifiable {
             return "50–80%"
         case .above80:
             return "80% 及以上"
+        }
+    }
+}
+
+private enum ProfileQuotaUpdatedFilter: String, CaseIterable, Identifiable {
+    case all
+    case today
+    case last7Days
+    case last30Days
+    case neverUpdated
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .all:
+            return "全部"
+        case .today:
+            return "今天更新"
+        case .last7Days:
+            return "7 天内更新"
+        case .last30Days:
+            return "30 天内更新"
+        case .neverUpdated:
+            return "从未更新"
         }
     }
 }
