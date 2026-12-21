@@ -155,6 +155,13 @@ enum MuseSite {
             || host.hasSuffix(".manus.im")
     }
 
+    static func isDot(_ address: String) -> Bool {
+        let host = host(of: address)
+        return host == "chatgpt.com"
+            || host.hasSuffix(".chatgpt.com")
+            || host == "chat.openai.com"
+    }
+
     /// Reads the host without building a URL object every time a card is drawn.
     static func host(of address: String) -> String {
         let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -181,6 +188,8 @@ extension MuseProfile {
     var isHarkSite: Bool { MuseSite.isHark(siteAddress) }
 
     var isCueSite: Bool { MuseSite.isCue(siteAddress) }
+
+    var isDotSite: Bool { MuseSite.isDot(siteAddress) }
 
     /// 当前选中的 Cue Agent；记录失效时回到列表里的第一个。
     var activeCueAgent: CueAgentProfile? {

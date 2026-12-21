@@ -10,11 +10,13 @@ struct MuseGatewayCredentials: Equatable {
     let notaryToken: String?
 }
 
-/// 一次直连对话的来源；Muse 走 Noise 加密通道，Hark 走网页自己的 HTTP 接口。
+/// 一次直连对话的来源；Muse 走 Noise 加密通道，Hark 走网页自己的 HTTP 接口，
+/// Cue 走它的实时消息接口，Dot 走系统浏览器登录后的 OAuth 令牌。
 enum MuseChatProvider: Equatable {
     case muse
     case hark
     case cue
+    case dot
 }
 
 /// 直连对话里审批卡片的四种选择，与 Muse 的审批接口对应。

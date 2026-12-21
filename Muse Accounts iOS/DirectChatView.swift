@@ -154,14 +154,21 @@ struct DirectChatMessage: Identifiable, Equatable {
     }
 }
 
-/// 按账号来源选择直连客户端：Muse 走加密通道，Hark 与 Cue 走各自的网页接口。
+/// 按账号来源选择直连客户端：Muse 走加密通道，Hark 与 Cue 走各自的网页接口，
+/// Dot 用钥匙串里的 OAuth 令牌走它的接口。
 @MainActor
 private enum DirectChatClient {
     case muse(MuseChatClient)
     case hark(HarkChatClient)
     case cue(CueChatClient)
+    case dot(DotChatClient)
 
-    init(profileID: UUID, provider: MuseChatProvider, cueAgent: CueAgentProfile?) {
+    init(
+        profileID: UUID,
+        provider: MuseChatProvider,
+        cueAgent: CueAgentProfile?,
+        dotRoomID: String?
+    ) {
         switch provider {
         case .muse:
             self = .muse(MuseChatClient(profileID: profileID))
@@ -169,6 +176,8 @@ private enum DirectChatClient {
             self = .hark(HarkChatClient(profileID: profileID))
         case .cue:
             self = .cue(CueChatClient(profileID: profileID, agent: cueAgent))
+        case .dot:
+            self = .dot(DotChatClient(profileID: profileID, roomID: dotRoomID))
         }
     }
 
@@ -179,6 +188,8 @@ private enum DirectChatClient {
         case .hark(let client):
             client.cancel()
         case .cue(let client):
+            client.cancel()
+        case .dot(let client):
             client.cancel()
         }
     }
@@ -216,6 +227,16 @@ private enum DirectChatClient {
                 onMedia: onMedia
             )
         case .cue(let client):
+            return await client.send(
+                prompt: prompt,
+                attachments: attachments,
+                autoApprove: autoApprove,
+                onPartial: onPartial,
+                onAutoApproved: onAutoApproved,
+                onAttachmentsUploaded: onAttachmentsUploaded,
+                onMedia: onMedia
+            )
+        case .dot(let client):
             return await client.send(
                 prompt: prompt,
                 attachments: attachments,
@@ -269,6 +290,15 @@ private enum DirectChatClient {
                 onAutoApproved: onAutoApproved,
                 onMedia: onMedia
             )
+        case .dot(let client):
+            return await client.resolveApproval(
+                approval: approval,
+                decision: decision,
+                autoApprove: autoApprove,
+                onPartial: onPartial,
+                onAutoApproved: onAutoApproved,
+                onMedia: onMedia
+            )
         }
     }
 }
@@ -284,18 +314,28 @@ final class DirectChatSession: ObservableObject {
     @Published private(set) var isSending = false
     @Published private(set) var isLoadingCueHistory = false
     @Published private(set) var isSyncingCueAgents = false
+    @Published private(set) var isLoadingDotHistory = false
+    @Published private(set) var isSyncingDot = false
+    @Published private(set) var dotLoggedIn = false
+    @Published private(set) var dotProfile: DotAccountProfile?
+    @Published private(set) var dotRooms: [DotRoom] = []
+    @Published private(set) var dotQuotaWindows: [DotQuotaWindow] = []
+    @Published private(set) var activeDotRoomID: String?
+    @Published private(set) var dotMessage: String?
 
     private var sendTask: Task<Void, Never>?
     private var activeClient: DirectChatClient?
     private var fallbackHandler: (() -> Void)?
     private var fallbackFired = false
     private var didPrepareCue = false
+    private var didPrepareDot = false
     private var pendingApproval: MuseApprovalRequest?
     private var pendingApprovalMessageID: UUID?
 
     init(profileID: UUID, store: ProfileStore) {
         self.profileID = profileID
         self.store = store
+        self.dotLoggedIn = DotKeychain.hasTokens(for: profileID)
     }
 
     func setFallbackHandler(_ handler: (() -> Void)?) {
@@ -308,7 +348,9 @@ final class DirectChatSession: ObservableObject {
     private func makeDirectChatClient() -> DirectChatClient {
         let profile = store.profile(with: profileID)
         let provider: MuseChatProvider
-        if profile?.isCueSite == true {
+        if profile?.isDotSite == true {
+            provider = .dot
+        } else if profile?.isCueSite == true {
             provider = .cue
         } else if profile?.isHarkSite == true {
             provider = .hark
@@ -318,7 +360,8 @@ final class DirectChatSession: ObservableObject {
         return DirectChatClient(
             profileID: profileID,
             provider: provider,
-            cueAgent: profile?.activeCueAgent
+            cueAgent: profile?.activeCueAgent,
+            dotRoomID: activeDotRoomID
         )
     }
 
@@ -721,6 +764,205 @@ final class DirectChatSession: ObservableObject {
         triggerFallback()
     }
 
+    // MARK: - Dot 登录、资料、房间与额度窗口
+
+    /// 打开 Dot 直连对话时：已登录就读一次资料、房间与额度窗口，并载入当前房间的消息；
+    /// 还没登录就留在页面上，由工具栏菜单用系统浏览器登录。
+    func prepareDotIfNeeded() {
+        guard !didPrepareDot,
+              let profile = store.profile(with: profileID),
+              profile.isDotSite else {
+            return
+        }
+        didPrepareDot = true
+        dotLoggedIn = DotKeychain.hasTokens(for: profileID)
+        guard dotLoggedIn else { return }
+        Task { @MainActor in
+            await self.syncDotInternal(loadHistory: true)
+        }
+    }
+
+    /// 用系统浏览器登录 Dot；成功后把资料、房间、额度窗口与当前房间的消息读进来。
+    func loginDot() {
+        guard !isSyncingDot else { return }
+        dotMessage = nil
+        isSyncingDot = true
+        Task { @MainActor in
+            let outcome = await DotOAuth.login(profileID: profileID)
+            self.isSyncingDot = false
+            switch outcome {
+            case .success:
+                self.dotLoggedIn = true
+                self.store.setNeedsReLogin(self.profileID, false)
+                await self.syncDotInternal(loadHistory: true)
+            case .cancelled:
+                break
+            case .failed(let message):
+                self.dotMessage = message
+            }
+        }
+    }
+
+    func logoutDot() {
+        guard !isSending else { return }
+        DotKeychain.deleteTokens(for: profileID)
+        dotLoggedIn = false
+        dotProfile = nil
+        dotRooms = []
+        dotQuotaWindows = []
+        activeDotRoomID = nil
+        dotMessage = nil
+        messages = []
+        pendingApproval = nil
+        pendingApprovalMessageID = nil
+    }
+
+    func refreshDot() {
+        guard dotLoggedIn, !isSyncingDot, !isSending else { return }
+        Task { @MainActor in
+            await self.syncDotInternal(loadHistory: false)
+        }
+    }
+
+    func selectDotRoom(_ roomID: String) {
+        guard !isSending,
+              dotRooms.contains(where: { $0.roomID == roomID }) else {
+            return
+        }
+        activeDotRoomID = roomID
+        messages = []
+        pendingApproval = nil
+        pendingApprovalMessageID = nil
+        Task { @MainActor in
+            await self.loadDotHistory(for: roomID)
+        }
+    }
+
+    private func syncDotInternal(loadHistory: Bool) async {
+        guard !isSyncingDot else { return }
+        isSyncingDot = true
+        defer { isSyncingDot = false }
+        dotMessage = nil
+
+        switch await DotProtocol.fetchProfile(profileID: profileID) {
+        case .success(let profile):
+            dotProfile = profile
+            if store.profile(with: profileID)?.needsReLogin == true {
+                store.setNeedsReLogin(profileID, false)
+            }
+        case .needsAuth(let message):
+            handleDotNeedsAuth(message)
+            return
+        case .forbidden(let message):
+            handleDotForbidden(message)
+            return
+        case .riskControl(let message):
+            handleDotRiskControl(message)
+            return
+        case .unavailable(let message):
+            dotMessage = message
+            return
+        }
+        if Task.isCancelled || fallbackFired || isSending { return }
+
+        switch await DotProtocol.fetchRooms(profileID: profileID) {
+        case .success(let rooms):
+            dotRooms = rooms
+            if let current = activeDotRoomID,
+               !rooms.contains(where: { $0.roomID == current }) {
+                activeDotRoomID = nil
+            }
+            if activeDotRoomID == nil {
+                activeDotRoomID = rooms.first?.roomID
+            }
+            if loadHistory, messages.isEmpty, let roomID = activeDotRoomID {
+                await loadDotHistory(for: roomID)
+            }
+        case .needsAuth(let message):
+            handleDotNeedsAuth(message)
+            return
+        case .forbidden(let message):
+            handleDotForbidden(message)
+            return
+        case .riskControl(let message):
+            handleDotRiskControl(message)
+            return
+        case .unavailable(let message):
+            dotMessage = message
+            return
+        }
+        if Task.isCancelled || fallbackFired || isSending { return }
+
+        switch await DotProtocol.fetchQuota(profileID: profileID) {
+        case .success(let info):
+            dotQuotaWindows = info.windows
+            if let text = DotProtocol.quotaText(from: info) {
+                MuseQuotaRefresher.apply(
+                    .success(MuseQuotaInfo(text: text)),
+                    profileID: profileID,
+                    store: store
+                )
+            }
+        case .needsAuth:
+            handleDotNeedsAuth("Dot 登录已过期")
+        case .fallback:
+            break
+        }
+    }
+
+    private func loadDotHistory(for roomID: String) async {
+        guard !isLoadingDotHistory else { return }
+        isLoadingDotHistory = true
+        defer { isLoadingDotHistory = false }
+        switch await DotProtocol.fetchRoomMessages(profileID: profileID, roomID: roomID) {
+        case .success(let remote):
+            guard !Task.isCancelled,
+                  !fallbackFired,
+                  messages.isEmpty,
+                  activeDotRoomID == roomID else {
+                return
+            }
+            messages = remote.compactMap { message in
+                let text = message.content
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !text.isEmpty else { return nil }
+                return DirectChatMessage(
+                    role: message.role == "user" ? .user : .assistant,
+                    text: message.content,
+                    status: .done
+                )
+            }
+        case .needsAuth(let message):
+            handleDotNeedsAuth(message)
+        case .forbidden(let message):
+            handleDotForbidden(message)
+        case .riskControl(let message):
+            handleDotRiskControl(message)
+        case .unavailable(let message):
+            dotMessage = message
+        }
+    }
+
+    private func handleDotNeedsAuth(_ message: String) {
+        _ = message
+        // 令牌已经换不到新的了，清掉钥匙串里的旧令牌，下次还能重新登录。
+        DotKeychain.deleteTokens(for: profileID)
+        dotLoggedIn = false
+        let address = store.profile(with: profileID)?.loginPageAddress
+        store.setNeedsReLogin(profileID, true, loginPageAddress: address)
+        triggerFallback()
+    }
+
+    private func handleDotForbidden(_ message: String) {
+        _ = message
+        triggerFallback()
+    }
+
+    private func handleDotRiskControl(_ message: String) {
+        _ = message
+        triggerFallback()
+    }
+
     private func setUserMediaState(for assistantID: UUID, state: MuseChatMediaState) {
         guard let assistantIndex = messages.firstIndex(where: { $0.id == assistantID }),
               let userIndex = messages[..<assistantIndex].lastIndex(where: { $0.role == .user }) else {
@@ -984,10 +1226,13 @@ struct DirectChatView: View {
                 ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 12) {
-                            if session.isLoadingCueHistory && session.messages.isEmpty {
+                            if (session.isLoadingCueHistory || session.isLoadingDotHistory)
+                                && session.messages.isEmpty {
                                 VStack(spacing: 8) {
                                     ProgressView()
-                                    Text("正在读取 Cue 历史…")
+                                    Text(session.isLoadingDotHistory
+                                        ? "正在读取 Dot 房间消息…"
+                                        : "正在读取 Cue 历史…")
                                         .font(.footnote)
                                         .foregroundStyle(.secondary)
                                 }
@@ -1024,6 +1269,8 @@ struct DirectChatView: View {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     if profile?.isCueSite == true {
                         cueAgentMenu
+                    } else if profile?.isDotSite == true {
+                        dotAccountMenu
                     } else {
                         autoApproveMenu
                     }
@@ -1032,6 +1279,7 @@ struct DirectChatView: View {
             .onAppear {
                 session.setFallbackHandler { onFallbackToWeb() }
                 session.prepareCueIfNeeded()
+                session.prepareDotIfNeeded()
             }
             .onDisappear {
                 session.setFallbackHandler(nil)
@@ -1080,11 +1328,15 @@ struct DirectChatView: View {
             Image(systemName: "bubble.left.and.bubble.right")
                 .font(.system(size: 34))
                 .foregroundStyle(.secondary)
-            Text(profile?.isCueSite == true
-                ? "不用打开网页，直接给这个 Cue 账号发消息。"
-                : (profile?.isHarkSite == true
-                    ? "不用打开网页，直接给这个 Hark 账号发消息。"
-                    : "不用打开网页，直接给这个 Muse 账号发消息。"))
+            Text(profile?.isDotSite == true
+                ? (session.dotLoggedIn
+                    ? "不用打开网页，直接给这个 Dot 账号发消息。"
+                    : "不用打开网页，先从工具栏用系统浏览器登录 Dot。")
+                : (profile?.isCueSite == true
+                    ? "不用打开网页，直接给这个 Cue 账号发消息。"
+                    : (profile?.isHarkSite == true
+                        ? "不用打开网页，直接给这个 Hark 账号发消息。"
+                        : "不用打开网页，直接给这个 Muse 账号发消息。")))
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -1260,6 +1512,136 @@ struct DirectChatView: View {
             }
         }
         .accessibilityLabel("选择 Cue Agent")
+    }
+
+    private var dotAccountMenu: some View {
+        let profileInfo = session.dotProfile
+        let rooms = session.dotRooms
+        let windows = session.dotQuotaWindows
+        return Menu {
+            if session.isSyncingDot {
+                Text(session.dotLoggedIn ? "正在同步 Dot…" : "正在等待 Dot 登录…")
+            }
+            if !session.dotLoggedIn {
+                Button {
+                    Haptics.buttonTap()
+                    session.loginDot()
+                } label: {
+                    Label("用系统浏览器登录", systemImage: "safari")
+                }
+                .disabled(session.isSyncingDot)
+                if let message = session.dotMessage, !message.isEmpty {
+                    Text(message)
+                }
+            } else {
+                Section("Dot 资料") {
+                    if let profileInfo {
+                        if let name = profileInfo.name, !name.isEmpty {
+                            Text(name)
+                        }
+                        if let email = profileInfo.email, !email.isEmpty {
+                            Text(email)
+                        }
+                        if let plan = profileInfo.plan, !plan.isEmpty {
+                            Text("套餐：\(plan)")
+                        }
+                        if profileInfo.name == nil
+                            && profileInfo.email == nil
+                            && profileInfo.plan == nil {
+                            Text("已登录")
+                        }
+                    } else {
+                        Text("尚未读取资料")
+                    }
+                }
+                Section("额度窗口") {
+                    if windows.isEmpty {
+                        Text("尚未读取额度窗口")
+                    } else {
+                        ForEach(windows) { window in
+                            Text(dotQuotaWindowLine(window))
+                        }
+                    }
+                }
+                Section("房间") {
+                    if rooms.isEmpty {
+                        Text("还没有房间")
+                    } else {
+                        ForEach(rooms) { room in
+                            Button {
+                                Haptics.buttonTap()
+                                session.selectDotRoom(room.roomID)
+                            } label: {
+                                if session.activeDotRoomID == room.roomID {
+                                    Label(room.displayTitle, systemImage: "checkmark")
+                                } else {
+                                    Text(room.displayTitle)
+                                }
+                            }
+                            .disabled(session.isSending)
+                        }
+                    }
+                }
+                Divider()
+                Button {
+                    Haptics.buttonTap()
+                    session.refreshDot()
+                } label: {
+                    Label("刷新资料与房间", systemImage: "arrow.clockwise")
+                }
+                .disabled(session.isSyncingDot || session.isSending)
+                Button(role: .destructive) {
+                    Haptics.buttonTap()
+                    session.logoutDot()
+                } label: {
+                    Label("退出 Dot 登录", systemImage: "rectangle.portrait.and.arrow.right")
+                }
+                .disabled(session.isSending)
+                if let message = session.dotMessage, !message.isEmpty {
+                    Text(message)
+                }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: session.dotLoggedIn
+                    ? "checkmark.seal"
+                    : "person.crop.circle.badge.questionmark")
+                Text(dotMenuLabel)
+                    .lineLimit(1)
+            }
+        }
+        .accessibilityLabel("Dot 账号与房间")
+    }
+
+    private var dotMenuLabel: String {
+        if session.isSyncingDot {
+            return session.dotLoggedIn ? "同步 Dot…" : "登录 Dot…"
+        }
+        if !session.dotLoggedIn { return "登录 Dot" }
+        if let active = session.dotRooms.first(where: {
+            $0.roomID == session.activeDotRoomID
+        }) {
+            return active.displayTitle
+        }
+        if let name = session.dotProfile?.displayName, !name.isEmpty {
+            return name
+        }
+        return "Dot"
+    }
+
+    private func dotQuotaWindowLine(_ window: DotQuotaWindow) -> String {
+        let status: String
+        if window.hasExpired {
+            status = "额度窗口已到期，等待刷新"
+        } else if window.isExhausted {
+            status = "已用尽（已使用 100%）"
+        } else {
+            status = "已使用 \(Int(window.clampedUsedPercent.rounded()))%"
+        }
+        if let reset = DotProtocol.resetText(for: window) {
+            return "\(window.label) · \(status) · \(reset)"
+        }
+        return "\(window.label) · \(status)"
     }
 
     private var autoApproveMenu: some View {
@@ -1479,6 +1861,7 @@ struct DirectChatView: View {
                     session.isSending
                         || pendingAttachments.count >= MuseMediaLimits.maxCount
                         || profile?.isCueSite == true
+                        || profile?.isDotSite == true
                         ? Color.secondary
                         : AppTint.activeColor
                 )
@@ -1487,6 +1870,7 @@ struct DirectChatView: View {
             session.isSending
                 || pendingAttachments.count >= MuseMediaLimits.maxCount
                 || profile?.isCueSite == true
+                || profile?.isDotSite == true
         )
         .accessibilityLabel("添加图片或文件")
     }
