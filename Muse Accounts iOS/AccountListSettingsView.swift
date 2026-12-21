@@ -28,6 +28,8 @@ struct AccountListSettingsView: View {
     let onClearAllQuotas: () -> Void
     /// Deletes every archived account and its saved Muse session.
     let onClearArchivedAccounts: () -> Void
+    /// Resets every account's opened record to never opened.
+    let onClearAllOpenedRecords: () -> Void
     /// Clears every account's cached latest message preview from the store.
     let onClearAllPreviews: () -> Void
     /// Applies imported note lines to matching accounts, returning updated and skipped counts.
@@ -73,6 +75,7 @@ struct AccountListSettingsView: View {
     @State private var isShowingClearAllNotesConfirmation = false
     @State private var isShowingClearAllQuotasConfirmation = false
     @State private var isShowingClearArchivedAccountsConfirmation = false
+    @State private var isShowingClearAllOpenedRecordsConfirmation = false
     @State private var isShowingNoteTemplates = false
     @State private var isShowingSiteAdapters = false
     @State private var isCheckingUpdate = false
@@ -497,6 +500,12 @@ struct AccountListSettingsView: View {
                     }
                     .disabled(accountsWithQuotaCount == 0)
                     Button(role: .destructive) {
+                        isShowingClearAllOpenedRecordsConfirmation = true
+                    } label: {
+                        Label("清除全部打开记录", systemImage: "eraser")
+                    }
+                    .disabled(accountsWithOpenedRecord.isEmpty)
+                    Button(role: .destructive) {
                         isShowingClearArchivedAccountsConfirmation = true
                     } label: {
                         Label("清空已归档账号", systemImage: "archivebox")
@@ -682,6 +691,18 @@ struct AccountListSettingsView: View {
                 Button("取消", role: .cancel) {}
             } message: {
                 Text("这只会清除每个账号已保存的用量文字和更新时间；名称、备注、工作区、收藏、头像、置顶和归档状态、消息预览、最近访问页面、最近打开时间和 Muse 会话都会保留。")
+            }
+            .confirmationDialog(
+                "清除 \(accountsWithOpenedRecord.count) 个账号的打开记录？",
+                isPresented: $isShowingClearAllOpenedRecordsConfirmation,
+                titleVisibility: .visible
+            ) {
+                Button("清除打开记录", role: .destructive) {
+                    onClearAllOpenedRecords()
+                }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("这只会清空全部账号的打开状态与上次打开时间；名称、备注、工作区、收藏、头像、置顶和归档状态、消息预览、最近访问页面、已保存的 Muse 会话和所有设置都会保留。")
             }
             .confirmationDialog(
                 "清空全部 \(archivedAccountCount) 个已归档账号？",

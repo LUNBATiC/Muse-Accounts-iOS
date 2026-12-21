@@ -2121,6 +2121,7 @@ struct ContentView: View {
                 onClearAllNotes: { store.clearAllNotes() },
                 onClearAllQuotas: { store.clearAllQuotas() },
                 onClearArchivedAccounts: { clearAllArchivedAccounts() },
+                onClearAllOpenedRecords: { clearAllOpenedRecords() },
                 onClearAllPreviews: {
                     store.clearAllMessagePreviews()
                     expandedPreviewIDs.removeAll()
@@ -4949,6 +4950,15 @@ struct ContentView: View {
             store.delete(profile.id)
         }
         batchFavoriteMessage = "已删除 \(archived.count) 个已归档账号"
+    }
+
+    /// Resets every account's opened record to never opened, leaving names,
+    /// notes, previews, visited pages and the saved Muse sessions as they are.
+    private func clearAllOpenedRecords() {
+        let count = store.profiles.filter { $0.hasBeenOpened || $0.lastOpenedAt != nil }.count
+        guard count > 0 else { return }
+        store.clearAllOpenedRecords()
+        batchFavoriteMessage = "已清除 \(count) 个账号的打开记录"
     }
 
     /// Clears every account's saved session in one go, leaving each account's
