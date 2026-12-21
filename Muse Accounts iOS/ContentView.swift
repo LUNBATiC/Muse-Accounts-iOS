@@ -35,6 +35,7 @@ struct ContentView: View {
     @State private var searchText = ""
     @State private var noteFilter = ProfileNoteFilter.all
     @State private var quotaFilter = ProfileQuotaFilter.all
+    @State private var quotaRangeFilter = ProfileQuotaRangeFilter.all
     @State private var noteTemplateFilter = NoteTemplateFilter.all
     @ObservedObject private var noteTemplates = NoteTemplateStore.shared
     @State private var isSearching = false
@@ -351,6 +352,25 @@ struct ContentView: View {
         }
     }
 
+    /// Matches accounts by the percentage saved in their quota line. Accounts
+    /// without a saved quota percentage only pass 全部.
+    private func matchesQuotaRangeFilter(_ profile: MuseProfile) -> Bool {
+        guard quotaRangeFilter != .all else { return true }
+        guard let percent = profile.quotaPercent else { return false }
+        switch quotaRangeFilter {
+        case .all:
+            return true
+        case .below20:
+            return percent < 0.2
+        case .from20To50:
+            return percent >= 0.2 && percent < 0.5
+        case .from50To80:
+            return percent >= 0.5 && percent < 0.8
+        case .above80:
+            return percent >= 0.8
+        }
+    }
+
     private func noteText(of profile: MuseProfile) -> String {
         profile.note.trimmingCharacters(in: .whitespacesAndNewlines)
     }
@@ -468,6 +488,7 @@ struct ContentView: View {
             || previewFilter != .all
             || noteFilter != .all
             || quotaFilter != .all
+            || quotaRangeFilter != .all
             || noteTemplateFilter != .all
             || lastOpenedFilter != .all
             || visitedPagesFilter != .all
@@ -490,6 +511,7 @@ struct ContentView: View {
         storedPreviewFilter = ProfilePreviewFilter.all.rawValue
         noteFilter = ProfileNoteFilter.all
         quotaFilter = ProfileQuotaFilter.all
+        quotaRangeFilter = ProfileQuotaRangeFilter.all
         noteTemplateFilter = .all
         storedLastOpenedFilter = ProfileLastOpenedFilter.all.rawValue
         storedVisitedPagesFilter = ProfileVisitedPagesFilter.all.rawValue
@@ -594,6 +616,7 @@ struct ContentView: View {
                     && matchesPreviewFilter(profile)
                     && matchesNoteFilter(profile)
                     && matchesQuotaFilter(profile)
+                    && matchesQuotaRangeFilter(profile)
                     && matchesNoteTemplateFilter(profile)
                     && matchesVisitedPagesFilter(profile)
                     && matchesLastOpenedFilter(profile)
@@ -1403,6 +1426,16 @@ struct ContentView: View {
                 )
             ),
             AppFilterSection(
+                title: "用量范围",
+                options: ProfileQuotaRangeFilter.allCases.map {
+                    AppFilterOption(value: $0.rawValue, title: $0.title)
+                },
+                selection: Binding(
+                    get: { quotaRangeFilter.rawValue },
+                    set: { quotaRangeFilter = ProfileQuotaRangeFilter(rawValue: $0) ?? .all }
+                )
+            ),
+            AppFilterSection(
                 title: "备注模板",
                 options: [AppFilterOption(value: "", title: "全部备注", count: store.profiles.count)]
                     + noteTemplates.templates.map { template in
@@ -1740,6 +1773,7 @@ struct ContentView: View {
         if previewFilter != .all { count += 1 }
         if noteFilter != .all { count += 1 }
         if quotaFilter != .all { count += 1 }
+        if quotaRangeFilter != .all { count += 1 }
         if noteTemplateFilter != .all { count += 1 }
         if lastOpenedFilter != .all { count += 1 }
         if visitedPagesFilter != .all { count += 1 }
@@ -5231,6 +5265,31 @@ private enum ProfileQuotaFilter: String, CaseIterable, Identifiable {
             return "有用量记录"
         case .withoutQuota:
             return "无用量记录"
+        }
+    }
+}
+
+private enum ProfileQuotaRangeFilter: String, CaseIterable, Identifiable {
+    case all
+    case below20
+    case from20To50
+    case from50To80
+    case above80
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .all:
+            return "全部"
+        case .below20:
+            return "低于 20%"
+        case .from20To50:
+            return "20–50%"
+        case .from50To80:
+            return "50–80%"
+        case .above80:
+            return "80% 及以上"
         }
     }
 }
