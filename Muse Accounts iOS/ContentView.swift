@@ -3732,6 +3732,7 @@ struct ContentView: View {
                 shouldUnarchiveSelection: shouldUnarchiveSelection,
                 accountsWithNoteCount: selectedAccountsWithNoteCount,
                 accountsWithQuotaCount: selectedAccountsWithQuotaCount,
+                accountsWithReadableQuotaCount: selectedAccountsWithReadableQuotaCount,
                 accountsWithVisitedPagesCount: selectedAccountsWithVisitedPagesCount,
                 hasNoteTemplates: !noteTemplates.templates.isEmpty,
                 onPin: { applyBatchPin() },
@@ -3755,6 +3756,7 @@ struct ContentView: View {
                 onShareNotes: { shareSelectedNotes() },
                 onClearNotes: { isShowingBatchNoteClearConfirmation = true },
                 onClearQuotas: { isShowingBatchQuotaClearConfirmation = true },
+                onRefreshQuotas: { refreshQuotasForSelection() },
                 onClearPreviews: { isShowingBatchPreviewClearConfirmation = true },
                 onExportSelection: { prepareSelectedExport() },
                 onCopySummaries: { copySelectedSummaries() },
@@ -3816,6 +3818,15 @@ struct ContentView: View {
         return store.profiles.filter { profile in
             ids.contains(profile.id)
                 && (profile.quotaText != nil || profile.quotaUpdatedAt != nil)
+        }.count
+    }
+
+    /// How many selected accounts are on Muse, where a quota line can be read.
+    private var selectedAccountsWithReadableQuotaCount: Int {
+        let ids = selectedProfileIDs
+        guard !ids.isEmpty else { return 0 }
+        return store.profiles.filter { profile in
+            ids.contains(profile.id) && profile.isMuseSite
         }.count
     }
 
@@ -4030,6 +4041,64 @@ struct ContentView: View {
             store.updateQuota(profile.id, text: text, refreshesTimestamp: true)
             batchFavoriteMessage = "已刷新「\(profile.name)」的用量"
         }
+    }
+
+    /// 在多选模式的「更多操作」里刷新所选账号的用量：给每个所选账号已经打开的
+    /// 页面立刻读一次它显示的额度／用量，读到的更新用量文字、更新时间和颜色。
+    /// 页面没打开、还在加载或读不到的账号保留原来的用量；资料、预览、最近访问
+    /// 和会话都不动，完成后清除选择并用一句提示说明结果。
+    private func refreshQuotasForSelection() {
+        let ids = selectedProfileIDs
+        guard !ids.isEmpty else { return }
+        let selected = store.profiles.filter { ids.contains($0.id) }
+        let readable = selected.filter(\.isMuseSite)
+        guard !readable.isEmpty else { return }
+        Haptics.buttonTap()
+        var pending = readable.count
+        var refreshed = 0
+        var skipped = 0
+        var unread = selected.count - readable.count
+        for profile in readable {
+            guard let page = MusePagePool.shared.pageIfPresent(for: profile.id),
+                  !page.webView.isLoading else {
+                skipped += 1
+                pending -= 1
+                continue
+            }
+            page.refreshQuotaNowForCard { text in
+                if let text {
+                    store.updateQuota(profile.id, text: text, refreshesTimestamp: true)
+                    refreshed += 1
+                } else {
+                    unread += 1
+                }
+                pending -= 1
+                if pending == 0 {
+                    finishBatchQuotaRefresh(refreshed: refreshed, skipped: skipped, unread: unread)
+                }
+            }
+        }
+        if pending == 0 {
+            finishBatchQuotaRefresh(refreshed: refreshed, skipped: skipped, unread: unread)
+        }
+    }
+
+    /// 批量刷新用量结束后给出简短提示并清除多选。
+    private func finishBatchQuotaRefresh(refreshed: Int, skipped: Int, unread: Int) {
+        var parts: [String] = []
+        if refreshed > 0 {
+            parts.append("已刷新 \(refreshed) 个账号的用量")
+        } else {
+            parts.append("没有读到所选账号的用量")
+        }
+        if skipped > 0 {
+            parts.append("\(skipped) 个页面没打开或还在加载")
+        }
+        if unread > 0 {
+            parts.append("\(unread) 个账号没有读到用量，已保留原来的用量")
+        }
+        batchFavoriteMessage = parts.joined(separator: "；")
+        endSelection()
     }
 
     /// 该账号已保存的用量文字和更新时间，合成一行纯文本；

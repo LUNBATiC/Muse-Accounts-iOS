@@ -10,6 +10,7 @@ struct BatchActionsMenu: View {
     let shouldUnarchiveSelection: Bool
     let accountsWithNoteCount: Int
     let accountsWithQuotaCount: Int
+    let accountsWithReadableQuotaCount: Int
     let accountsWithVisitedPagesCount: Int
     let hasNoteTemplates: Bool
     let onPin: () -> Void
@@ -24,6 +25,7 @@ struct BatchActionsMenu: View {
     let onShareNotes: () -> Void
     let onClearNotes: () -> Void
     let onClearQuotas: () -> Void
+    let onRefreshQuotas: () -> Void
     let onClearPreviews: () -> Void
     let onExportSelection: () -> Void
     let onCopySummaries: () -> Void
@@ -88,6 +90,14 @@ struct BatchActionsMenu: View {
                     onShare: onShareNotes,
                     onClear: onClearNotes
                 )
+
+                Button {
+                    Haptics.buttonTap()
+                    onRefreshQuotas()
+                } label: {
+                    Label("刷新用量", systemImage: "arrow.clockwise")
+                }
+                .disabled(accountsWithReadableQuotaCount == 0)
 
                 Button(role: .destructive, action: onClearQuotas) {
                     Label("清除用量", systemImage: "gauge.with.dots.needle.33percent")
