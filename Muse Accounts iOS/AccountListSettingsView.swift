@@ -65,6 +65,11 @@ struct AccountListSettingsView: View {
     @State private var exportDocument = VisitedPagesTextDocument()
     @State private var exportFilename = "Muse-Accounts-全部最近访问"
     @State private var isExporting = false
+    @State private var openedRecordsExportDocument = VisitedPagesTextDocument()
+    @State private var openedRecordsExportFilename = "Muse-Accounts-全部账号打开记录"
+    @State private var isExportingOpenedRecords = false
+    @State private var openedRecordsAlertMessage = ""
+    @State private var isShowingOpenedRecordsAlert = false
     @State private var isShowingClearAllNotesConfirmation = false
     @State private var isShowingClearAllQuotasConfirmation = false
     @State private var isShowingClearArchivedAccountsConfirmation = false
@@ -260,9 +265,27 @@ struct AccountListSettingsView: View {
         accountProfiles.filter(\.isArchived).count
     }
 
+    /// Accounts that have been opened or carry a last-opened time.
+    private var accountsWithOpenedRecord: [MuseProfile] {
+        accountProfiles.filter { $0.hasBeenOpened || $0.lastOpenedAt != nil }
+    }
+
     /// How many saved accounts have been opened at least once.
     private var openedAccountCount: Int {
         accountProfiles.filter(\.hasBeenOpened).count
+    }
+
+    /// Every opened record, one line per account: the account name, whether it
+    /// was opened and when. Accounts with no record are skipped.
+    private var allOpenedRecordsText: String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd HH:mm"
+        return accountsWithOpenedRecord.map { profile in
+            let openedState = profile.hasBeenOpened ? "已打开过" : "未打开过"
+            let openedAt = profile.lastOpenedAt.map { formatter.string(from: $0) } ?? "未知"
+            return "\(profile.name)｜\(openedState)｜\(openedAt)"
+        }
+        .joined(separator: "\n")
     }
 
     /// How many sites the saved accounts are spread across, and the sites that
@@ -426,6 +449,15 @@ struct AccountListSettingsView: View {
                         Label("分享全部账号网站地址", systemImage: "square.and.arrow.up")
                     }
                     .disabled(accountProfiles.isEmpty)
+                    Button {
+                        Haptics.buttonTap()
+                        openedRecordsExportDocument = VisitedPagesTextDocument(text: allOpenedRecordsText)
+                        openedRecordsExportFilename = "Muse-Accounts-全部账号打开记录"
+                        isExportingOpenedRecords = true
+                    } label: {
+                        Label("导出全部账号打开记录", systemImage: "square.and.arrow.up")
+                    }
+                    .disabled(accountsWithOpenedRecord.isEmpty)
                     Button {
                         Haptics.buttonTap()
                         isImportingNotes = true
@@ -784,6 +816,29 @@ struct AccountListSettingsView: View {
                 contentType: .plainText,
                 defaultFilename: exportFilename
             ) { _ in }
+            .fileExporter(
+                isPresented: $isExportingOpenedRecords,
+                document: openedRecordsExportDocument,
+                contentType: .plainText,
+                defaultFilename: openedRecordsExportFilename
+            ) { result in
+                switch result {
+                case .success:
+                    let written = accountsWithOpenedRecord.count
+                    let skipped = accountProfiles.count - written
+                    openedRecordsAlertMessage = skipped > 0
+                        ? "已写出 \(written) 个账号的打开记录，跳过 \(skipped) 个没有记录的账号。"
+                        : "已写出 \(written) 个账号的打开记录。"
+                case .failure:
+                    openedRecordsAlertMessage = "导出打开记录失败，请稍后再试。"
+                }
+                isShowingOpenedRecordsAlert = true
+            }
+            .alert("导出打开记录", isPresented: $isShowingOpenedRecordsAlert) {
+                Button("好", role: .cancel) {}
+            } message: {
+                Text(openedRecordsAlertMessage)
+            }
     }
 
     /// Reads "账号名｜备注" lines from the chosen text file, shows how many lines
