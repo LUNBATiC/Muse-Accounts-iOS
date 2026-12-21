@@ -21,6 +21,7 @@ struct BatchActionsMenu: View {
     let onSetWebsite: () -> Void
     let onSetNote: () -> Void
     let onApplyNoteTemplate: () -> Void
+    let onCopyNotes: () -> Void
     let onExportNotes: () -> Void
     let onShareNotes: () -> Void
     let onClearNotes: () -> Void
@@ -86,6 +87,7 @@ struct BatchActionsMenu: View {
                     hasNoteTemplates: hasNoteTemplates,
                     onSet: onSetNote,
                     onApplyTemplate: onApplyNoteTemplate,
+                    onCopy: onCopyNotes,
                     onExport: onExportNotes,
                     onShare: onShareNotes,
                     onClear: onClearNotes

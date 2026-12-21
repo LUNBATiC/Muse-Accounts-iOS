@@ -173,6 +173,7 @@ struct BatchNoteMenuItems: View {
     let hasNoteTemplates: Bool
     let onSet: () -> Void
     let onApplyTemplate: () -> Void
+    let onCopy: () -> Void
     let onExport: () -> Void
     let onShare: () -> Void
     let onClear: () -> Void
@@ -192,6 +193,13 @@ struct BatchNoteMenuItems: View {
             Label("套用备注模板", systemImage: "note.text.badge.plus")
         }
         .disabled(!hasSelection || !hasNoteTemplates)
+        Button {
+            Haptics.buttonTap()
+            onCopy()
+        } label: {
+            Label("复制备注", systemImage: "doc.on.doc")
+        }
+        .disabled(accountsWithNoteCount == 0)
         Button {
             Haptics.buttonTap()
             onExport()

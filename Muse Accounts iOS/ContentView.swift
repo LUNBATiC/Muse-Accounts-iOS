@@ -3752,6 +3752,7 @@ struct ContentView: View {
                     isShowingBatchNotePrompt = true
                 },
                 onApplyNoteTemplate: { isShowingBatchTemplatePicker = true },
+                onCopyNotes: { copySelectedNotes() },
                 onExportNotes: { prepareSelectedNotesExport() },
                 onShareNotes: { shareSelectedNotes() },
                 onClearNotes: { isShowingBatchNoteClearConfirmation = true },
@@ -3958,6 +3959,18 @@ struct ContentView: View {
             return "\(profile.name)｜\(flattened)"
         }
         .joined(separator: "\n")
+    }
+
+    /// Copies only the selected accounts' private notes as plain text, one
+    /// account per line, and clears the selection, leaving everything else,
+    /// including the saved Muse sessions, as it is.
+    private func copySelectedNotes() {
+        let text = selectedNotesText
+        let count = selectedAccountsWithNoteCount
+        guard !text.isEmpty, count > 0 else { return }
+        UIPasteboard.general.string = text
+        endSelection()
+        batchFavoriteMessage = "已复制 \(count) 个账号的备注"
     }
 
     /// Saves only the selected accounts' private notes as a plain-text file and
