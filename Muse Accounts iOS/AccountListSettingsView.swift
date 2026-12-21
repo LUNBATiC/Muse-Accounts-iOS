@@ -337,6 +337,13 @@ struct AccountListSettingsView: View {
                     .disabled(accountsWithQuotaCount == 0)
                     Button {
                         Haptics.buttonTap()
+                        UIPasteboard.general.string = allQuotaText
+                    } label: {
+                        Label("复制全部账号用量", systemImage: "doc.on.doc")
+                    }
+                    .disabled(accountsWithQuotaCount == 0)
+                    Button {
+                        Haptics.buttonTap()
                         isImportingNotes = true
                     } label: {
                         Label("导入账号备注", systemImage: "square.and.arrow.down")
