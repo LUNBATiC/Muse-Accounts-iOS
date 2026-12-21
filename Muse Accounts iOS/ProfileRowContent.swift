@@ -87,12 +87,12 @@ struct ProfileRowContent: View {
                     onToggleExpansion: onTogglePreviewExpansion
                 )
 
-                if let timeLine {
-                    Text(timeLine)
+                if let time = timeLine {
+                    Text(time)
                         .font(.system(size: AppDesignTokens.timestampSize))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
-                        .accessibilityLabel(timeAccessibilityLabel)
+                        .accessibilityLabel(time)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -127,14 +127,16 @@ struct ProfileRowContent: View {
     }
 
     /// 用量颜色：0% 绿色，过半转黄，75% 转橙，满额深红，中间平滑过渡。
+    private static let quotaColorStops: [(position: Double, red: Double, green: Double, blue: Double)] = [
+        (0.00, 0.20, 0.78, 0.35),
+        (0.50, 0.98, 0.82, 0.20),
+        (0.75, 0.97, 0.55, 0.16),
+        (1.00, 0.78, 0.12, 0.12)
+    ]
+
     private func quotaColor(_ percent: Double) -> Color {
         let value = min(max(percent, 0), 1)
-        let stops: [(position: Double, red: Double, green: Double, blue: Double)] = [
-            (0.00, 0.20, 0.78, 0.35),
-            (0.50, 0.98, 0.82, 0.20),
-            (0.75, 0.97, 0.55, 0.16),
-            (1.00, 0.78, 0.12, 0.12)
-        ]
+        let stops = Self.quotaColorStops
         for index in 0..<(stops.count - 1) {
             let start = stops[index]
             let end = stops[index + 1]
@@ -167,15 +169,17 @@ struct ProfileRowContent: View {
     private func quotaBar(_ text: String) -> some View {
         let percent = quotaPercent ?? 0
         return VStack(alignment: .leading, spacing: 3) {
-            GeometryReader { geometry in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Color.white.opacity(0.12))
+            Capsule()
+                .fill(Color.white.opacity(0.12))
+                .frame(height: 4)
+                .overlay(alignment: .leading) {
                     Capsule()
                         .fill(quotaColor(percent))
-                        .frame(width: max(6, geometry.size.width * percent))
+                        .scaleEffect(
+                            x: max(0.02, min(max(percent, 0), 1)),
+                            anchor: .leading
+                        )
                 }
-            }
-            .frame(height: 4)
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(text)
                     .font(.system(size: AppDesignTokens.timestampSize))
@@ -200,9 +204,7 @@ struct ProfileRowContent: View {
         guard let text = profile.quotaText?.trimmingCharacters(in: .whitespacesAndNewlines),
               !text.isEmpty,
               let updatedAt = profile.quotaUpdatedAt else { return nil }
-        let formatter = RelativeDateTimeFormatter()
-        formatter.unitsStyle = .short
-        return formatter.localizedString(for: updatedAt, relativeTo: Date())
+        return AppTimeFormat.relativeShort.localizedString(for: updatedAt, relativeTo: Date())
     }
 
     // MARK: 时间行
@@ -210,25 +212,20 @@ struct ProfileRowContent: View {
     private var lastOpenedText: String? {
         guard let lastOpenedAt = profile.lastOpenedAt else { return nil }
         let calendar = Calendar.current
-        let formatter = DateFormatter()
-        formatter.dateFormat = "HH:mm"
-        let time = formatter.string(from: lastOpenedAt)
+        let time = AppTimeFormat.clock.string(from: lastOpenedAt)
         if calendar.isDateInToday(lastOpenedAt) {
             return "\(time) 打开"
         }
         if calendar.isDateInYesterday(lastOpenedAt) {
             return "昨天 \(time) 打开"
         }
-        formatter.dateFormat = "M月d日 HH:mm"
-        return "\(formatter.string(from: lastOpenedAt)) 打开"
+        return "\(AppTimeFormat.monthDayClock.string(from: lastOpenedAt)) 打开"
     }
 
     private var previewTimeText: String? {
         guard profile.latestMessagePreview != nil,
               let updatedAt = profile.latestMessagePreviewUpdatedAt else { return nil }
-        let formatter = RelativeDateTimeFormatter()
-        formatter.unitsStyle = .short
-        return "预览 " + formatter.localizedString(for: updatedAt, relativeTo: Date())
+        return "预览 " + AppTimeFormat.relativeShort.localizedString(for: updatedAt, relativeTo: Date())
     }
 
     private var timeLine: String? {
@@ -238,9 +235,5 @@ struct ProfileRowContent: View {
             return profile.latestMessagePreview != nil ? "预览更新时间未知" : nil
         }
         return [opened, preview].compactMap { $0 }.joined(separator: " · ")
-    }
-
-    private var timeAccessibilityLabel: String {
-        timeLine ?? ""
     }
 }

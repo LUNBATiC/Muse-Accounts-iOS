@@ -13,7 +13,11 @@ private final class AvatarCache {
     private init() { cache.countLimit = 120 }
 
     func image(from data: Data) -> UIImage? {
-        let key = NSString(string: "\(data.count)-\(data.hashValue)")
+        // Hashing only a small head and tail of the image data is enough to tell
+        // avatars apart without hashing a multi-megabyte photo on every frame.
+        let key = NSString(
+            string: "\(data.count)-\(data.prefix(64).hashValue)-\(data.suffix(64).hashValue)"
+        )
         if let hit = cache.object(forKey: key) { return hit }
 
         guard let src = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }

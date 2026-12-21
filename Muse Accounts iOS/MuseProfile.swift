@@ -126,12 +126,27 @@ enum MuseSite {
     }
 
     static func isMuse(_ address: String) -> Bool {
-        guard let host = URL(string: address)?.host?.lowercased() else { return false }
+        let host = host(of: address)
         return host == "muse.ai" || host == "www.muse.ai"
     }
 
+    /// Reads the host without building a URL object every time a card is drawn.
     static func host(of address: String) -> String {
-        URL(string: address)?.host?.lowercased() ?? address
+        let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let schemeRange = trimmed.range(of: "://") else {
+            return trimmed.lowercased()
+        }
+        var rest = trimmed[schemeRange.upperBound...]
+        if let end = rest.firstIndex(where: { $0 == "/" || $0 == "?" || $0 == "#" }) {
+            rest = rest[..<end]
+        }
+        if let at = rest.lastIndex(of: "@") {
+            rest = rest[rest.index(after: at)...]
+        }
+        if let port = rest.firstIndex(of: ":") {
+            rest = rest[..<port]
+        }
+        return rest.lowercased()
     }
 }
 
@@ -153,14 +168,40 @@ extension MuseProfile {
     var quotaPercent: Double? {
         guard let text = quotaText else { return nil }
         // 用量详情里还有重置日期之类的数字，所以先找带 % 的那个数。
-        if let range = text.range(of: #"\d+(?:\.\d+)?\s*%"#, options: .regularExpression) {
-            let digits = text[range].filter { $0.isNumber || $0 == "." }
-            if let value = Double(digits) {
-                return min(max(value / 100, 0), 1)
+        // 直接扫描文字，避免每张卡片每次刷新都编译一次正则。
+        let scalars = Array(text.unicodeScalars)
+        var firstNumber: Double?
+        var index = 0
+        while index < scalars.count {
+            let scalar = scalars[index]
+            if CharacterSet.decimalDigits.contains(scalar)
+                || (scalar == "." && index + 1 < scalars.count
+                    && CharacterSet.decimalDigits.contains(scalars[index + 1])) {
+                var token = ""
+                var cursor = index
+                while cursor < scalars.count,
+                      CharacterSet.decimalDigits.contains(scalars[cursor]) || scalars[cursor] == "." {
+                    token.unicodeScalars.append(scalars[cursor])
+                    cursor += 1
+                }
+                let value = Double(token)
+                var lookahead = cursor
+                while lookahead < scalars.count,
+                      CharacterSet.whitespacesAndNewlines.contains(scalars[lookahead]) {
+                    lookahead += 1
+                }
+                if lookahead < scalars.count, scalars[lookahead] == "%" {
+                    return value.map { min(max($0 / 100, 0), 1) }
+                }
+                if firstNumber == nil {
+                    firstNumber = value
+                }
+                index = cursor
+            } else {
+                index += 1
             }
         }
-        let numbers = text.split(whereSeparator: { !$0.isNumber && $0 != "." })
-        guard var value = numbers.compactMap({ Double($0) }).first else { return nil }
+        guard var value = firstNumber else { return nil }
         if text.contains("%") || value > 1 {
             value /= 100
         }

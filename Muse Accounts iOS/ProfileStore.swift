@@ -736,8 +736,19 @@ final class ProfileStore: ObservableObject {
             copy.avatarData = nil
             return copy
         }
-        guard let data = try? JSONEncoder().encode(withoutAvatars) else { return }
-        persist(data)
+        // Encoding and writing happen off the main thread, so tapping a card
+        // never waits for the whole list to be turned into JSON.
+        let url = storageURL
+        let legacyKey = storageKey
+        persistenceQueue.async {
+            guard let data = try? JSONEncoder().encode(withoutAvatars) else { return }
+            Self.writePersisted(
+                data,
+                to: url,
+                legacyKey: legacyKey,
+                removingLegacyPreferences: false
+            )
+        }
     }
 
     /// Where one profile's avatar image is kept now that it has its own file.
@@ -747,9 +758,23 @@ final class ProfileStore: ObservableObject {
             .appendingPathComponent("\(id.uuidString).png")
     }
 
+    /// A small fingerprint for an avatar, so saving the list does not compare
+    /// multi-megabyte image data byte by byte on every change.
+    private struct AvatarSignature: Equatable {
+        let count: Int
+        let head: Int
+        let tail: Int
+
+        init(_ data: Data) {
+            count = data.count
+            head = data.prefix(64).hashValue
+            tail = data.suffix(64).hashValue
+        }
+    }
+
     /// Avatars already written to their files, so saving the list again does
     /// not touch disk for images that did not change.
-    private var writtenAvatarData: [UUID: Data] = [:]
+    private var writtenAvatarData: [UUID: AvatarSignature] = [:]
 
     /// Writes each avatar next to the list file instead of inside the list JSON.
     private func writeAvatarFiles() {
@@ -757,7 +782,8 @@ final class ProfileStore: ObservableObject {
         for profile in profiles {
             let url = avatarFileURL(for: profile.id)
             if let data = profile.avatarData, !data.isEmpty {
-                if writtenAvatarData[profile.id] == data {
+                let signature = AvatarSignature(data)
+                if writtenAvatarData[profile.id] == signature {
                     continue
                 }
                 try? fileManager.createDirectory(
@@ -765,8 +791,8 @@ final class ProfileStore: ObservableObject {
                     withIntermediateDirectories: true
                 )
                 try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-                writtenAvatarData[profile.id] = data
-            } else if writtenAvatarData[profile.id] != nil || fileManager.fileExists(atPath: url.path) {
+                writtenAvatarData[profile.id] = signature
+            } else if writtenAvatarData[profile.id] != nil {
                 try? fileManager.removeItem(at: url)
                 writtenAvatarData[profile.id] = nil
             }
@@ -779,7 +805,7 @@ final class ProfileStore: ObservableObject {
         for index in profiles.indices where profiles[index].avatarData == nil {
             if let data = try? Data(contentsOf: avatarFileURL(for: profiles[index].id)), !data.isEmpty {
                 profiles[index].avatarData = data
-                writtenAvatarData[profiles[index].id] = data
+                writtenAvatarData[profiles[index].id] = AvatarSignature(data)
             }
         }
     }
@@ -788,25 +814,39 @@ final class ProfileStore: ObservableObject {
         let url = storageURL
         let legacyKey = storageKey
         persistenceQueue.async {
-            do {
-                try FileManager.default.createDirectory(
-                    at: url.deletingLastPathComponent(),
-                    withIntermediateDirectories: true,
-                    attributes: nil
-                )
-                // Profile names, notes and cached messages stay unreadable until
-                // the device is first unlocked, and remain readable to a launch
-                // that happens in the background while locked later on.
-                try data.write(
-                    to: url,
-                    options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
-                )
-                if removingLegacyPreferences {
-                    UserDefaults.standard.removeObject(forKey: legacyKey)
-                }
-            } catch {
-                return
+            Self.writePersisted(
+                data,
+                to: url,
+                legacyKey: legacyKey,
+                removingLegacyPreferences: removingLegacyPreferences
+            )
+        }
+    }
+
+    private nonisolated static func writePersisted(
+        _ data: Data,
+        to url: URL,
+        legacyKey: String,
+        removingLegacyPreferences: Bool
+    ) {
+        do {
+            try FileManager.default.createDirectory(
+                at: url.deletingLastPathComponent(),
+                withIntermediateDirectories: true,
+                attributes: nil
+            )
+            // Profile names, notes and cached messages stay unreadable until
+            // the device is first unlocked, and remain readable to a launch
+            // that happens in the background while locked later on.
+            try data.write(
+                to: url,
+                options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
+            )
+            if removingLegacyPreferences {
+                UserDefaults.standard.removeObject(forKey: legacyKey)
             }
+        } catch {
+            return
         }
     }
 }

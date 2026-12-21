@@ -211,10 +211,7 @@ struct WebDAVBackupView: View {
     /// The last successful sync as a readable relative time, or 尚未同步.
     private var lastSyncText: String {
         guard let lastSyncAt else { return "尚未同步" }
-        let formatter = RelativeDateTimeFormatter()
-        formatter.locale = Locale(identifier: "zh_CN")
-        formatter.unitsStyle = .full
-        return formatter.localizedString(for: lastSyncAt, relativeTo: Date())
+        return AppTimeFormat.relativeFullChinese.localizedString(for: lastSyncAt, relativeTo: Date())
     }
 
     /// Copies the address typed above to the clipboard and shows a short notice.

@@ -56,7 +56,7 @@ struct AppPageBackdrop: View {
     @AppStorage("muse-accounts:ios:background-intensity:v1") private var backgroundIntensity = 0.5
 
     var body: some View {
-        if let data = backgroundStore.imageData, let image = UIImage(data: data) {
+        if let image = backgroundStore.image {
             GeometryReader { geometry in
                 ZStack {
                     Image(uiImage: image)

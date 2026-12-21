@@ -217,10 +217,7 @@ struct SyncAccountView: View {
     }
 
     private static func relativeText(_ date: Date) -> String {
-        let formatter = RelativeDateTimeFormatter()
-        formatter.locale = Locale(identifier: "zh_Hans_CN")
-        formatter.unitsStyle = .short
-        return formatter.localizedString(for: date, relativeTo: Date())
+        AppTimeFormat.relativeFullChinese.localizedString(for: date, relativeTo: Date())
     }
 
     /// 同步范围的短说明，跟着勾选实时变化。
@@ -233,13 +230,11 @@ struct SyncAccountView: View {
     /// Says when the saved login runs out, so an expired token is not a mystery.
     private var expiryText: String? {
         guard let expiry = SyncClient.tokenExpiresAt() else { return nil }
-        let formatter = DateFormatter()
-        formatter.dateStyle = .medium
-        formatter.timeStyle = .short
+        let formatted = AppTimeFormat.mediumDateTime.string(from: expiry)
         if expiry <= Date() {
-            return "登录已过期（\(formatter.string(from: expiry))），请退出后重新登录"
+            return "登录已过期（\(formatted)），请退出后重新登录"
         }
-        return "登录有效期至 \(formatter.string(from: expiry))，到期后需要重新登录"
+        return "登录有效期至 \(formatted)，到期后需要重新登录"
     }
 
     private var canSubmit: Bool {

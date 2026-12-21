@@ -23,19 +23,9 @@ struct ProfilePreviewLine: View {
     }
 
     /// 预览文字只做显示清洗：合并多余空格、去掉网页导航词与 Markdown 残留符号。
+    /// 结果走小缓存，滚动时不会对同一张卡片反复清洗。
     private var cleanedText: String {
-        var text = displayedText
-        for symbol in ["**", "__", "##", "###", "`", "> ", "• "] {
-            text = text.replacingOccurrences(of: symbol, with: symbol == "> " || symbol == "• " ? "" : "")
-        }
-        text = text.replacingOccurrences(of: "\n", with: " ")
-        let words = text.split(separator: " ")
-        let cleaned = words.filter { word in
-            let lower = word.lowercased()
-            return lower != "首页" && lower != "上一页" && lower != "下一页" && lower != "返回顶部"
-                && lower != "menu" && lower != "home" && lower != "skip to content"
-        }
-        return cleaned.joined(separator: " ")
+        AppTextCache.cleanedPreview(displayedText)
     }
 
     private var accessibilityText: String {

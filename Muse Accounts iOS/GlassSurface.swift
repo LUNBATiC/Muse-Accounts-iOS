@@ -79,6 +79,7 @@ struct GlassSurfaceModifier: ViewModifier {
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .compositingGroup()
             .shadow(color: .black.opacity(shadowOpacity), radius: shadowRadius, x: 0, y: shadowOffsetY)
             .shadow(color: .black.opacity(0.22), radius: 4, x: 0, y: 2)
             .shadow(

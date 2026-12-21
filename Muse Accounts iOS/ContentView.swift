@@ -2701,8 +2701,9 @@ struct ContentView: View {
     }
 
     private var profileList: some View {
-        ScrollView {
-            if visibleProfiles.isEmpty {
+        let profiles = visibleProfiles
+        return ScrollView {
+            if profiles.isEmpty {
                 ContentUnavailableView {
                     Label(
                         emptyListTitle,
@@ -2743,7 +2744,7 @@ struct ContentView: View {
                 }
 
                 if isGroupingByWorkspace {
-                    VStack(spacing: 12) {
+                    LazyVStack(spacing: 12) {
                         ForEach(workspaceSections) { section in
                             workspaceSectionView(section)
                                 .padding(.horizontal, 16)
@@ -2751,7 +2752,7 @@ struct ContentView: View {
                     }
                     .padding(.top, 12)
                 } else {
-                    profileCollection(visibleProfiles)
+                    profileCollection(profiles)
                         .padding(.horizontal, listLayout == .grid ? 16 : 0)
                         .padding(.top, 12)
                 }
@@ -2809,7 +2810,6 @@ struct ContentView: View {
     }
 
     private func profileCard(_ profile: MuseProfile) -> some View {
-        let seed = cardSeed(profile)
         let isSelected = selectedProfileIDs.contains(profile.id)
         let isDragged = draggedProfileID == profile.id
         let card = profileRow(profile)
@@ -2820,7 +2820,6 @@ struct ContentView: View {
             )
             .scaleEffect(isDragged ? 1.035 : 1)
             .padding(.horizontal, 16)
-            .animatedCardAppear(delay: Double(seed % 8) * 0.045)
             .animation(.spring(response: 0.36, dampingFraction: 0.74), value: isDragged)
         return Group {
             if isGroupingByWorkspace, sortOrder != .manual, !isSelectingProfiles {
@@ -2835,7 +2834,7 @@ struct ContentView: View {
     private func profileCollection(_ profiles: [MuseProfile]) -> some View {
         switch listLayout {
         case .list:
-            VStack(spacing: 12) {
+            LazyVStack(spacing: 12) {
                 ForEach(profiles, id: \.id) { profile in
                     profileCard(profile)
                 }
@@ -2876,13 +2875,11 @@ struct ContentView: View {
                 )
         } else if isGroupingByWorkspace, !isSelectingProfiles {
             profileTileContent(profile)
-                .animatedCardAppear(delay: Double(cardSeed(profile) % 8) * 0.045)
                 .scaleEffect(draggedProfileID == profile.id ? 1.04 : 1)
                 .animation(.spring(response: 0.36, dampingFraction: 0.74), value: draggedProfileID == profile.id)
                 .onDrag { NSItemProvider(object: profile.id.uuidString as NSString) }
         } else {
             profileTileContent(profile)
-                .animatedCardAppear(delay: Double(cardSeed(profile) % 8) * 0.045)
         }
     }
 
