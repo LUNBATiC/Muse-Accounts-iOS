@@ -34,6 +34,7 @@ struct ContentView: View {
     @AppStorage("muse-accounts:ios:visited-pages-filter:v1") private var storedVisitedPagesFilter = ProfileVisitedPagesFilter.all.rawValue
     @AppStorage("muse-accounts:ios:list-search-text:v1") private var searchText = ""
     @State private var noteFilter = ProfileNoteFilter.all
+    @State private var openedFilter = ProfileOpenedFilter.all
     @State private var quotaFilter = ProfileQuotaFilter.all
     @State private var quotaRangeFilter = ProfileQuotaRangeFilter.all
     @State private var quotaUpdatedFilter = ProfileQuotaUpdatedFilter.all
@@ -472,6 +473,26 @@ struct ContentView: View {
         store.profiles.filter { $0.latestMessagePreview != nil }.count
     }
 
+    /// How many saved accounts have been opened at least once.
+    private var openedAccountCount: Int {
+        store.profiles.filter(\.hasBeenOpened).count
+    }
+
+    private var neverOpenedAccountCount: Int {
+        store.profiles.filter { !$0.hasBeenOpened }.count
+    }
+
+    private func matchesOpenedFilter(_ profile: MuseProfile) -> Bool {
+        switch openedFilter {
+        case .all:
+            return true
+        case .opened:
+            return profile.hasBeenOpened
+        case .neverOpened:
+            return !profile.hasBeenOpened
+        }
+    }
+
     private var archivedProfiles: [MuseProfile] {
         store.profiles.filter(\.isArchived)
     }
@@ -516,6 +537,7 @@ struct ContentView: View {
             || activeVisitedPageSiteHost != nil
             || previewFilter != .all
             || noteFilter != .all
+            || openedFilter != .all
             || quotaFilter != .all
             || quotaRangeFilter != .all
             || quotaUpdatedFilter != .all
@@ -540,6 +562,7 @@ struct ContentView: View {
         storedVisitedSiteHost = ""
         storedPreviewFilter = ProfilePreviewFilter.all.rawValue
         noteFilter = ProfileNoteFilter.all
+        openedFilter = .all
         quotaFilter = ProfileQuotaFilter.all
         quotaRangeFilter = ProfileQuotaRangeFilter.all
         quotaUpdatedFilter = ProfileQuotaUpdatedFilter.all
@@ -665,6 +688,7 @@ struct ContentView: View {
                     && matchesNoteTemplateFilter(profile)
                     && matchesVisitedPagesFilter(profile)
                     && matchesLastOpenedFilter(profile)
+                    && matchesOpenedFilter(profile)
                     && matchesLastVisitedFilter(profile)
                     && (query.isEmpty
                         || profile.matchesSearch(query)
@@ -1513,6 +1537,22 @@ struct ContentView: View {
                 )
             ),
             AppFilterSection(
+                title: "打开状态",
+                options: ProfileOpenedFilter.allCases.map {
+                    AppFilterOption(
+                        value: $0.rawValue,
+                        title: $0.title,
+                        count: $0 == .opened ? openedAccountCount : (
+                            $0 == .neverOpened ? neverOpenedAccountCount : store.profiles.count
+                        )
+                    )
+                },
+                selection: Binding(
+                    get: { openedFilter.rawValue },
+                    set: { openedFilter = ProfileOpenedFilter(rawValue: $0) ?? .all }
+                )
+            ),
+            AppFilterSection(
                 title: "消息预览",
                 options: ProfilePreviewFilter.allCases.map {
                     AppFilterOption(value: $0.rawValue, title: $0.title)
@@ -1896,6 +1936,7 @@ struct ContentView: View {
         if activeVisitedPageSiteHost != nil { count += 1 }
         if previewFilter != .all { count += 1 }
         if noteFilter != .all { count += 1 }
+        if openedFilter != .all { count += 1 }
         if quotaFilter != .all { count += 1 }
         if quotaRangeFilter != .all { count += 1 }
         if quotaUpdatedFilter != .all { count += 1 }
@@ -5489,6 +5530,25 @@ private enum ProfileListLayout: String, Identifiable {
             return "切换为网格视图"
         case .grid:
             return "切换为列表视图"
+        }
+    }
+}
+
+private enum ProfileOpenedFilter: String, CaseIterable, Identifiable {
+    case all
+    case opened
+    case neverOpened
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .all:
+            return "全部"
+        case .opened:
+            return "已打开过"
+        case .neverOpened:
+            return "从未打开"
         }
     }
 }
