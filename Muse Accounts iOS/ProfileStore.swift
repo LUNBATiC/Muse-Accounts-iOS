@@ -259,6 +259,19 @@ final class ProfileStore: ObservableObject {
         saveProfiles()
     }
 
+    /// Clears the favorite mark on every account at once, leaving names, notes,
+    /// workspaces, avatars, pinned and archived state, previews, visited pages,
+    /// opened records, quotas and all saved Muse sessions untouched.
+    func clearAllFavorites() {
+        var didChange = false
+        for index in profiles.indices where profiles[index].isFavorite {
+            profiles[index].isFavorite = false
+            didChange = true
+        }
+        guard didChange else { return }
+        saveProfiles()
+    }
+
     func setFavorite(_ profileIDs: Set<UUID>, isFavorite: Bool) {
         guard !profileIDs.isEmpty else { return }
         var didChange = false

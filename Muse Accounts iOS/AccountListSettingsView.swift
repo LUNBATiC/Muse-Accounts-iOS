@@ -32,6 +32,8 @@ struct AccountListSettingsView: View {
     let onClearAllOpenedRecords: () -> Void
     /// Unpins every account at once.
     let onClearAllPins: () -> Void
+    /// Clears every account's favorite mark at once.
+    let onClearAllFavorites: () -> Void
     /// Clears every account's cached latest message preview from the store.
     let onClearAllPreviews: () -> Void
     /// Applies imported note lines to matching accounts, returning updated and skipped counts.
@@ -79,6 +81,7 @@ struct AccountListSettingsView: View {
     @State private var isShowingClearArchivedAccountsConfirmation = false
     @State private var isShowingClearAllOpenedRecordsConfirmation = false
     @State private var isShowingClearAllPinsConfirmation = false
+    @State private var isShowingClearAllFavoritesConfirmation = false
     @State private var isShowingNoteTemplates = false
     @State private var isShowingSiteAdapters = false
     @State private var isCheckingUpdate = false
@@ -274,6 +277,11 @@ struct AccountListSettingsView: View {
     /// Accounts that have been opened or carry a last-opened time.
     private var accountsWithOpenedRecord: [MuseProfile] {
         accountProfiles.filter { $0.hasBeenOpened || $0.lastOpenedAt != nil }
+    }
+
+    /// How many saved accounts are currently marked as favorites.
+    private var favoriteAccountCount: Int {
+        accountProfiles.filter(\.isFavorite).count
     }
 
     /// How many saved accounts are currently pinned.
@@ -520,6 +528,12 @@ struct AccountListSettingsView: View {
                     }
                     .disabled(pinnedAccountCount == 0)
                     Button(role: .destructive) {
+                        isShowingClearAllFavoritesConfirmation = true
+                    } label: {
+                        Label("取消全部收藏", systemImage: "star.slash")
+                    }
+                    .disabled(favoriteAccountCount == 0)
+                    Button(role: .destructive) {
                         isShowingClearArchivedAccountsConfirmation = true
                     } label: {
                         Label("清空已归档账号", systemImage: "archivebox")
@@ -729,6 +743,18 @@ struct AccountListSettingsView: View {
                 Button("取消", role: .cancel) {}
             } message: {
                 Text("这只会取消每个账号的置顶，让列表恢复正常排序；名称、备注、工作区、收藏、头像、归档状态、消息预览、最近访问页面、打开记录、用量文字和 Muse 会话都会保留。")
+            }
+            .confirmationDialog(
+                "取消全部 \(favoriteAccountCount) 个账号的收藏？",
+                isPresented: $isShowingClearAllFavoritesConfirmation,
+                titleVisibility: .visible
+            ) {
+                Button("取消全部收藏", role: .destructive) {
+                    onClearAllFavorites()
+                }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("这只会取消每个账号的收藏，让列表恢复正常排序；名称、备注、工作区、头像、置顶和归档状态、消息预览、最近访问页面、打开记录、用量文字和 Muse 会话都会保留。")
             }
             .confirmationDialog(
                 "清空全部 \(archivedAccountCount) 个已归档账号？",

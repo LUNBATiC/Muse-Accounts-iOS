@@ -2123,6 +2123,7 @@ struct ContentView: View {
                 onClearArchivedAccounts: { clearAllArchivedAccounts() },
                 onClearAllOpenedRecords: { clearAllOpenedRecords() },
                 onClearAllPins: { clearAllPins() },
+                onClearAllFavorites: { clearAllFavorites() },
                 onClearAllPreviews: {
                     store.clearAllMessagePreviews()
                     expandedPreviewIDs.removeAll()
@@ -4971,6 +4972,15 @@ struct ContentView: View {
         guard count > 0 else { return }
         store.clearAllPins()
         batchFavoriteMessage = "已取消 \(count) 个账号的置顶"
+    }
+
+    /// Clears the favorite mark on every account at once, leaving each account's
+    /// details, records, previews and saved Muse sessions as they are.
+    private func clearAllFavorites() {
+        let count = store.profiles.filter(\.isFavorite).count
+        guard count > 0 else { return }
+        store.clearAllFavorites()
+        batchFavoriteMessage = "已取消 \(count) 个账号的收藏"
     }
 
     /// Clears every account's saved session in one go, leaving each account's
