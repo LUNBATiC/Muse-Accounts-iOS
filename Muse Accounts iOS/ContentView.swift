@@ -743,6 +743,21 @@ struct ContentView: View {
                         break
                     }
                     return first.name.localizedStandardCompare(second.name) == .orderedAscending
+                case .quotaRecentlyUpdated:
+                    let firstDate = hasSavedQuota(first) ? first.quotaUpdatedAt : nil
+                    let secondDate = hasSavedQuota(second) ? second.quotaUpdatedAt : nil
+                    switch (firstDate, secondDate) {
+                    case let (.some(firstUpdated), .some(secondUpdated))
+                        where firstUpdated != secondUpdated:
+                        return firstUpdated > secondUpdated
+                    case (.some, .none):
+                        return true
+                    case (.none, .some):
+                        return false
+                    default:
+                        break
+                    }
+                    return first.name.localizedStandardCompare(second.name) == .orderedAscending
                 case .recentlyOpened:
                     return first.name.localizedStandardCompare(second.name) == .orderedAscending
                 case .visitedPages:
@@ -5471,6 +5486,7 @@ private enum ProfileSortOrder: String, CaseIterable, Identifiable {
     case site
     case noteFirst
     case quotaFirst
+    case quotaRecentlyUpdated
     case recentlyOpened
     case visitedPages
     case manual
@@ -5489,6 +5505,8 @@ private enum ProfileSortOrder: String, CaseIterable, Identifiable {
             return "备注优先"
         case .quotaFirst:
             return "用量最高优先"
+        case .quotaRecentlyUpdated:
+            return "用量最近更新优先"
         case .recentlyOpened:
             return "最近打开"
         case .visitedPages:
