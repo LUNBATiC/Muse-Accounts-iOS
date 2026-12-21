@@ -45,7 +45,8 @@ enum AppShellTab: String, CaseIterable, Identifiable {
 }
 
 /// The floating glass bottom navigation bar: two entries with icon and title,
-/// the chosen one in the accent tint over a small glass pill, the other grey.
+/// the chosen one in the accent tint, the other grey. The bar is one single
+/// layer of frosted glass, so no entry draws a second plate of its own.
 struct AppBottomNavBar: View {
     let selection: AppShellTab
     let tint: Color
@@ -70,16 +71,6 @@ struct AppBottomNavBar: View {
                         .foregroundStyle(selection == tab ? tint : Color.white.opacity(0.60))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
-                        .background {
-                            if selection == tab {
-                                Capsule()
-                                    .fill(tint.opacity(0.16))
-                                    .overlay {
-                                        Capsule()
-                                            .strokeBorder(tint.opacity(0.45), lineWidth: 0.5)
-                                    }
-                            }
-                        }
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
