@@ -4,6 +4,8 @@ import SwiftUI
 struct AccountListOptionsPanel: View {
     let layoutToggleTitle: String
     let layoutToggleIcon: String
+    let isGridLayout: Bool
+    let gridColumnCount: Int
     let isGroupingByWorkspace: Bool
     let visibleAccountsWithNoteCount: Int
     let visibleAccountsWithQuotaCount: Int
@@ -13,6 +15,7 @@ struct AccountListOptionsPanel: View {
     let syncTitle: String
     let onAddAccount: () -> Void
     let onToggleLayout: () -> Void
+    let onSetGridColumnCount: (Int) -> Void
     let onToggleGrouping: () -> Void
     let onManageWorkspaces: () -> Void
     let onOpenSettings: () -> Void
@@ -45,6 +48,10 @@ struct AccountListOptionsPanel: View {
                 optionButton("添加账号", "plus", action: onAddAccount)
                 Divider()
                 optionButton(layoutToggleTitle, layoutToggleIcon, action: onToggleLayout)
+                if isGridLayout {
+                    Divider()
+                    gridColumnOptions
+                }
                 Divider()
                 optionButton(
                     isGroupingByWorkspace ? "取消按编组分类" : "按编组分类",
@@ -126,6 +133,22 @@ struct AccountListOptionsPanel: View {
         .presentationDetents([.fraction(0.8)])
         .presentationBackground(.clear)
         .presentationDragIndicator(.hidden)
+    }
+
+    /// 网格布局每行放两个还是三个账号。
+    private var gridColumnOptions: some View {
+        VStack(spacing: 0) {
+            optionButton(
+                "每行两个",
+                gridColumnCount == 2 ? "checkmark.circle.fill" : "square.grid.2x2",
+                action: { onSetGridColumnCount(2) }
+            )
+            optionButton(
+                "每行三个",
+                gridColumnCount == 3 ? "checkmark.circle.fill" : "square.grid.3x3",
+                action: { onSetGridColumnCount(3) }
+            )
+        }
     }
 
     private func optionButton(

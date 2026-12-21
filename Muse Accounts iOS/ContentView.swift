@@ -19,6 +19,7 @@ struct ContentView: View {
     @AppStorage("muse-accounts:ios:privacy-lock:v1") private var isPrivacyLockEnabled = false
     @AppStorage("muse-accounts:ios:privacy-lock-delay:v1") private var storedAutoLockDelay = PrivacyAutoLockDelay.immediate.rawValue
     @AppStorage("muse-accounts:ios:list-layout:v1") private var storedListLayout = ProfileListLayout.list.rawValue
+    @AppStorage("muse-accounts:ios:grid-columns:v1") private var storedGridColumnCount = 2
     @State private var expandedPreviewIDs: Set<UUID> = []
     @State private var expandedNoteIDs: Set<UUID> = []
     @State private var isListUnlocked = false
@@ -221,6 +222,11 @@ struct ContentView: View {
 
     private var listLayout: ProfileListLayout {
         ProfileListLayout(rawValue: storedListLayout) ?? .list
+    }
+
+    /// How many tiles the grid layout puts on one row; two unless the user chose three.
+    private var gridColumnCount: Int {
+        storedGridColumnCount == 3 ? 3 : 2
     }
 
     private var visibleProfileIDs: [UUID] {
@@ -2928,10 +2934,10 @@ struct ContentView: View {
             }
         case .grid:
             LazyVGrid(
-                columns: [
-                    GridItem(.flexible(), spacing: 12),
-                    GridItem(.flexible(), spacing: 12)
-                ],
+                columns: Array(
+                    repeating: GridItem(.flexible(), spacing: 12),
+                    count: gridColumnCount
+                ),
                 spacing: 12
             ) {
                 ForEach(profiles, id: \.id) { profile in
@@ -3600,6 +3606,8 @@ struct ContentView: View {
         AccountListOptionsPanel(
             layoutToggleTitle: listLayout.toggleTitle,
             layoutToggleIcon: listLayout.toggleIcon,
+            isGridLayout: listLayout == .grid,
+            gridColumnCount: gridColumnCount,
             isGroupingByWorkspace: isGroupingByWorkspace,
             visibleAccountsWithNoteCount: visibleAccountsWithNoteCount,
             visibleAccountsWithQuotaCount: visibleAccountsWithQuotaCount,
@@ -3612,6 +3620,11 @@ struct ContentView: View {
                 withAnimation(.easeInOut(duration: 0.25)) {
                     storedListLayout = (listLayout == .list ? ProfileListLayout.grid : .list).rawValue
                 }
+                isShowingProfileOptions = false
+            },
+            onSetGridColumnCount: { count in
+                Haptics.buttonTap()
+                storedGridColumnCount = count == 3 ? 3 : 2
                 isShowingProfileOptions = false
             },
             onToggleGrouping: {
