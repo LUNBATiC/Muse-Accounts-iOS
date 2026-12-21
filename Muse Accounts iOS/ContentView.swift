@@ -4209,9 +4209,11 @@ struct ContentView: View {
         }
     }
 
-    /// Looks at what a cloud restore would do and asks the user to confirm
-    /// before any local account is replaced. An automatic restore is only asked
-    /// for when the local list is empty, and it never uploads over the cloud.
+    /// Looks at what a cloud restore would do. A user who just pressed 「从云端拉取」
+    /// on the sync page gets the restore straight away: the confirmation alert
+    /// hangs on the list underneath that sheet, so asking there left the button
+    /// looking broken. An automatic restore still asks, and never uploads over
+    /// the cloud.
     private func requestCloudRestore(isAutomatic: Bool) async -> String {
         guard SyncClient.storedToken() != nil else {
             syncStatusMessage = "未登录"
@@ -4220,10 +4222,9 @@ struct ContentView: View {
         do {
             let remote = try await SyncClient.fetchRemoteData()
             guard let payload = remote.payload, !payload.accounts.isEmpty else {
-                if !isAutomatic {
-                    syncStatusMessage = "云端还没有备份"
-                }
-                return "云端还没有备份"
+                let message = remote.payload == nil ? "云端还没有备份" : "云端备份里没有账号"
+                syncStatusMessage = message
+                return message
             }
             if isAutomatic, lastSyncTimestamp > 0, let remoteDate = remote.updatedAt,
                remoteDate.timeIntervalSince1970 <= lastSyncTimestamp {
@@ -4231,18 +4232,12 @@ struct ContentView: View {
                 syncStatusMessage = message
                 return message
             }
+            if !isAutomatic {
+                return applyCloudRestore(payload, updatedAt: remote.updatedAt)
+            }
             pendingCloudRestore = payload
             pendingCloudRestoreUpdatedAt = remote.updatedAt
-            if SyncScope.isLimited {
-                let cloudIDs = Set(payload.accounts.map(\.id))
-                let kept = store.profiles.filter { !cloudIDs.contains($0.id) }
-                cloudRestoreSummary = "云端有 \(payload.accounts.count) 个账号（只同步了勾选的账号），本地有 \(store.profileCount) 个账号；没勾选同步的 \(kept.count) 个账号会保留在本机。"
-            } else {
-                let localOnly = store.profiles.filter { local in
-                    !payload.accounts.contains { $0.name == local.name && $0.group == local.group }
-                }.count
-                cloudRestoreSummary = "云端有 \(payload.accounts.count) 个账号，本地有 \(store.profileCount) 个账号；本地有而云端没有的 \(localOnly) 个账号会被替换掉。"
-            }
+            cloudRestoreSummary = cloudRestoreSummaryText(for: payload)
             isShowingCloudRestoreConfirm = true
             syncStatusMessage = "请确认是否从云端恢复 \(payload.accounts.count) 个账号"
             return syncStatusMessage
@@ -4253,11 +4248,23 @@ struct ContentView: View {
         }
     }
 
-    /// Replaces the local accounts with the cloud backup after confirmation,
-    /// keeping a copy of the current list first so it can be recovered by hand.
-    private func confirmCloudRestore() {
-        guard let payload = pendingCloudRestore else { return }
-        pendingCloudRestore = nil
+    /// What replacing the local list with this cloud copy would cost.
+    private func cloudRestoreSummaryText(for payload: SyncClient.Payload) -> String {
+        if SyncScope.isLimited {
+            let cloudIDs = Set(payload.accounts.map(\.id))
+            let kept = store.profiles.filter { !cloudIDs.contains($0.id) }
+            return "云端有 \(payload.accounts.count) 个账号（只同步了勾选的账号），本地有 \(store.profileCount) 个账号；没勾选同步的 \(kept.count) 个账号会保留在本机。"
+        }
+        let localOnly = store.profiles.filter { local in
+            !payload.accounts.contains { $0.name == local.name && $0.group == local.group }
+        }.count
+        return "云端有 \(payload.accounts.count) 个账号，本地有 \(store.profileCount) 个账号；本地有而云端没有的 \(localOnly) 个账号会被替换掉。"
+    }
+
+    /// The restore itself. Says how many accounts came back and how many of
+    /// them are archived, so a restore that lands in 「已归档」 is not a mystery.
+    @discardableResult
+    private func applyCloudRestore(_ payload: SyncClient.Payload, updatedAt: Date?) -> String {
         store.backUpBeforeRestore()
         // 只同步了部分账号时，没勾选的那些是本机独有的，恢复时不能一起丢掉。
         if SyncScope.isLimited {
@@ -4270,12 +4277,22 @@ struct ContentView: View {
         if let settings = payload.settings {
             applyImportedSettings(settings)
         }
-        lastSyncTimestamp = pendingCloudRestoreUpdatedAt?.timeIntervalSince1970 ?? Date().timeIntervalSince1970
+        lastSyncTimestamp = updatedAt?.timeIntervalSince1970 ?? Date().timeIntervalSince1970
         lastKnownProfileCount = store.profileCount
         let archivedCount = store.profiles.filter(\.isArchived).count
-        syncStatusMessage = archivedCount > 0
-            ? "已同步 \(syncTimeText())，其中 \(archivedCount) 个已归档"
-            : "已同步 \(syncTimeText())"
+        let message = archivedCount > 0
+            ? "已从云端恢复 \(store.profileCount) 个账号，其中 \(archivedCount) 个在「已归档」里"
+            : "已从云端恢复 \(store.profileCount) 个账号"
+        syncStatusMessage = message
+        return message
+    }
+
+    /// Replaces the local accounts with the cloud backup after confirmation,
+    /// keeping a copy of the current list first so it can be recovered by hand.
+    private func confirmCloudRestore() {
+        guard let payload = pendingCloudRestore else { return }
+        pendingCloudRestore = nil
+        _ = applyCloudRestore(payload, updatedAt: pendingCloudRestoreUpdatedAt)
     }
 
     private func downloadFromSync() async -> String {

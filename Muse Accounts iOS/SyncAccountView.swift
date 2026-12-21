@@ -13,6 +13,8 @@ struct SyncAccountView: View {
     @State private var statusMessage = ""
     @State private var isWorking = false
     @State private var hasVaultPassphrase = SyncVault.hasPassphrase
+    @State private var cloudSummary = ""
+    @State private var isLoadingCloudSummary = false
     @State private var isShowingVaultPassphrase = false
     @State private var isReplacingVaultPassphrase = false
     @AppStorage("muse-accounts:ios:sync-message-previews:v1") private var syncsMessagePreviews = true
@@ -29,11 +31,22 @@ struct SyncAccountView: View {
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
                         }
+                        // 云端到底存了什么，一眼就能看到，不必猜。
+                        if isLoadingCloudSummary {
+                            Text("正在查看云端备份…")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        } else if !cloudSummary.isEmpty {
+                            Text(cloudSummary)
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
                         Button {
                             Task {
                                 isWorking = true
                                 statusMessage = await onUpload()
                                 isWorking = false
+                                await refreshCloudSummary()
                             }
                         } label: {
                             Label("立即上传到云端", systemImage: "icloud.and.arrow.up")
@@ -44,11 +57,18 @@ struct SyncAccountView: View {
                                 isWorking = true
                                 statusMessage = await onDownload()
                                 isWorking = false
+                                await refreshCloudSummary()
                             }
                         } label: {
                             Label("从云端拉取", systemImage: "icloud.and.arrow.down")
                         }
                         .disabled(isWorking)
+                        Button {
+                            Task { await refreshCloudSummary() }
+                        } label: {
+                            Label("查看云端备份", systemImage: "arrow.clockwise.icloud")
+                        }
+                        .disabled(isLoadingCloudSummary)
                     }
                 } else {
                     Section("登录云同步") {
@@ -158,6 +178,9 @@ struct SyncAccountView: View {
                 loggedInEmail = SyncClient.storedEmail()
                 hasVaultPassphrase = SyncVault.hasPassphrase
             }
+            .task {
+                await refreshCloudSummary()
+            }
             .sheet(isPresented: $isShowingVaultPassphrase) {
                 SyncVaultPassphraseView(isReplacing: isReplacingVaultPassphrase) {
                     hasVaultPassphrase = SyncVault.hasPassphrase
@@ -170,6 +193,34 @@ struct SyncAccountView: View {
                 }
             }
         }
+    }
+
+    /// 云端备份的现状：有几个账号、什么时候写的，或者哪一步没走通。
+    private func refreshCloudSummary() async {
+        guard SyncClient.storedToken() != nil else {
+            cloudSummary = ""
+            return
+        }
+        isLoadingCloudSummary = true
+        defer { isLoadingCloudSummary = false }
+        do {
+            let remote = try await SyncClient.fetchRemoteData()
+            guard let payload = remote.payload else {
+                cloudSummary = "云端还没有备份，点「立即上传到云端」会写入一份"
+                return
+            }
+            let when = remote.updatedAt.map { "，" + Self.relativeText($0) + "上传" } ?? ""
+            cloudSummary = "云端备份：\(payload.accounts.count) 个账号\(when)"
+        } catch {
+            cloudSummary = "读取云端备份失败：\(error.localizedDescription)"
+        }
+    }
+
+    private static func relativeText(_ date: Date) -> String {
+        let formatter = RelativeDateTimeFormatter()
+        formatter.locale = Locale(identifier: "zh_Hans_CN")
+        formatter.unitsStyle = .short
+        return formatter.localizedString(for: date, relativeTo: Date())
     }
 
     /// 同步范围的短说明，跟着勾选实时变化。
