@@ -32,7 +32,7 @@ struct ContentView: View {
     @AppStorage("muse-accounts:ios:last-opened-filter:v1") private var storedLastOpenedFilter = ProfileLastOpenedFilter.all.rawValue
     @AppStorage("muse-accounts:ios:last-visited-filter:v1") private var storedLastVisitedFilter = ProfileLastVisitedFilter.all.rawValue
     @AppStorage("muse-accounts:ios:visited-pages-filter:v1") private var storedVisitedPagesFilter = ProfileVisitedPagesFilter.all.rawValue
-    @State private var searchText = ""
+    @AppStorage("muse-accounts:ios:list-search-text:v1") private var searchText = ""
     @State private var noteFilter = ProfileNoteFilter.all
     @State private var quotaFilter = ProfileQuotaFilter.all
     @State private var quotaRangeFilter = ProfileQuotaRangeFilter.all
