@@ -131,9 +131,9 @@
 		</dict>
 	</dict>
 	<key>CFBundleShortVersionString</key>
-	<string>1.12.24</string>
+	<string>1.12.25</string>
 	<key>CFBundleVersion</key>
-	<string>384</string>
+	<string>385</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

@@ -3881,6 +3881,22 @@ struct ContentView: View {
         }
     }
 
+    /// 只把该账号已保存的用量文字和更新时间以纯文本分享出去，
+    /// 不改动账号、资料、设置、预览、最近访问或 Muse 会话。
+    private func shareQuota(for profile: MuseProfile) {
+        let quota = profile.quotaText?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !quota.isEmpty else { return }
+        let flattened = quota
+            .replacingOccurrences(of: "\r\n", with: " ")
+            .replacingOccurrences(of: "\r", with: " ")
+            .replacingOccurrences(of: "\n", with: " ")
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd HH:mm"
+        let updated = profile.quotaUpdatedAt.map { formatter.string(from: $0) } ?? "未知"
+        shareSummaryText = "\(profile.name)｜\(flattened)｜\(updated)"
+        isShowingShareSheet = true
+    }
+
     @ViewBuilder
     private func profileActionMenuItems(_ profile: MuseProfile) -> some View {
         Button {
@@ -3930,6 +3946,13 @@ struct ContentView: View {
             Label("刷新用量", systemImage: "arrow.clockwise")
         }
         .disabled(!profile.isMuseSite)
+        Button {
+            Haptics.buttonTap()
+            shareQuota(for: profile)
+        } label: {
+            Label("分享用量", systemImage: "square.and.arrow.up")
+        }
+        .disabled(!hasSavedQuota(profile))
         Button(role: .destructive) {
             Haptics.buttonTap()
             profileToClearQuota = profile
