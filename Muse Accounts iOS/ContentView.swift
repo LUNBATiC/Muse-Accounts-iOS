@@ -1724,218 +1724,66 @@ struct ContentView: View {
                 }
     }
 
-    /// 顶部区域：搜索框（点放大镜后出现）、总览条、编组标签条和筛选胶囊条。
+    /// 顶部区域只保留搜索框（点放大镜后出现）和真正筛选时的一行简短提示，
+    /// 编组、筛选、需登录、消息与同步都收进导航栏的菜单里，主界面保持干净。
     private var listTopChrome: some View {
         VStack(spacing: 0) {
             if isSearching {
                 searchBar
-            }
-            if store.profiles.isEmpty {
-                groupChipsRow
-            } else {
-                AppOverviewBar(
-                    totalCount: scopedAccountCount,
-                    needsReLoginCount: needsReLoginCount,
-                    newMessageCount: newMessageAccountCount,
-                    previewCount: visiblePreviewCount,
-                    isSyncOK: syncStatusMessage.isEmpty,
-                    syncText: lastSyncTimestamp > 0
-                        ? "同步 \(syncTimeText(lastSyncTimestamp))"
-                        : (syncStatusMessage.isEmpty ? "尚未同步" : syncStatusMessage),
-                    onTapNeedsLogin: {
-                        needsReLoginOnly = true
-                        newMessagesOnly = false
-                    },
-                    onOpenNeedsLogin: { openNeedsReLoginAccounts() },
-                    onCloseNeedsLogin: { closeNeedsReLoginPages() },
-                    hasOpenNeedsReLoginPages: !openNeedsReLoginPageIDs.isEmpty,
-                    onRecheckNeedsLogin: { recheckNeedsReLoginAccounts() },
-                    isRecheckingNeedsLogin: isRecheckingNeedsLogin,
-                    recheckProgress: recheckLoginDoneCount,
-                    recheckTotal: recheckLoginTotalCount,
-                    onTapMessages: {
-                        markInboxSeen()
-                        isShowingInbox = true
-                    },
-                    onTapSync: { isShowingSyncSheet = true }
-                )
-                groupChipsRow
-                archivedBanner
-                filterPillsRow
+            } else if hasActiveFilters {
+                activeFiltersSummary
             }
         }
     }
 
-    /// 归档的账号默认不在列表里，所以这里固定给一个入口：平时显示有多少个已归档，
-    /// 正在看已归档时可以直接把它们全部恢复回来。
-    @ViewBuilder
-    private var archivedBanner: some View {
-        if !archivedProfiles.isEmpty {
-            if archivedFilter == .archived {
-                HStack(spacing: 8) {
-                    Image(systemName: "archivebox.fill")
-                        .foregroundStyle(.secondary)
-                    Text("正在查看 \(archivedProfiles.count) 个已归档账号")
+    /// 筛选生效时的一行提示：点按打开筛选页，右侧可直接清除全部筛选。
+    private var activeFiltersSummary: some View {
+        HStack(spacing: 8) {
+            Button {
+                Haptics.selectionChanged()
+                isShowingFilterSheet = true
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "line.3.horizontal.decrease.circle.fill")
+                        .font(.system(size: 13, weight: .semibold))
+                    Text("已筛选 \(activeFilterCount) 项 · 显示 \(visibleProfiles.count) 个")
+                        .font(.system(size: AppDesignTokens.captionSize, weight: .medium))
                         .lineLimit(1)
-                    Spacer(minLength: 6)
-                    Button {
-                        Haptics.buttonTap()
-                        isShowingUnarchiveAllConfirmation = true
-                    } label: {
-                        Text("恢复全部")
-                            .fontWeight(.semibold)
-                            .foregroundStyle(AppTint.activeColor)
-                    }
-                    .buttonStyle(.plain)
                 }
-                .font(.footnote)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .floatingCapsule()
-                .padding(.horizontal, AppDesignTokens.horizontalPadding)
-                .padding(.top, 2)
-                .padding(.bottom, 6)
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel("正在查看 \(archivedProfiles.count) 个已归档账号，可以恢复全部")
-            } else {
-                Button {
-                    Haptics.selectionChanged()
-                    storedArchivedFilter = ProfileArchivedFilter.archived.rawValue
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "archivebox")
-                            .foregroundStyle(.secondary)
-                        Text("\(archivedProfiles.count) 个账号在「已归档」")
-                            .lineLimit(1)
-                        Spacer(minLength: 6)
-                        Text("查看")
-                            .fontWeight(.semibold)
-                            .foregroundStyle(AppTint.activeColor)
-                    }
-                    .font(.footnote)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .floatingCapsule()
-                }
-                .buttonStyle(.plain)
-                .padding(.horizontal, AppDesignTokens.horizontalPadding)
-                .padding(.top, 2)
-                .padding(.bottom, 6)
-                .accessibilityLabel("\(archivedProfiles.count) 个账号已归档，点按查看")
+                .foregroundStyle(AppTint.activeColor)
+                .contentShape(Rectangle())
             }
-        }
-    }
+            .buttonStyle(.plain)
+            .accessibilityLabel("已启用 \(activeFilterCount) 项筛选，当前显示 \(visibleProfiles.count) 个账号，点按查看筛选")
 
-    /// 编组横滑标签条：全部加各个编组，选中态用主题色。
-    private var groupChipsRow: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                groupChip(title: "全部", value: "", count: scopedAccountCount, isActive: selectedGroup == nil)
-                ForEach(groups, id: \.self) { group in
-                    groupChip(
-                        title: group,
-                        value: group,
-                        count: workspaceCount(group),
-                        isActive: selectedGroup == group
-                    )
-                }
-            }
-            .padding(.horizontal, AppDesignTokens.horizontalPadding)
-            .padding(.vertical, 4)
-        }
-    }
+            Spacer(minLength: 6)
 
-    private func groupChip(title: String, value: String, count: Int, isActive: Bool) -> some View {
-        Button {
-            Haptics.selectionChanged()
-            storedSelectedGroup = value
-        } label: {
-            HStack(spacing: 5) {
-                Text(title)
+            Button {
+                resetAllFilters()
+            } label: {
+                Text("清除")
                     .font(.system(size: AppDesignTokens.captionSize, weight: .semibold))
-                    .lineLimit(1)
-                Text("\(count)")
-                    .font(.system(size: 10, weight: .bold).monospacedDigit())
-                    .foregroundStyle(isActive ? Color.white.opacity(0.85) : Color.secondary)
+                    .foregroundStyle(.secondary)
+                    .contentShape(Rectangle())
             }
-            .foregroundStyle(isActive ? Color.white : Color.white.opacity(0.76))
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
-            .background {
-                Capsule().fill(isActive ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(Color.white.opacity(0.10)))
-            }
-            .overlay {
-                Capsule().strokeBorder(
-                    isActive ? Color.accentColor.opacity(0.85) : Color.white.opacity(0.18),
-                    lineWidth: 0.5
-                )
-            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("清除全部筛选")
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("\(title)，\(count) 个账号")
-        .accessibilityAddTraits(isActive ? .isSelected : [])
+        .padding(.horizontal, AppDesignTokens.horizontalPadding)
+        .padding(.vertical, 6)
     }
 
-    /// 筛选胶囊条：收藏、置顶、需登录、有新消息和更多筛选。
-    private var filterPillsRow: some View {
-        let activeCount = extraActiveFilterCount
-        return AppFilterPillBar(
-            chips: [
-                AppFilterChip(kind: .all, title: "全部", isActive: !hasActiveFilters),
-                AppFilterChip(
-                    kind: .favorites,
-                    title: "收藏",
-                    isActive: favoriteFilter == .favorites,
-                    badge: store.profiles.filter(\.isFavorite).count
-                ),
-                AppFilterChip(
-                    kind: .pinned,
-                    title: "置顶",
-                    isActive: pinnedFilter == .pinned,
-                    badge: store.profiles.filter { $0.pinnedAt != nil }.count
-                ),
-                AppFilterChip(
-                    kind: .needsReLogin,
-                    title: "需登录",
-                    isActive: needsReLoginOnly,
-                    badge: needsReLoginCount
-                ),
-                AppFilterChip(
-                    kind: .newMessages,
-                    title: "有新消息",
-                    isActive: newMessagesOnly,
-                    badge: newMessageAccountCount
-                ),
-                AppFilterChip(kind: .more, title: "更多筛选", isActive: activeCount > 0)
-            ],
-            activeFilterCount: activeCount,
-            onSelect: { kind in
-                switch kind {
-                case .all:
-                    resetAllFilters()
-                case .favorites:
-                    storedFavoriteFilter = favoriteFilter == .favorites
-                        ? ProfileFavoriteFilter.all.rawValue
-                        : ProfileFavoriteFilter.favorites.rawValue
-                case .pinned:
-                    storedPinnedFilter = pinnedFilter == .pinned
-                        ? ProfilePinnedFilter.all.rawValue
-                        : ProfilePinnedFilter.pinned.rawValue
-                case .needsReLogin:
-                    needsReLoginOnly.toggle()
-                    if needsReLoginOnly { newMessagesOnly = false }
-                case .newMessages:
-                    newMessagesOnly.toggle()
-                    if newMessagesOnly { needsReLoginOnly = false }
-                case .more:
-                    isShowingFilterSheet = true
-                }
-            },
-            onClearAll: { resetAllFilters() }
-        )
+    /// 当前生效的全部筛选数量，包括快捷筛选项。
+    private var activeFilterCount: Int {
+        var count = extraActiveFilterCount
+        if favoriteFilter == .favorites { count += 1 }
+        if pinnedFilter == .pinned { count += 1 }
+        if needsReLoginOnly { count += 1 }
+        if newMessagesOnly { count += 1 }
+        return count
     }
 
-    /// 除了胶囊上已有的四项外，还在生效的筛选数量。
+    /// 除了这两处快捷入口外，还在生效的筛选数量。
     private var extraActiveFilterCount: Int {
         var count = 0
         if archivedFilter != .active { count += 1 }
@@ -1995,6 +1843,14 @@ struct ContentView: View {
                         Label("取消查看" + title, systemImage: "archivebox.fill")
                     } else {
                         Label(title, systemImage: "archivebox")
+                    }
+                }
+                if archivedFilter == .archived {
+                    Button {
+                        Haptics.buttonTap()
+                        isShowingUnarchiveAllConfirmation = true
+                    } label: {
+                        Label("恢复全部已归档账号", systemImage: "arrow.uturn.backward")
                     }
                 }
             }
@@ -3561,6 +3417,13 @@ struct ContentView: View {
             isGroupingByWorkspace: isGroupingByWorkspace,
             areAllWorkspaceSectionsCollapsed: areAllWorkspaceSectionsCollapsed,
             canToggleWorkspaceSections: !workspaceSectionNames.isEmpty,
+            activeFilterCount: activeFilterCount,
+            newMessageCount: newMessageAccountCount,
+            needsReLoginCount: needsReLoginCount,
+            hasOpenNeedsReLoginPages: !openNeedsReLoginPageIDs.isEmpty,
+            isRecheckingNeedsLogin: isRecheckingNeedsLogin,
+            recheckProgress: recheckLoginDoneCount,
+            recheckTotal: recheckLoginTotalCount,
             onToggleLayout: {
                 Haptics.buttonTap()
                 withAnimation(.easeInOut(duration: 0.25)) {
@@ -3591,7 +3454,29 @@ struct ContentView: View {
             onOpenListSettings: {
                 Haptics.buttonTap()
                 isShowingSettings = true
-            }
+            },
+            onOpenFilters: {
+                Haptics.buttonTap()
+                isShowingFilterSheet = true
+            },
+            onClearFilters: { resetAllFilters() },
+            onOpenMessages: {
+                Haptics.buttonTap()
+                markInboxSeen()
+                isShowingInbox = true
+            },
+            onOpenSync: {
+                Haptics.buttonTap()
+                isShowingSyncSheet = true
+            },
+            onShowNeedsReLogin: {
+                Haptics.selectionChanged()
+                needsReLoginOnly = true
+                newMessagesOnly = false
+            },
+            onOpenNeedsReLogin: { openNeedsReLoginAccounts() },
+            onCloseNeedsReLoginPages: { closeNeedsReLoginPages() },
+            onRecheckNeedsReLogin: { recheckNeedsReLoginAccounts() }
         )
     }
 
