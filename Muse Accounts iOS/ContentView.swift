@@ -577,6 +577,14 @@ struct ContentView: View {
         return preview.range(of: query, options: options) != nil
     }
 
+    /// The saved quota／usage line is searched exactly as it is kept on the account;
+    /// accounts without a quota record simply don't match through it.
+    private func matchesQuotaText(_ profile: MuseProfile, query: String) -> Bool {
+        guard let quota = profile.quotaText else { return false }
+        let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]
+        return quota.range(of: query, options: options) != nil
+    }
+
     /// Saved visited page titles and addresses are searched exactly as they are
     /// kept in the account's 最近访问 list.
     private func matchesVisitedPages(_ profile: MuseProfile, query: String) -> Bool {
@@ -661,6 +669,7 @@ struct ContentView: View {
                     && (query.isEmpty
                         || profile.matchesSearch(query)
                         || matchesCachedMessagePreview(profile, query: query)
+                        || matchesQuotaText(profile, query: query)
                         || matchesVisitedPages(profile, query: query))
             }
             .sorted { first, second in
