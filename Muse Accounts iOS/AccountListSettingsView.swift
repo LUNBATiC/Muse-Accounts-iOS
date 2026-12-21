@@ -190,6 +190,33 @@ struct AccountListSettingsView: View {
         .joined(separator: "\n")
     }
 
+    /// Accounts that currently have a saved quota／usage line.
+    private var accountsWithQuotaCount: Int {
+        accountProfiles.filter { profile in
+            let quota = profile.quotaText?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return !quota.isEmpty
+        }.count
+    }
+
+    /// Every account's saved quota／usage line and update time, one line per account:
+    /// the account name first, then the quota and when it was updated. Line breaks
+    /// are flattened, and accounts without a quota line are left out.
+    private var allQuotaText: String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd HH:mm"
+        return accountProfiles.compactMap { profile -> String? in
+            let quota = profile.quotaText?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            guard !quota.isEmpty else { return nil }
+            let flattened = quota
+                .replacingOccurrences(of: "\r\n", with: " ")
+                .replacingOccurrences(of: "\r", with: " ")
+                .replacingOccurrences(of: "\n", with: " ")
+            let updated = profile.quotaUpdatedAt.map { formatter.string(from: $0) } ?? "未知"
+            return "\(profile.name)｜\(flattened)｜\(updated)"
+        }
+        .joined(separator: "\n")
+    }
+
     /// Accounts that currently hold a cached latest message, across every saved account.
     private var accountsWithCachedPreview: Int {
         accountProfiles.filter { $0.latestMessagePreview != nil }.count
@@ -296,6 +323,15 @@ struct AccountListSettingsView: View {
                         Label("导出全部账号备注", systemImage: "square.and.arrow.up")
                     }
                     .disabled(accountsWithNoteCount == 0)
+                    Button {
+                        Haptics.buttonTap()
+                        exportDocument = VisitedPagesTextDocument(text: allQuotaText)
+                        exportFilename = "Muse-Accounts-全部账号用量"
+                        isExporting = true
+                    } label: {
+                        Label("导出全部账号用量", systemImage: "square.and.arrow.up")
+                    }
+                    .disabled(accountsWithQuotaCount == 0)
                     Button {
                         Haptics.buttonTap()
                         isImportingNotes = true
