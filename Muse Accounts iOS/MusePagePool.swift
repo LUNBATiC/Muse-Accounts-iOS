@@ -120,6 +120,14 @@ final class MusePage {
         edgePan.delegate = coordinator
         webView.addGestureRecognizer(edgePan)
 
+        let forwardEdgePan = UIScreenEdgePanGestureRecognizer(
+            target: coordinator,
+            action: #selector(MuseWebView.Coordinator.handleForwardEdgePan(_:))
+        )
+        forwardEdgePan.edges = .right
+        forwardEdgePan.delegate = coordinator
+        webView.addGestureRecognizer(forwardEdgePan)
+
         coordinator.observeProgress(of: webView)
         controls.attach(webView)
         controls.fallbackURL = URL(string: siteAddress) ?? MuseWebView.homeURL

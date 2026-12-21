@@ -369,9 +369,20 @@ struct MuseWebView: UIViewRepresentable {
             // account for the list, so browsing never strands the user in the page.
             if !isDoubleSwipe, let webView = gesture.view as? WKWebView, webView.canGoBack {
                 webView.goBack()
+                Haptics.selectionChanged()
             } else {
                 page?.onBack?()
             }
+        }
+
+        /// 从右边缘往左滑页面前进一页，并给出和返回一样的轻微震动反馈。
+        @objc func handleForwardEdgePan(_ gesture: UIScreenEdgePanGestureRecognizer) {
+            guard gesture.state == .ended else { return }
+            let translation = gesture.translation(in: gesture.view)
+            guard translation.x < -60 else { return }
+            guard let webView = gesture.view as? WKWebView, webView.canGoForward else { return }
+            webView.goForward()
+            Haptics.selectionChanged()
         }
 
         /// The edge gesture keeps working alongside the page's own scrolling and
