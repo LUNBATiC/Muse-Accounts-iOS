@@ -133,6 +133,7 @@ struct AppOverviewBar: View {
     let isSyncOK: Bool
     let syncText: String
     let onTapNeedsLogin: () -> Void
+    let onOpenNeedsLogin: () -> Void
     let onTapMessages: () -> Void
     let onTapSync: () -> Void
 
@@ -143,17 +144,46 @@ struct AppOverviewBar: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
 
-            Button(action: onTapNeedsLogin) {
-                overviewChip(
-                    title: "需登录 \(needsReLoginCount)",
-                    icon: "person.crop.circle.badge.exclamationmark",
-                    highlighted: needsReLoginCount > 0,
-                    tint: .orange
+            HStack(spacing: 4) {
+                Button(action: onTapNeedsLogin) {
+                    overviewChip(
+                        title: "需登录 \(needsReLoginCount)",
+                        icon: "person.crop.circle.badge.exclamationmark",
+                        highlighted: needsReLoginCount > 0,
+                        tint: .orange
+                    )
+                }
+                .buttonStyle(.plain)
+                .disabled(needsReLoginCount == 0)
+                .accessibilityLabel("需重新登录 \(needsReLoginCount) 个账号，点按查看")
+
+                Button(action: onOpenNeedsLogin) {
+                    Image(systemName: "arrow.up.forward.app")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(
+                            needsReLoginCount > 0 ? Color.orange : Color.white.opacity(0.4)
+                        )
+                        .frame(width: 26, height: 24)
+                        .background {
+                            Capsule().fill(Color.white.opacity(needsReLoginCount > 0 ? 0.14 : 0.06))
+                        }
+                        .overlay {
+                            Capsule().strokeBorder(
+                                (needsReLoginCount > 0 ? Color.orange : Color.white.opacity(0.18))
+                                    .opacity(needsReLoginCount > 0 ? 0.55 : 1),
+                                lineWidth: 0.5
+                            )
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(needsReLoginCount == 0)
+                .accessibilityLabel(
+                    needsReLoginCount > 0
+                        ? "打开 \(needsReLoginCount) 个需重新登录的账号"
+                        : "没有需要重新登录的账号"
                 )
             }
-            .buttonStyle(.plain)
-            .disabled(needsReLoginCount == 0)
-            .accessibilityLabel("需重新登录 \(needsReLoginCount) 个账号，点按查看")
 
             Button(action: onTapMessages) {
                 overviewChip(

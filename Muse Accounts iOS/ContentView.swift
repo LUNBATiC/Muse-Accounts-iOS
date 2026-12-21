@@ -1486,6 +1486,7 @@ struct ContentView: View {
                         needsReLoginOnly = true
                         newMessagesOnly = false
                     },
+                    onOpenNeedsLogin: { openNeedsReLoginAccounts() },
                     onTapMessages: {
                         markInboxSeen()
                         isShowingInbox = true
@@ -5212,6 +5213,21 @@ extension ContentView {
         case .showAccounts, .none:
             break
         }
+    }
+
+    /// 打开当前所有被标记为需重新登录的账号：每个账号用自己的网页会话各自加载，
+    /// 账号资料、收藏、归档、预览、最近访问和已保存的会话都不动，只更新最近打开时间。
+    private func openNeedsReLoginAccounts() {
+        let profiles = store.profiles.filter { $0.needsReLogin && !$0.isArchived }
+        guard !profiles.isEmpty else { return }
+        Haptics.accountOpened()
+        // 一次打开多个页面，先钉住它们，免得刚打开的页面马上被换出。
+        MusePagePool.shared.pin(Set(profiles.map(\.id)))
+        for profile in profiles {
+            _ = MusePagePool.shared.page(for: profile)
+            store.markOpened(profile.id)
+        }
+        batchFavoriteMessage = "已在各自会话中打开 \(profiles.count) 个需重新登录的账号"
     }
 
     /// Marks the accounts the check found on a sign-in page, and clears the mark on the
