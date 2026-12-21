@@ -3887,11 +3887,11 @@ struct ContentView: View {
         }
     }
 
-    /// 只把该账号已保存的用量文字和更新时间以纯文本分享出去，
-    /// 不改动账号、资料、设置、预览、最近访问或 Muse 会话。
-    private func shareQuota(for profile: MuseProfile) {
+    /// 该账号已保存的用量文字和更新时间，合成一行纯文本；
+    /// 没有用量记录时为 nil。
+    private func quotaRecordText(for profile: MuseProfile) -> String? {
         let quota = profile.quotaText?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        guard !quota.isEmpty else { return }
+        guard !quota.isEmpty else { return nil }
         let flattened = quota
             .replacingOccurrences(of: "\r\n", with: " ")
             .replacingOccurrences(of: "\r", with: " ")
@@ -3899,7 +3899,21 @@ struct ContentView: View {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd HH:mm"
         let updated = profile.quotaUpdatedAt.map { formatter.string(from: $0) } ?? "未知"
-        shareSummaryText = "\(profile.name)｜\(flattened)｜\(updated)"
+        return "\(profile.name)｜\(flattened)｜\(updated)"
+    }
+
+    /// 只把该账号已保存的用量文字和更新时间以纯文本复制到剪贴板，
+    /// 不改动账号、资料、设置、预览、最近访问或 Muse 会话。
+    private func copyQuota(for profile: MuseProfile) {
+        guard let text = quotaRecordText(for: profile) else { return }
+        UIPasteboard.general.string = text
+    }
+
+    /// 只把该账号已保存的用量文字和更新时间以纯文本分享出去，
+    /// 不改动账号、资料、设置、预览、最近访问或 Muse 会话。
+    private func shareQuota(for profile: MuseProfile) {
+        guard let text = quotaRecordText(for: profile) else { return }
+        shareSummaryText = text
         isShowingShareSheet = true
     }
 
@@ -3952,6 +3966,13 @@ struct ContentView: View {
             Label("刷新用量", systemImage: "arrow.clockwise")
         }
         .disabled(!profile.isMuseSite)
+        Button {
+            Haptics.buttonTap()
+            copyQuota(for: profile)
+        } label: {
+            Label("复制用量", systemImage: "doc.on.doc")
+        }
+        .disabled(!hasSavedQuota(profile))
         Button {
             Haptics.buttonTap()
             shareQuota(for: profile)
