@@ -47,6 +47,16 @@ struct ProfileRowContent: View {
                             .foregroundStyle(.orange)
                             .accessibilityLabel("需重新登录")
                     }
+                    if !profile.hasBeenOpened {
+                        Text("未打开")
+                            .font(.system(size: AppDesignTokens.captionSize, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(.quaternary, in: Capsule())
+                            .fixedSize(horizontal: true, vertical: false)
+                            .accessibilityLabel("未打开")
+                    }
                     Spacer(minLength: 4)
                     if let percent = quotaPercent {
                         quotaRing(percent)

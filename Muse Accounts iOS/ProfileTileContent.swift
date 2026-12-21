@@ -130,6 +130,16 @@ struct ProfileTileContent<MenuContent: View>: View {
                         .lineLimit(1)
                         .multilineTextAlignment(.center)
 
+                    if !profile.hasBeenOpened {
+                        Text("未打开")
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(.quaternary, in: Capsule())
+                            .accessibilityLabel("未打开")
+                    }
+
                     ProfileTileNoteLine(
                         profile: profile,
                         isExpanded: isNoteExpanded,
