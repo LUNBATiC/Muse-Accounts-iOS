@@ -81,6 +81,10 @@ struct ContentView: View {
     @State private var batchFavoriteMessage: String?
     /// 为需重新登录账号打开的页面，关闭时按这份名单释放它们。
     @State private var openedNeedsReLoginIDs: Set<UUID> = []
+    /// 正在逐个重新检查需重新登录的账号时的进度。
+    @State private var isRecheckingNeedsLogin = false
+    @State private var recheckLoginDoneCount = 0
+    @State private var recheckLoginTotalCount = 0
     @State private var undoDeletedProfiles: [MuseProfile]?
     @State private var undoNoticeMessage: String?
     @State private var undoNoticeToken: UUID?
@@ -1495,6 +1499,10 @@ struct ContentView: View {
                     onOpenNeedsLogin: { openNeedsReLoginAccounts() },
                     onCloseNeedsLogin: { closeNeedsReLoginPages() },
                     hasOpenNeedsReLoginPages: !openNeedsReLoginPageIDs.isEmpty,
+                    onRecheckNeedsLogin: { recheckNeedsReLoginAccounts() },
+                    isRecheckingNeedsLogin: isRecheckingNeedsLogin,
+                    recheckProgress: recheckLoginDoneCount,
+                    recheckTotal: recheckLoginTotalCount,
                     onTapMessages: {
                         markInboxSeen()
                         isShowingInbox = true
@@ -5260,6 +5268,48 @@ extension ContentView {
             MusePagePool.shared.evict(profileID)
         }
         batchFavoriteMessage = "已关闭 \(ids.count) 个需登录页面"
+    }
+
+    /// 只重新检查当前被标记为需重新登录的账号：依次打开它们的起始页看看是否
+    /// 仍停在登录页，检查时显示进度，并按结果更新标记、数量和提示。不清除任何
+    /// 账号已保存的会话，也不改动账号资料、预览和最近访问。
+    private func recheckNeedsReLoginAccounts() {
+        guard !isRecheckingNeedsLogin else { return }
+        let profiles = store.profiles.filter { $0.needsReLogin && !$0.isArchived }
+        guard !profiles.isEmpty else { return }
+        Haptics.buttonTap()
+        isRecheckingNeedsLogin = true
+        recheckLoginTotalCount = profiles.count
+        recheckLoginDoneCount = 0
+        Task { @MainActor in
+            var stillNeeding = 0
+            var cleared = 0
+            for profile in profiles {
+                let outcome = await SessionHealthChecker.shared.check(profile)
+                recheckLoginDoneCount += 1
+                guard let current = store.profile(with: profile.id) else { continue }
+                if current.needsReLogin != outcome.needsReLogin {
+                    store.setNeedsReLogin(
+                        outcome.profileID,
+                        outcome.needsReLogin,
+                        loginPageAddress: outcome.loginPageAddress
+                    )
+                } else if outcome.needsReLogin,
+                          let address = outcome.loginPageAddress,
+                          current.loginPageAddress != address {
+                    store.setNeedsReLogin(outcome.profileID, true, loginPageAddress: address)
+                }
+                if outcome.needsReLogin {
+                    stillNeeding += 1
+                } else {
+                    cleared += 1
+                }
+            }
+            isRecheckingNeedsLogin = false
+            batchFavoriteMessage = cleared > 0
+                ? "重新检查完成：\(stillNeeding) 个仍需重新登录，\(cleared) 个已正常"
+                : "重新检查完成：\(stillNeeding) 个账号仍需重新登录"
+        }
     }
 
     /// Marks the accounts the check found on a sign-in page, and clears the mark on the
