@@ -176,13 +176,33 @@ struct ProfileRowContent: View {
                 }
             }
             .frame(height: 4)
-            Text(text)
-                .font(.system(size: AppDesignTokens.timestampSize))
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
-                .minimumScaleFactor(0.85)
-                .accessibilityLabel("额度：\(text)")
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(text)
+                    .font(.system(size: AppDesignTokens.timestampSize))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.85)
+                    .accessibilityLabel("额度：\(text)")
+                if let updated = quotaUpdatedTime {
+                    Text("更新 \(updated)")
+                        .font(.system(size: AppDesignTokens.timestampSize))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .accessibilityLabel("用量更新：\(updated)")
+                }
+            }
         }
+    }
+
+    /// 用量行旁的更新时间，只在同时有用量文字和更新时间时显示。
+    private var quotaUpdatedTime: String? {
+        guard let text = profile.quotaText?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !text.isEmpty,
+              let updatedAt = profile.quotaUpdatedAt else { return nil }
+        let formatter = RelativeDateTimeFormatter()
+        formatter.unitsStyle = .short
+        return formatter.localizedString(for: updatedAt, relativeTo: Date())
     }
 
     // MARK: 时间行

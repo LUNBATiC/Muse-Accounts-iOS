@@ -156,12 +156,22 @@ struct ProfileTileContent<MenuContent: View>: View {
                     }
 
                     if let quotaText = profile.quotaText {
-                        Label(quotaText, systemImage: "gauge.with.dots.needle.33percent")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .multilineTextAlignment(.center)
-                            .accessibilityLabel("额度：\(quotaText)")
+                        HStack(spacing: 4) {
+                            Label(quotaText, systemImage: "gauge.with.dots.needle.33percent")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .multilineTextAlignment(.center)
+                                .accessibilityLabel("额度：\(quotaText)")
+                            if let updatedAt = profile.quotaUpdatedAt,
+                               !quotaText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                Text("更新 \(updatedAt, style: .relative)")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
+                            }
+                        }
                     }
 
                     ProfilePreviewLine(
