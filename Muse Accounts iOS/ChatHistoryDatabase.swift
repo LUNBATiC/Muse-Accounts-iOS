@@ -324,6 +324,68 @@ final class ChatHistoryDatabase {
         return Int(sqlite3_changes(db))
     }
 
+    /// 只删掉这个账号这一段对话里比保留条数更早的多余消息，保留最近的 limit 条；
+    /// 其他账号、其他对话和已经保存的附件文件都不动。
+    @discardableResult
+    func trimDirectMessages(profileID: UUID, threadKey: String, keeping limit: Int) -> Int {
+        trimDirectMessages(profileIDText: profileID.uuidString, threadKey: threadKey, keeping: limit)
+    }
+
+    /// 只删掉每个账号每条对话里比保留条数更早的多余消息，各自保留最近的 limit 条。
+    @discardableResult
+    func trimDirectMessages(keeping limit: Int) -> Int {
+        guard db != nil, limit > 0 else { return 0 }
+        var scopes: [(profileID: String, threadKey: String)] = []
+        prepare("""
+        SELECT DISTINCT profile_id, thread_key FROM direct_messages
+        """) { statement in
+            while step(statement) {
+                if let profileID = columnText(statement, 0),
+                   let threadKey = columnText(statement, 1) {
+                    scopes.append((profileID: profileID, threadKey: threadKey))
+                }
+            }
+        }
+        var deleted = 0
+        for scope in scopes {
+            deleted += trimDirectMessages(
+                profileIDText: scope.profileID,
+                threadKey: scope.threadKey,
+                keeping: limit
+            )
+        }
+        return deleted
+    }
+
+    @discardableResult
+    private func trimDirectMessages(
+        profileIDText: String,
+        threadKey: String,
+        keeping limit: Int
+    ) -> Int {
+        guard db != nil, limit > 0 else { return 0 }
+        var deleted = 0
+        prepare("""
+        DELETE FROM direct_messages
+        WHERE profile_id = ? AND thread_key = ?
+          AND id NOT IN (
+              SELECT id FROM direct_messages
+              WHERE profile_id = ? AND thread_key = ?
+              ORDER BY seq DESC
+              LIMIT ?
+          )
+        """) { statement in
+            bindText(statement, 1, profileIDText)
+            bindText(statement, 2, threadKey)
+            bindText(statement, 3, profileIDText)
+            bindText(statement, 4, threadKey)
+            bindInt(statement, 5, limit)
+            step(statement)
+            deleted = Int(sqlite3_changes(db))
+        }
+        return deleted
+    }
+
     /// 只写变了的那几条：内容和状态都没变时 SQLite 不会真的更新这一行。
     func upsertDirectMessages(
         _ messages: [DirectChatMessage],
@@ -376,6 +438,14 @@ final class ChatHistoryDatabase {
                     step(statement)
                 }
             }
+        }
+        // 存完新消息后只按保留条数清掉更早的多余记录；最近消息、附件文件、资料和会话都不动。
+        if let limit = DirectHistoryRetention.current.limit {
+            trimDirectMessages(
+                profileIDText: profileID.uuidString,
+                threadKey: threadKey,
+                keeping: limit
+            )
         }
     }
 

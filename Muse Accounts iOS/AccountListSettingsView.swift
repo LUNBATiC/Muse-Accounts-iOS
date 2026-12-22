@@ -49,6 +49,9 @@ struct AccountListSettingsView: View {
     @AppStorage("muse-accounts:ios:preview-expiry:v1")
     private var storedPreviewExpiry = PreviewExpiry.never.rawValue
 
+    @AppStorage(DirectHistoryRetention.storageKey)
+    private var storedDirectHistoryRetention = DirectHistoryRetention.all.rawValue
+
     @AppStorage(DefaultNoteTemplate.storageKey)
     private var storedDefaultTemplateID = ""
 
@@ -584,6 +587,7 @@ struct AccountListSettingsView: View {
 
                 messagePreviewSections
                 visitedPagesSection
+                directChatSection
 
                 Section {
                     Button(role: .destructive) {
@@ -684,6 +688,11 @@ struct AccountListSettingsView: View {
                 loadLockBackgroundPhoto(photo) { data in
                     lockBackgroundStore.setBothImages(from: data)
                 }
+            }
+            .onChange(of: storedDirectHistoryRetention) { _, newValue in
+                guard let retention = DirectHistoryRetention(rawValue: newValue),
+                      let limit = retention.limit else { return }
+                ChatHistoryDatabase.shared.trimDirectMessages(keeping: limit)
             }
             .alert("无法设置锁定背景", isPresented: $isShowingLockBackgroundError) {
                 Button("好", role: .cancel) {}
@@ -1133,6 +1142,23 @@ struct AccountListSettingsView: View {
             Text("清除每个账号保存的最近访问页面，账号名称、备注、工作区、收藏、头像、置顶状态、消息预览、最近打开时间和 Muse 会话都会保留。")
             Text("现在有 \(visitedPagesAccountCount) 个账号保存了最近访问页面，一共保存了 \(visitedPagesTotalCount) 个页面。")
             Text("这些页面来自 \(visitedPagesSiteCount) 个网站。")
+        }
+    }
+
+    /// 直连对话本地记录的保留条数。
+    private var directChatSection: some View {
+        Section {
+            Picker(selection: $storedDirectHistoryRetention) {
+                ForEach(DirectHistoryRetention.allCases) { option in
+                    Text(option.title).tag(option.rawValue)
+                }
+            } label: {
+                Label("保留条数", systemImage: "bubble.left.and.bubble.right")
+            }
+        } header: {
+            Text("直连对话")
+        } footer: {
+            Text("选择后只清理每个账号较早的多余本地对话记录，保留最近的消息、已保存的附件文件、账号资料与 Muse 会话；没有记录时不会改动。")
         }
     }
 
