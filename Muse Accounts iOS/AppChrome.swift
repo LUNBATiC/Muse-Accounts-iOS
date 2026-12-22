@@ -53,6 +53,7 @@ enum AppShellTab: String, CaseIterable, Identifiable {
 struct AppBottomNavBar: View {
     let selection: AppShellTab
     let tint: Color
+    var unreadMessageCount: Int = 0
     let onSelect: (AppShellTab) -> Void
 
     /// 每次点按都让对应图标弹一下，选中切换时图标、文字与缩放一起弹回。
@@ -77,6 +78,20 @@ struct AppBottomNavBar: View {
                                     options: .nonRepeating,
                                     value: tapCounts[tab, default: 0]
                                 )
+                                .overlay(alignment: .topTrailing) {
+                                    if tab == .messages, unreadMessageCount > 0 {
+                                        Text("\(unreadMessageCount)")
+                                            .font(.system(size: 9, weight: .bold))
+                                            .monospacedDigit()
+                                            .foregroundStyle(.white)
+                                            .padding(.horizontal, 5)
+                                            .padding(.vertical, 2)
+                                            .background(Capsule().fill(.red))
+                                            .fixedSize()
+                                            .offset(x: 10, y: -7)
+                                            .accessibilityHidden(true)
+                                    }
+                                }
                             Text(tab.title)
                                 .font(.system(size: 10, weight: isSelected ? .semibold : .medium))
                                 .lineLimit(1)
@@ -90,7 +105,11 @@ struct AppBottomNavBar: View {
                         .animation(.spring(response: 0.36, dampingFraction: 0.60), value: selection)
                     }
                     .buttonStyle(AppPressableButtonStyle())
-                    .accessibilityLabel(tab.title)
+                    .accessibilityLabel(
+                        tab == .messages && unreadMessageCount > 0
+                            ? "\(tab.title)，\(unreadMessageCount) 个未读账号"
+                            : tab.title
+                    )
                     .accessibilityAddTraits(isSelected ? .isSelected : [])
                 }
             }

@@ -175,6 +175,8 @@ struct ContentView: View {
     @AppStorage("muse-accounts:ios:background-intensity:v1") private var backgroundIntensity = 0.5
     @AppStorage("muse-accounts:ios:compact-cards:v1") private var usesCompactCards = false
     @AppStorage("muse-accounts:ios:inbox-seen:v1") private var inboxSeenTimestamp = 0.0
+    @AppStorage("muse-accounts:ios:inbox-read-profiles:v1")
+    private var storedInboxReadTimestamps = "{}"
     @AppStorage("muse-accounts:ios:needs-relogin-only:v1") private var needsReLoginOnly = false
     @AppStorage("muse-accounts:ios:new-messages-only:v1") private var newMessagesOnly = false
     @State private var isShowingFilterSheet = false
@@ -205,6 +207,35 @@ struct ContentView: View {
 
     private var newMessageAccountCount: Int {
         store.profiles.filter { isNewMessage($0) }.count
+    }
+
+    private var inboxReadTimestamps: [String: Double] {
+        guard let data = storedInboxReadTimestamps.data(using: .utf8),
+              let decoded = try? JSONDecoder().decode([String: Double].self, from: data) else {
+            return [:]
+        }
+        return decoded
+    }
+
+    /// 和「信息」页一样的未读判断：过了全局已读时间，也没有被单独标为已读。
+    private var unreadInboxAccountCount: Int {
+        let readTimestamps = inboxReadTimestamps
+        return store.profiles.filter { profile in
+            guard profile.latestMessagePreview != nil,
+                  !profile.isMessagePreviewHidden,
+                  let updatedAt = profile.latestMessagePreviewUpdatedAt else { return false }
+            let readAt = max(inboxSeenTimestamp, readTimestamps[profile.id.uuidString] ?? 0)
+            return updatedAt > Date(timeIntervalSince1970: readAt)
+        }.count
+    }
+
+    /// 只记下这个账号在「信息」里的已读时间，不动其他账号、消息或会话。
+    private func markInboxRead(_ profileID: UUID) {
+        var readTimestamps = inboxReadTimestamps
+        readTimestamps[profileID.uuidString] = Date().timeIntervalSince1970
+        guard let data = try? JSONEncoder().encode(readTimestamps),
+              let text = String(data: data, encoding: .utf8) else { return }
+        storedInboxReadTimestamps = text
     }
 
     private var needsReLoginCount: Int {
@@ -1415,6 +1446,7 @@ struct ContentView: View {
             onOpenAccount: { _ in },
             onOpenDirectChat: { profileID in
                 guard let profile = store.profile(with: profileID) else { return }
+                markInboxRead(profileID)
                 profileForDirectChat = profile
             }
         )
@@ -1431,7 +1463,8 @@ struct ContentView: View {
             if !(shellTab == .accounts && !navigationPath.isEmpty) {
                 AppBottomNavBar(
                     selection: shellTab,
-                    tint: AppTint.activeColor
+                    tint: AppTint.activeColor,
+                    unreadMessageCount: unreadInboxAccountCount
                 ) { tab in
                     switchShellTab(to: tab)
                 }
@@ -2008,6 +2041,9 @@ struct ContentView: View {
             }
             .onChange(of: navigationPath) { previousPath, newPath in
                 LocalNotices.shared.activeProfileID = newPath.last
+                if let openedID = newPath.last, openedID != previousPath.last {
+                    markInboxRead(openedID)
+                }
                 if newPath.isEmpty {
                     pendingVisitedAddress = nil
                 }
@@ -4367,6 +4403,7 @@ struct ContentView: View {
         }
         Button {
             Haptics.buttonTap()
+            markInboxRead(profile.id)
             profileForDirectChat = profile
         } label: {
             Label("直连对话", systemImage: "bubble.left.and.bubble.right")
