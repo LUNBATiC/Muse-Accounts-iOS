@@ -54,6 +54,8 @@ struct RoomView: View {
     @State private var isShowingMedia = false
     @State private var previewURL: URL?
     @State private var shareItem: RoomShareItem?
+    @State private var translationText = ""
+    @State private var isShowingTranslation = false
 
     private var selectedProfiles: [MuseProfile] {
         profiles.filter { selectedIDs.contains($0.id) }
@@ -233,6 +235,10 @@ struct RoomView: View {
             .onChange(of: context) { _, newValue in
                 RoomContextStorage.saveDraft(newValue)
             }
+            .appTranslationPresentation(
+                isPresented: $isShowingTranslation,
+                text: translationText
+            )
         }
     }
 
@@ -842,6 +848,9 @@ struct RoomView: View {
                                         .font(.callout)
                                         .textSelection(.enabled)
                                         .frame(maxWidth: .infinity, alignment: .leading)
+                                    if !turn.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                        translationButton(for: turn.text)
+                                    }
                                 }
                                 if turn.status == .unconfirmed {
                                     Text("上次发送在 App 退出时被中断，这条发言可能不完整。")
@@ -1105,6 +1114,26 @@ struct RoomView: View {
             || turn.text.hasPrefix("（消息没能发出去")
             || turn.text.hasPrefix("（没能找到这个页面的输入框")
             || turn.text.hasPrefix("（没能把任务发出去")
+    }
+
+    private func translateTurn(_ text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        translationText = trimmed
+        isShowingTranslation = true
+    }
+
+    private func translationButton(for text: String) -> some View {
+        Button {
+            Haptics.buttonTap()
+            translateTurn(text)
+        } label: {
+            Label("翻译", systemImage: "character.bubble")
+                .font(.caption2.weight(.semibold))
+        }
+        .buttonStyle(.borderless)
+        .foregroundStyle(.secondary)
+        .accessibilityLabel("翻译这条发言")
     }
 
     private func toggle(_ id: UUID) {

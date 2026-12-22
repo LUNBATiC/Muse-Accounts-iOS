@@ -1628,6 +1628,8 @@ struct DirectChatView: View {
     @State private var mediaSheet: DirectMediaSheet?
     @State private var cueRoleEditor: CueRoleEditor?
     @State private var doubaoLoginSheet: DoubaoLoginSheet?
+    @State private var translationText = ""
+    @State private var isShowingTranslation = false
     @FocusState private var isComposerFocused: Bool
 
     private var profile: MuseProfile? {
@@ -1782,7 +1784,31 @@ struct DirectChatView: View {
                     }
                 }
             }
+            .appTranslationPresentation(
+                isPresented: $isShowingTranslation,
+                text: translationText
+            )
         }
+    }
+
+    private func translateMessage(_ text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        translationText = trimmed
+        isShowingTranslation = true
+    }
+
+    private func translationButton(for text: String) -> some View {
+        Button {
+            Haptics.buttonTap()
+            translateMessage(text)
+        } label: {
+            Label("翻译", systemImage: "character.bubble")
+                .font(.caption2.weight(.semibold))
+        }
+        .buttonStyle(.borderless)
+        .foregroundStyle(.secondary)
+        .accessibilityLabel("翻译这条消息")
     }
 
     private var historyLoadingText: String {
@@ -1837,6 +1863,9 @@ struct DirectChatView: View {
                     if !message.text.isEmpty {
                         Text(message.text)
                             .textSelection(.enabled)
+                        if !message.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            translationButton(for: message.text)
+                        }
                     }
                 }
                 .padding(.horizontal, 12)
@@ -1852,6 +1881,9 @@ struct DirectChatView: View {
                     Text(message.text)
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                    if !message.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        translationButton(for: message.text)
+                    }
                 } else if message.status == .sending || message.status == .streaming {
                     Text("正在回复…")
                         .font(.footnote)

@@ -88,6 +88,20 @@ final class MuseWebViewControls: ObservableObject {
         )
     }
 
+    /// 只读当前页面显示的文字，不改网页、页面里的输入或它的会话。
+    func readableText() async -> String {
+        guard let webView else { return "" }
+        let script = #"""
+        (() => {
+          const body = document.body;
+          if (!body) { return ""; }
+          return (body.innerText || "").replace(/\u00a0/g, " ").trim();
+        })()
+        """#
+        let value = try? await webView.evaluateJavaScript(script)
+        return (value as? String) ?? ""
+    }
+
     func recordCurrentURL(_ url: URL?) {
         currentURL = url
     }
@@ -742,6 +756,10 @@ private struct MusePageStatusOverlay: View {
     @State private var findMatchIndex = 0
     @FocusState private var isFindFieldFocused: Bool
     @State private var findDebounceTask: Task<Void, Never>?
+    @State private var translationText = ""
+    @State private var isShowingTranslation = false
+    @State private var isPreparingTranslation = false
+    @State private var translationAlertMessage: String?
 
     init(controls: MuseWebViewControls, profile: MuseProfile, onExit: @escaping () -> Void) {
         self.controls = controls
@@ -799,12 +817,17 @@ private struct MusePageStatusOverlay: View {
                 }
             }
 
-            // These two only belong over a page the account has wandered off to;
-            // on its own start page they would sit on top of the site's own controls.
-            if isAwayFromHome {
+            // 翻译在账号自己的起始页也保留；查找和最近访问只在页面离开起始页后出现，
+            // 免得盖住网站自己的控件。
+            if controls.hasLoadedContent || isAwayFromHome {
                 HStack(spacing: 8) {
-                    findButton
-                    visitedPagesButton
+                    if controls.hasLoadedContent {
+                        translatePageButton
+                    }
+                    if isAwayFromHome {
+                        findButton
+                        visitedPagesButton
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .padding(.trailing, 12)
@@ -836,6 +859,21 @@ private struct MusePageStatusOverlay: View {
             VisitedPagesSheet(profile: profile) { address in
                 controls.openAddress(address)
             }
+        }
+        .appTranslationPresentation(
+            isPresented: $isShowingTranslation,
+            text: translationText
+        )
+        .alert(
+            "无法翻译",
+            isPresented: Binding(
+                get: { translationAlertMessage != nil },
+                set: { if !$0 { translationAlertMessage = nil } }
+            )
+        ) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(translationAlertMessage ?? "")
         }
         .onChange(of: controls.hasLoadedContent) { _, hasLoaded in
             guard hasLoaded else { return }
@@ -955,6 +993,46 @@ private struct MusePageStatusOverlay: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("最近访问的页面")
+    }
+
+    /// 读取当前页面的文字，交给 iOS 自带的翻译面板显示译文。
+    private var translatePageButton: some View {
+        Button {
+            preparePageTranslation()
+        } label: {
+            Group {
+                if isPreparingTranslation {
+                    ProgressView()
+                        .controlSize(.small)
+                } else {
+                    Label("翻译页面", systemImage: "character.bubble")
+                        .font(.footnote.weight(.semibold))
+                        .labelStyle(.iconOnly)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 12)
+            .background(.regularMaterial, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(!controls.hasLoadedContent || isPreparingTranslation)
+        .accessibilityLabel(isPreparingTranslation ? "正在读取页面文字" : "翻译当前页面")
+    }
+
+    private func preparePageTranslation() {
+        guard !isPreparingTranslation else { return }
+        isPreparingTranslation = true
+        Task { @MainActor in
+            let text = await controls.readableText()
+            isPreparingTranslation = false
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else {
+                translationAlertMessage = "当前页面没有可翻译的文字。"
+                return
+            }
+            translationText = trimmed
+            isShowingTranslation = true
+        }
     }
 
     /// Opens the find bar for the page being shown.
