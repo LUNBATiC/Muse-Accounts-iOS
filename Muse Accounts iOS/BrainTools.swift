@@ -42,7 +42,7 @@ enum BrainToolCatalog {
             readNoteTool(),
             createNoteTool(),
             appendNoteTool()
-        ]
+        ] + WebToolCatalog.tools()
     }
 
     // MARK: 账号与额度

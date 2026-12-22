@@ -196,10 +196,20 @@ final class BrainClient: ObservableObject {
         continuation.resume(returning: approved ? .approved : .declined)
     }
 
+    /// 急停网页操作：不再开始新的网页操作，正在等确认的那一步也直接收手。
+    func stopWebOperations() {
+        WebOperator.shared.stop()
+        if let continuation = confirmationContinuation {
+            confirmationContinuation = nil
+            continuation.resume(returning: .stopped)
+        }
+    }
+
     func stop() {
         runID = UUID()
         task?.cancel()
         task = nil
+        WebOperator.shared.stop()
         if let continuation = confirmationContinuation {
             confirmationContinuation = nil
             continuation.resume(returning: .stopped)
@@ -238,6 +248,7 @@ final class BrainClient: ObservableObject {
     // MARK: 一轮一轮地问：模型要工具就执行，再把结果带回去
 
     private func run(key: String, url: URL, systemPrompt: String?) async {
+        let webSession = WebOperator.shared.beginSession()
         let tools = await loadTools()
         guard !Task.isCancelled else { return }
         let maxRounds = 8
@@ -329,6 +340,23 @@ final class BrainClient: ObservableObject {
                         to: assistantID
                     )
                     toolMessages.append(toolMessage(call: call, content: "（用户停止了这次调用）"))
+                    continue
+                }
+                // 网页操作每次占一步；到上限或被急停就不再动页面，把说明交回给模型。
+                if tool.wireName.hasPrefix("web_"),
+                   let notice = WebOperator.shared.consumeStep(session: webSession) {
+                    appendStep(
+                        ToolStep(
+                            id: stepID,
+                            toolName: call.name,
+                            title: tool.title,
+                            detail: detail,
+                            readOnly: tool.readOnly,
+                            status: .failed(notice)
+                        ),
+                        to: assistantID
+                    )
+                    toolMessages.append(toolMessage(call: call, content: "（\(notice)）"))
                     continue
                 }
                 if tool.readOnly {

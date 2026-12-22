@@ -9,8 +9,10 @@ struct RoomView: View {
 
     @Environment(\.dismiss) private var dismiss
     @StateObject private var runner = MuseRoomRunner()
+    @ObservedObject private var webOperator = WebOperator.shared
     @ObservedObject private var skillStore = RoomSkillStore.shared
     @ObservedObject private var aiStore = RoomAIStore.shared
+    @State private var webStepLimit = WebOperator.defaultStepLimit
     @State private var topic = ""
     @State private var selectedIDs: Set<UUID> = []
     /// 这一局选中的外部 AI 成员。
@@ -221,6 +223,7 @@ struct RoomView: View {
                     selectedIDs = Set(profiles.prefix(2).map(\.id))
                 }
                 runner.loadSavedThreads()
+                webStepLimit = WebOperator.shared.stepLimit
                 // 上次没走完的群聊还绑着，重新打开就直接回到它。
                 runner.restoreLastThread()
                 if runner.activeThreadID != nil {
@@ -693,6 +696,22 @@ struct RoomView: View {
                 loadFiles(result)
             }
 
+            Section {
+                Picker("步数上限", selection: $webStepLimit) {
+                    ForEach(WebOperator.stepOptions, id: \.self) { steps in
+                        Text("\(steps) 步").tag(steps)
+                    }
+                }
+                .glassPanelRow()
+                .onChange(of: webStepLimit) { _, value in
+                    WebOperator.shared.setStepLimit(value)
+                }
+            } header: {
+                Text("网页操作")
+            } footer: {
+                Text("外部 AI 成员每轮最多操作 App 里账号网页的步数：读页面文字与可点元素、点击、输入、滚动、前进后退、打开地址和截图。点击和输入会先在记录页底部问你，随时可以停止或急停；只操作 App 里的账号页面，不改账号密码与登录数据。")
+            }
+
             if !runner.statusLine.isEmpty {
                 Section {
                     Text(runner.statusLine)
@@ -748,6 +767,12 @@ struct RoomView: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                     Spacer()
+                    if runner.phase == .running, webOperator.stepsUsed > 0 {
+                        Text("网页操作 \(webOperator.stepsUsed)/\(webOperator.stepLimit) 步")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
@@ -847,6 +872,58 @@ struct RoomView: View {
                         proxy.scrollTo("room-bottom", anchor: .bottom)
                     }
                 }
+            }
+
+            if let pending = runner.pendingWebConfirmation {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "hand.raised.fill")
+                            .foregroundStyle(.orange)
+                        Text("「\(pending.memberName)」想操作网页：\(pending.title)")
+                            .font(.footnote.weight(.semibold))
+                        Spacer(minLength: 0)
+                    }
+                    Text(pending.detail)
+                        .font(.system(.caption2, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(4)
+                        .textSelection(.enabled)
+                    HStack(spacing: 8) {
+                        Button {
+                            Haptics.buttonTap()
+                            runner.respondToWebOperation(approved: true)
+                        } label: {
+                            Label("允许", systemImage: "checkmark")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(AppTint.activeColor)
+                        Button {
+                            Haptics.buttonTap()
+                            runner.respondToWebOperation(approved: false)
+                        } label: {
+                            Label("拒绝", systemImage: "xmark")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                        Button(role: .destructive) {
+                            Haptics.buttonTap()
+                            runner.stop()
+                        } label: {
+                            Label("急停", systemImage: "stop.fill")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                    .font(.footnote.weight(.semibold))
+                    Text("只操作 App 里的账号页面；确认后才会点击或输入，不改账号密码与登录数据。")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(14)
+                .flatCardBackground(cornerRadius: 18)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
             }
 
             if runner.phase != .running {

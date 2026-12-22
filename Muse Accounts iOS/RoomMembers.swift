@@ -223,12 +223,15 @@ final class RoomAIStore: ObservableObject {
 }
 
 /// 外部 AI 的一次回答：标准 `/chat/completions`；支持识图时把群聊里的图一起发过去。
+/// 群聊里还会把网页操作工具交给它，需要点击或输入时先回来等用户确认。
+@MainActor
 enum RoomAIClient {
     enum Failure: LocalizedError {
         case invalidURL
         case missingKey
         case server(Int, String)
         case emptyReply
+        case loopLimit(String)
 
         var errorDescription: String? {
             switch self {
@@ -240,6 +243,8 @@ enum RoomAIClient {
                 return detail.isEmpty ? "接口返回了 \(status)" : "接口返回了 \(status)：\(detail)"
             case .emptyReply:
                 return "接口没有返回内容"
+            case .loopLimit(let text):
+                return text
             }
         }
     }
@@ -248,7 +253,10 @@ enum RoomAIClient {
         member: RoomExternalAI,
         prompt: String,
         images: [RoomAttachment],
-        key: String
+        key: String,
+        tools: [BrainTool] = [],
+        askConfirmation: (@MainActor (BrainTool, String) async -> Bool)? = nil,
+        onStatus: (@MainActor (String) -> Void)? = nil
     ) async throws -> String {
         guard let url = member.chatURL else { throw Failure.invalidURL }
         guard !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
@@ -264,13 +272,129 @@ enum RoomAIClient {
             }
             content = parts
         }
-        let message: [String: Any] = ["role": "user", "content": content]
-        let body: [String: Any] = [
-            "model": member.model,
-            "messages": [message],
-            "stream": false
-        ]
+        var messages: [[String: Any]] = [["role": "user", "content": content]]
 
+        if tools.isEmpty {
+            let message = try await send(
+                member: member,
+                url: url,
+                key: key,
+                body: [
+                    "model": member.model,
+                    "messages": messages,
+                    "stream": false
+                ]
+            )
+            return try text(from: message)
+        }
+
+        // 有网页工具时：模型要工具就执行，把结果带回去继续回答。
+        let webSession = WebOperator.shared.beginSession()
+        let maxRounds = 8
+        for _ in 0..<maxRounds {
+            if Task.isCancelled { throw CancellationError() }
+            let body: [String: Any] = [
+                "model": member.model,
+                "messages": messages,
+                "stream": false,
+                "tools": tools.map(\.wireJSON),
+                "tool_choice": "auto"
+            ]
+            let message = try await send(member: member, url: url, key: key, body: body)
+            let rawCalls = message["tool_calls"] as? [[String: Any]] ?? []
+            let textContent: String
+            if let value = message["content"] as? String {
+                textContent = value
+            } else if let parts = message["content"] as? [[String: Any]] {
+                textContent = parts.compactMap { $0["text"] as? String }.joined()
+            } else {
+                textContent = ""
+            }
+            if rawCalls.isEmpty {
+                let trimmed = textContent.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty else { throw Failure.emptyReply }
+                return trimmed
+            }
+
+            var normalized: [[String: Any]] = []
+            var calls: [(id: String, name: String, arguments: String)] = []
+            for item in rawCalls {
+                var id = item["id"] as? String ?? ""
+                if id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    id = "call_" + UUID().uuidString.lowercased().prefix(12)
+                }
+                let function = item["function"] as? [String: Any] ?? [:]
+                let name = function["name"] as? String ?? ""
+                var arguments = function["arguments"] as? String ?? ""
+                if arguments.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    arguments = "{}"
+                }
+                normalized.append([
+                    "id": id,
+                    "type": "function",
+                    "function": ["name": name, "arguments": arguments]
+                ])
+                calls.append((id: id, name: name, arguments: arguments))
+            }
+            messages.append([
+                "role": "assistant",
+                "content": textContent,
+                "tool_calls": normalized
+            ])
+
+            for call in calls {
+                if Task.isCancelled { throw CancellationError() }
+                guard let tool = tools.first(where: { $0.wireName == call.name }) else {
+                    messages.append([
+                        "role": "tool",
+                        "tool_call_id": call.id,
+                        "content": "（没有名为 \(call.name) 的网页工具）"
+                    ])
+                    continue
+                }
+                // 网页操作每次占一步；到上限或被急停就把说明交回给模型。
+                if let notice = WebOperator.shared.consumeStep(session: webSession) {
+                    messages.append([
+                        "role": "tool",
+                        "tool_call_id": call.id,
+                        "content": "（\(notice)）"
+                    ])
+                    continue
+                }
+                if !tool.readOnly {
+                    onStatus?("等用户确认网页操作：\(tool.title)")
+                    let allowed = await askConfirmation?(tool, Self.prettyArguments(call.arguments))
+                        ?? false
+                    if Task.isCancelled { throw CancellationError() }
+                    if !allowed {
+                        messages.append([
+                            "role": "tool",
+                            "tool_call_id": call.id,
+                            "content": "用户拒绝了这次网页操作，没有执行。请根据这一点继续回答。"
+                        ])
+                        continue
+                    }
+                }
+                onStatus?("\(tool.title)（第 \(WebOperator.shared.stepsUsed)/\(WebOperator.shared.stepLimit) 步）")
+                let outcome = await tool.execute(call.arguments)
+                if Task.isCancelled { throw CancellationError() }
+                let clipped = String(outcome.prefix(6000))
+                messages.append([
+                    "role": "tool",
+                    "tool_call_id": call.id,
+                    "content": clipped.isEmpty ? "（没有返回内容）" : clipped
+                ])
+            }
+        }
+        throw Failure.loopLimit("网页操作已经走了 \(maxRounds) 轮，先停在这里")
+    }
+
+    private static func send(
+        member: RoomExternalAI,
+        url: URL,
+        key: String,
+        body: [String: Any]
+    ) async throws -> [String: Any] {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
@@ -289,6 +413,10 @@ enum RoomAIClient {
               let message = choices.first?["message"] as? [String: Any] else {
             throw Failure.emptyReply
         }
+        return message
+    }
+
+    private static func text(from message: [String: Any]) throws -> String {
         let text: String
         if let value = message["content"] as? String {
             text = value
@@ -300,6 +428,22 @@ enum RoomAIClient {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw Failure.emptyReply }
         return trimmed
+    }
+
+    /// 把要确认的参数收成一小段好读的文字，显示在确认卡片里。
+    private static func prettyArguments(_ json: String) -> String {
+        let trimmed = json.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed != "{}" else { return "" }
+        if let data = trimmed.data(using: .utf8),
+           let object = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]),
+           let pretty = try? JSONSerialization.data(
+               withJSONObject: object,
+               options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+           ),
+           let text = String(data: pretty, encoding: .utf8) {
+            return String(text.prefix(800))
+        }
+        return String(trimmed.prefix(800))
     }
 }
 

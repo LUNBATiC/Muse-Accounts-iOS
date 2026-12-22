@@ -236,6 +236,18 @@ final class MusePagePool {
 
     private init() {}
 
+    /// 当前显示在屏幕上的账号页面；没在显示时是 nil。
+    var activePage: MusePage? {
+        guard let activeProfileID else { return nil }
+        return pages[activeProfileID]
+    }
+
+    /// 最近用过的账号页面：内置大脑和群聊默认操作它（先看屏幕上的，再看最近用过的）。
+    var latestPage: MusePage? {
+        if let active = activePage { return active }
+        return pages.values.max { $0.lastUsed < $1.lastUsed }
+    }
+
     /// 多 AI 群聊进行中，把这些账号的页面钉住，不让它们被换出。
     func pin(_ profileIDs: Set<UUID>) {
         pinnedIDs = profileIDs

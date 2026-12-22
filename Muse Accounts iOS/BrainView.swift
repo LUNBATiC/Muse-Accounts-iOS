@@ -3,6 +3,7 @@ import SwiftUI
 /// 内置大脑：用用户自己的 API 直接对话，回复可以一键存进笔记本。
 struct BrainView: View {
     @StateObject private var client = BrainClient()
+    @ObservedObject private var webOperator = WebOperator.shared
     @Environment(\.dismiss) private var dismiss
 
     @State private var draft = ""
@@ -45,12 +46,32 @@ struct BrainView: View {
                     }
 
                     if client.isSending, !client.statusLine.isEmpty {
-                        Text(client.statusLine)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 20)
-                            .padding(.bottom, 6)
+                        HStack(spacing: 8) {
+                            Text(client.statusLine)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            if webOperator.stepsUsed > 0 {
+                                Text("网页操作 \(webOperator.stepsUsed)/\(webOperator.stepLimit) 步")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                Button {
+                                    Haptics.buttonTap()
+                                    client.stopWebOperations()
+                                } label: {
+                                    Label("急停", systemImage: "hand.raised.fill")
+                                        .font(.caption.weight(.semibold))
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.mini)
+                                .tint(.orange)
+                                .disabled(webOperator.stopRequested)
+                                .accessibilityLabel("急停网页操作")
+                            }
+                        }
+                        .padding(.horizontal, 20)
+                        .padding(.bottom, 6)
                     }
 
                     composer
@@ -472,6 +493,7 @@ struct BrainSettingsView: View {
     @State private var model = BrainClient.model
     @State private var key = ""
     @State private var message: String?
+    @State private var webStepLimit = WebOperator.defaultStepLimit
 
     /// 常见接口填一下就换好，不用手打地址和模型名。
     private var presets: [(title: String, url: String, model: String)] {
@@ -555,6 +577,21 @@ struct BrainSettingsView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+
+                Section {
+                    Picker("网页操作步数上限", selection: $webStepLimit) {
+                        ForEach(WebOperator.stepOptions, id: \.self) { steps in
+                            Text("\(steps) 步").tag(steps)
+                        }
+                    }
+                    .onChange(of: webStepLimit) { _, value in
+                        WebOperator.shared.setStepLimit(value)
+                    }
+                } header: {
+                    Text("网页操作")
+                } footer: {
+                    Text("内置大脑和群聊里的外部 AI 每轮最多操作 App 里账号网页的步数（读页面、点击、输入、滚动、前进后退、打开地址、截图）。点击和输入前会先问你，运行中随时可以急停；只操作 App 里的账号页面，不改账号密码与登录数据。")
+                }
             }
             .navigationTitle("内置大脑设置")
             .navigationBarTitleDisplayMode(.inline)
@@ -569,6 +606,7 @@ struct BrainSettingsView: View {
             .onAppear {
                 baseURL = BrainClient.baseURL
                 model = BrainClient.model
+                webStepLimit = WebOperator.shared.stepLimit
             }
         }
     }

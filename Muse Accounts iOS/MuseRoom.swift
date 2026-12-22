@@ -8,6 +8,14 @@ enum RoomTurnStatus: String, Equatable {
     case unconfirmed
 }
 
+/// 群聊里外部 AI 想点击或输入网页时，先在记录页底部等用户确认。
+struct RoomWebConfirmation: Identifiable, Equatable {
+    let id = UUID()
+    let memberName: String
+    let title: String
+    let detail: String
+}
+
 /// 一条群聊发言。
 struct RoomTurn: Identifiable, Equatable {
     let id: UUID
@@ -367,6 +375,14 @@ final class MuseRoomRunner: ObservableObject {
     @Published private(set) var savedThreads: [RoomThreadSummary] = []
     @Published private(set) var hasOlderTurns = false
     @Published private(set) var isLoadingOlderTurns = false
+    /// 外部 AI 想点击或输入网页时，等用户在这里点「允许」或「拒绝」。
+    @Published private(set) var pendingWebConfirmation: RoomWebConfirmation?
+    private var webConfirmationQueue: [WebConfirmationRequest] = []
+
+    private struct WebConfirmationRequest {
+        let confirmation: RoomWebConfirmation
+        let continuation: CheckedContinuation<Bool, Never>
+    }
     /// 当前绑定的群聊线程；还没有开始时是 nil。
     @Published private(set) var activeThreadID: UUID?
     /// 这一局用的协作方式。
@@ -455,6 +471,8 @@ final class MuseRoomRunner: ObservableObject {
             statusLine = "先写下这次要讨论的题目"
             return
         }
+        resolveAllWebConfirmations()
+        WebOperator.shared.stop()
         stopTask()
         markSendingTurnsUnconfirmed()
 
@@ -526,6 +544,8 @@ final class MuseRoomRunner: ObservableObject {
     func stop() {
         stopTask()
         MusePagePool.shared.pin([])
+        WebOperator.shared.stop()
+        resolveAllWebConfirmations()
         markSendingTurnsUnconfirmed()
         if phase == .running {
             phase = .stopped
@@ -539,6 +559,45 @@ final class MuseRoomRunner: ObservableObject {
         task = nil
         for child in parallelTasks { child.cancel() }
         parallelTasks = []
+    }
+
+    // MARK: - 网页操作确认
+
+    /// 网页操作卡片上点了「允许」或「拒绝」；几位成员同时问就按顺序一条条确认。
+    func respondToWebOperation(approved: Bool) {
+        guard !webConfirmationQueue.isEmpty else { return }
+        let request = webConfirmationQueue.removeFirst()
+        pendingWebConfirmation = webConfirmationQueue.first?.confirmation
+        request.continuation.resume(returning: approved)
+    }
+
+    private func resolveAllWebConfirmations() {
+        guard !webConfirmationQueue.isEmpty else { return }
+        let pending = webConfirmationQueue
+        webConfirmationQueue.removeAll()
+        pendingWebConfirmation = nil
+        for request in pending {
+            request.continuation.resume(returning: false)
+        }
+    }
+
+    /// 外部 AI 想点击或输入网页：先在记录页底部等用户点「允许」或「拒绝」。
+    private func askWebConfirmation(memberName: String, tool: BrainTool, detail: String) async -> Bool {
+        if Task.isCancelled || WebOperator.shared.isStopped { return false }
+        statusLine = "等用户确认网页操作：\(tool.title)"
+        let confirmation = RoomWebConfirmation(
+            memberName: memberName,
+            title: tool.title,
+            detail: detail.isEmpty ? "（没有参数）" : detail
+        )
+        return await withCheckedContinuation { continuation in
+            webConfirmationQueue.append(
+                WebConfirmationRequest(confirmation: confirmation, continuation: continuation)
+            )
+            if pendingWebConfirmation == nil {
+                pendingWebConfirmation = confirmation
+            }
+        }
     }
 
     // MARK: - 本地群聊记录（SQLite）
@@ -1375,7 +1434,20 @@ final class MuseRoomRunner: ObservableObject {
                 member: ai,
                 prompt: replyPrompt,
                 images: ai.supportsVision ? images : [],
-                key: key
+                key: key,
+                tools: WebToolCatalog.tools(),
+                askConfirmation: { [weak self] tool, detail in
+                    guard let self else { return false }
+                    return await self.askWebConfirmation(
+                        memberName: ai.name,
+                        tool: tool,
+                        detail: detail
+                    )
+                },
+                onStatus: { [weak self] line in
+                    guard let self, !Task.isCancelled else { return }
+                    self.statusLine = line
+                }
             )
             guard !Task.isCancelled else {
                 updateTurn(pendingID, text: "（已停止）", status: .done)

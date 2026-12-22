@@ -131,9 +131,9 @@
 		</dict>
 	</dict>
 	<key>CFBundleShortVersionString</key>
-	<string>1.12.83</string>
+	<string>1.12.84</string>
 	<key>CFBundleVersion</key>
-	<string>443</string>
+	<string>444</string>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
 		<string>com.organizationName.Muse-Accounts-iOS.refresh</string>
