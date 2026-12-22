@@ -1729,6 +1729,8 @@ struct DirectChatView: View {
     @State private var copyNoticeTask: Task<Void, Never>?
     @State private var markdownExportDocument = DirectChatMarkdownDocument()
     @State private var isExportingMarkdown = false
+    @State private var shareText = ""
+    @State private var isShowingShareSheet = false
     @State private var isShowingClearHistoryConfirmation = false
     @State private var clearHistoryCount = 0
     @State private var searchText = ""
@@ -1848,6 +1850,15 @@ struct DirectChatView: View {
                     .accessibilityLabel("导出会话为 Markdown")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        shareConversation()
+                    } label: {
+                        Image(systemName: "square.and.arrow.up.on.square")
+                    }
+                    .disabled(exportableMessages.isEmpty)
+                    .accessibilityLabel("分享会话为纯文本")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
                     Button(role: .destructive) {
                         requestClearLocalHistory()
                     } label: {
@@ -1952,6 +1963,9 @@ struct DirectChatView: View {
                 Button("取消", role: .cancel) {}
             } message: {
                 Text("只删除这个账号当前会话在这台手机上保存的聊天记录；其他账号、已保存的附件文件、账号资料和 Muse 会话都会保留。")
+            }
+            .sheet(isPresented: $isShowingShareSheet) {
+                ActivityShareSheet(items: [shareText])
             }
         }
     }
@@ -2132,6 +2146,21 @@ struct DirectChatView: View {
             lines.append("")
         }
         return lines.joined(separator: "\n")
+    }
+
+    /// 这段会话的纯文本：每条消息先标出发送方，再写文字，跳过空消息。
+    private var conversationPlainText: String {
+        exportableMessages
+            .map { "\($0.role == .user ? "我" : "对方")：\($0.text)" }
+            .joined(separator: "\n")
+    }
+
+    private func shareConversation() {
+        let messages = exportableMessages
+        guard !messages.isEmpty else { return }
+        Haptics.buttonTap()
+        shareText = conversationPlainText
+        isShowingShareSheet = true
     }
 
     private var trimmedSearchText: String {
