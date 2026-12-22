@@ -148,7 +148,6 @@ struct ContentView: View {
 
     // Extras added alongside the existing features. Each one is opened from its own entry
     // and leaves every existing setting, account and session as it is.
-    @State private var isShowingInbox = false
     @State private var isShowingSessionCheck = false
     @State private var isShowingSyncQRCode = false
     @State private var isShowingNotebook = false
@@ -1355,9 +1354,8 @@ struct ContentView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    /// 底部两个入口：账号和「我的」，消息、群聊和笔记本从各自的入口弹出。
-    /// 账号与「我的」两页，左右滑动或点底部导航切换。
-    /// 两页都常驻，只把没显示的那页隐藏起来：各种弹窗都挂在各自的页面上，
+    /// 底部三个入口：账号、信息和「我的」，群聊和笔记本从各自的入口弹出。
+    /// 三页都常驻，只把没显示的那页隐藏起来：各种弹窗都挂在各自的页面上，
     /// 页面一旦从层级里拿掉，点按钮就没有弹窗可弹了。
     private var shellPager: some View {
         ZStack {
@@ -1365,6 +1363,10 @@ struct ContentView: View {
                 .opacity(shellTab == .accounts ? 1 : 0)
                 .allowsHitTesting(shellTab == .accounts)
                 .accessibilityHidden(shellTab != .accounts)
+            messagesInbox
+                .opacity(shellTab == .messages ? 1 : 0)
+                .allowsHitTesting(shellTab == .messages)
+                .accessibilityHidden(shellTab != .messages)
             profileHub
                 .opacity(shellTab == .me ? 1 : 0)
                 .allowsHitTesting(shellTab == .me)
@@ -1373,18 +1375,27 @@ struct ContentView: View {
         .background(
             SwipePagerObserver(
                 onSwipeLeft: {
-                    guard shellTab == .accounts, navigationPath.isEmpty else { return }
-                    Haptics.selectionChanged()
-                    switchShellTab(to: .me)
+                    if shellTab == .accounts {
+                        guard navigationPath.isEmpty else { return }
+                        Haptics.selectionChanged()
+                        switchShellTab(to: .messages)
+                    } else if shellTab == .messages {
+                        Haptics.selectionChanged()
+                        switchShellTab(to: .me)
+                    }
                 },
                 onSwipeRight: {
-                    guard shellTab == .me else { return }
-                    Haptics.selectionChanged()
-                    switchShellTab(to: .accounts)
+                    if shellTab == .me {
+                        Haptics.selectionChanged()
+                        switchShellTab(to: .messages)
+                    } else if shellTab == .messages {
+                        Haptics.selectionChanged()
+                        switchShellTab(to: .accounts)
+                    }
                 },
                 canSwipe: {
                     // 只在账号主列表上响应整屏左右滑动；打开账号网页后，
-                    // 滑动留给网页自己，不能再把「我的」页滑出来。
+                    // 滑动留给网页自己，不能再把别的页面滑出来。
                     if shellTab == .accounts {
                         return navigationPath.isEmpty
                     }
@@ -1392,6 +1403,20 @@ struct ContentView: View {
                 }
             )
             .allowsHitTesting(false)
+        )
+    }
+
+    /// 底部导航的「信息」页：点账号卡片直接进入直连对话，不再跳去网页。
+    private var messagesInbox: some View {
+        MessageInboxView(
+            profiles: store.profiles,
+            areMessagePreviewsRevealed: areMessagePreviewsRevealed,
+            isEmbedded: true,
+            onOpenAccount: { _ in },
+            onOpenDirectChat: { profileID in
+                guard let profile = store.profile(with: profileID) else { return }
+                profileForDirectChat = profile
+            }
         )
     }
 
@@ -1427,10 +1452,30 @@ struct ContentView: View {
             store.reloadIfLoadDeferred()
             visitedPageStore.reloadIfLoadDeferred()
         }
+        .sheet(item: $profileForDirectChat) { profile in
+            DirectChatView(
+                profileID: profile.id,
+                store: store,
+                session: MuseDirectChatStore.shared.session(for: profile.id, store: store),
+                onFallbackToWeb: {
+                    profileForDirectChat = nil
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(300))
+                        storedShellTab = AppShellTab.accounts.rawValue
+                        openAccount(profile.id)
+                    }
+                }
+            )
+        }
     }
 
     private func switchShellTab(to tab: AppShellTab) {
         storedShellTab = tab.rawValue
+    }
+
+    /// 切到底部的「信息」页。
+    private func openInboxTab() {
+        storedShellTab = AppShellTab.messages.rawValue
     }
 
     private func markInboxSeen() {
@@ -1493,7 +1538,7 @@ struct ContentView: View {
         var actions = ProfileHubActions()
         actions.openBrain = { isShowingBrain = true }
         actions.openSessionCheck = { isShowingSessionCheck = true }
-        actions.openMessages = { isShowingInbox = true }
+        actions.openMessages = { openInboxTab() }
         actions.openRooms = { isShowingRoom = true }
         actions.openNotebook = { isShowingNotebook = true }
         actions.openEncryptedBackup = { beginEncryptedBackupExport() }
@@ -2089,32 +2134,6 @@ struct ContentView: View {
             AppIconSettingsView()
                 .presentationBackground(.ultraThinMaterial)
         }
-        .fullScreenCover(isPresented: $isShowingInbox) {
-            MessageInboxView(
-                profiles: store.profiles,
-                areMessagePreviewsRevealed: areMessagePreviewsRevealed,
-                onOpenAccount: { profileID in
-                    Task { @MainActor in
-                        try? await Task.sleep(for: .milliseconds(320))
-                        openAccount(profileID)
-                    }
-                },
-                onOpenInPlace: { profileID in
-                    markInboxSeen()
-                    store.markOpened(profileID)
-                },
-                onOpenDirectChat: { profileID in
-                    isShowingInbox = false
-                    Task { @MainActor in
-                        try? await Task.sleep(for: .milliseconds(350))
-                        if let profile = store.profile(with: profileID) {
-                            profileForDirectChat = profile
-                        }
-                    }
-                },
-                opensInPlace: true
-            )
-        }
         .sheet(item: $profileForHistory) { profile in
             PreviewHistoryView(profile: profile) { markdown in
                 notesExportDocument = VisitedPagesTextDocument(text: markdown)
@@ -2129,20 +2148,6 @@ struct ContentView: View {
                     MusePagePool.shared.evict(profile.id)
                 }
             }
-        }
-        .sheet(item: $profileForDirectChat) { profile in
-            DirectChatView(
-                profileID: profile.id,
-                store: store,
-                session: MuseDirectChatStore.shared.session(for: profile.id, store: store),
-                onFallbackToWeb: {
-                    profileForDirectChat = nil
-                    Task { @MainActor in
-                        try? await Task.sleep(for: .milliseconds(300))
-                        openAccount(profile.id)
-                    }
-                }
-            )
         }
         .sheet(isPresented: $isShowingSessionCheck) {
             SessionCheckView(profiles: store.profiles) { outcomes in
@@ -3575,7 +3580,7 @@ struct ContentView: View {
             onOpenMessages: {
                 Haptics.buttonTap()
                 markInboxSeen()
-                isShowingInbox = true
+                openInboxTab()
             },
             onOpenSync: {
                 Haptics.buttonTap()
@@ -6044,7 +6049,7 @@ extension ContentView {
         Menu {
             Button {
                 Haptics.buttonTap()
-                isShowingInbox = true
+                openInboxTab()
             } label: {
                 Label("消息", systemImage: "text.bubble")
             }

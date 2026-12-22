@@ -19,10 +19,11 @@ enum AppDesignTokens {
     static let timestampSize: CGFloat = 11
 }
 
-/// The two destinations of the bottom navigation bar. 消息、群聊和笔记本从顶部
-/// 的更多功能菜单和「我的」页进入，所以底部只留账号和自己的入口。
+/// The destinations of the bottom navigation bar. 群聊和笔记本从顶部的更多功能
+/// 菜单和「我的」页进入，底部保留账号、信息和自己的入口。
 enum AppShellTab: String, CaseIterable, Identifiable {
     case accounts
+    case messages
     case me
 
     static let storageKey = "muse-accounts:ios:shell-tab:v1"
@@ -32,6 +33,7 @@ enum AppShellTab: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .accounts: return "账号"
+        case .messages: return "信息"
         case .me: return "我的"
         }
     }
@@ -39,6 +41,7 @@ enum AppShellTab: String, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .accounts: return "person.2.fill"
+        case .messages: return "message.fill"
         case .me: return "person.crop.circle.fill"
         }
     }
@@ -118,7 +121,7 @@ struct AppBottomNavBar: View {
                     .allowsHitTesting(false)
             }
             .shadow(color: .black.opacity(0.40), radius: 20, x: 0, y: 8)
-            .frame(maxWidth: 220)
+            .frame(maxWidth: 280)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 14)

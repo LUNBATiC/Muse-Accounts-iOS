@@ -779,6 +779,11 @@ private struct MusePageStatusOverlay: View {
     @State private var isShowingTranslation = false
     @State private var isPreparingTranslation = false
     @State private var translationAlertMessage: String?
+    @AppStorage("muse-accounts:ios:web-translate-offset-x:v1") private var storedTranslateOffsetX = 0.0
+    @AppStorage("muse-accounts:ios:web-translate-offset-y:v1") private var storedTranslateOffsetY = 0.0
+    @State private var draggingTranslateOffset: CGSize?
+    @State private var didDragTranslate = false
+    @State private var translateDragResetTask: Task<Void, Never>?
 
     init(controls: MuseWebViewControls, profile: MuseProfile, onExit: @escaping () -> Void) {
         self.controls = controls
@@ -789,7 +794,8 @@ private struct MusePageStatusOverlay: View {
     }
 
     var body: some View {
-        ZStack(alignment: .top) {
+        GeometryReader { proxy in
+            ZStack(alignment: .top) {
             if isSplashVisible {
                 MuseLoadingSplashView(profile: profile)
                     .transition(.opacity)
@@ -841,7 +847,7 @@ private struct MusePageStatusOverlay: View {
             if controls.hasLoadedContent || isAwayFromHome {
                 HStack(spacing: 8) {
                     if controls.hasLoadedContent {
-                        translatePageButton
+                        translatePageButton(in: proxy.size)
                     }
                     if isAwayFromHome {
                         findButton
@@ -910,6 +916,7 @@ private struct MusePageStatusOverlay: View {
             withAnimation(.easeOut(duration: 0.28)) {
                 isSplashVisible = false
             }
+        }
         }
     }
 
@@ -1014,9 +1021,38 @@ private struct MusePageStatusOverlay: View {
         .accessibilityLabel("最近访问的页面")
     }
 
+    /// 翻译按钮的默认中心：在右上角；和查找、最近访问并排时在它们左边。
+    private func translateButtonBaseCenter(in containerSize: CGSize) -> CGPoint {
+        let side: CGFloat = 44
+        let trailingCenter = containerSize.width - 12 - side / 2
+        let x = isAwayFromHome ? trailingCenter - (side + 8) * 2 : trailingCenter
+        return CGPoint(x: x, y: 10 + side / 2)
+    }
+
+    /// 把拖动后的位置限制在网页区域内，不让按钮被拖出屏幕。
+    private func clampedTranslateOffset(_ offset: CGSize, in containerSize: CGSize) -> CGSize {
+        let half: CGFloat = 22
+        let base = translateButtonBaseCenter(in: containerSize)
+        let minX = min(half, containerSize.width / 2)
+        let maxX = max(minX, containerSize.width - half)
+        let minY = min(half, containerSize.height / 2)
+        let maxY = max(minY, containerSize.height - half)
+        let centerX = min(max(base.x + offset.width, minX), maxX)
+        let centerY = min(max(base.y + offset.height, minY), maxY)
+        return CGSize(width: centerX - base.x, height: centerY - base.y)
+    }
+
     /// 读取当前页面的文字，交给 iOS 自带的翻译面板显示译文。
-    private var translatePageButton: some View {
-        Button {
+    /// 按钮默认在右上角，可以按住拖到别处并记住位置，免得挡住网页自己的按钮。
+    private func translatePageButton(in containerSize: CGSize) -> some View {
+        let shownOffset = draggingTranslateOffset
+            ?? clampedTranslateOffset(
+                CGSize(width: storedTranslateOffsetX, height: storedTranslateOffsetY),
+                in: containerSize
+            )
+        return Button {
+            // 拖动松手时按钮也可能收到一次点按，别把它当成翻译。
+            guard !didDragTranslate else { return }
             preparePageTranslation()
         } label: {
             Group {
@@ -1036,6 +1072,35 @@ private struct MusePageStatusOverlay: View {
         .buttonStyle(.plain)
         .disabled(!controls.hasLoadedContent || isPreparingTranslation)
         .accessibilityLabel(isPreparingTranslation ? "正在读取页面文字" : "翻译当前页面")
+        .accessibilityHint("按住可以拖到别处")
+        .offset(x: shownOffset.width, y: shownOffset.height)
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 8)
+                .onChanged { value in
+                    didDragTranslate = true
+                    let proposed = CGSize(
+                        width: CGFloat(storedTranslateOffsetX) + value.translation.width,
+                        height: CGFloat(storedTranslateOffsetY) + value.translation.height
+                    )
+                    draggingTranslateOffset = clampedTranslateOffset(proposed, in: containerSize)
+                }
+                .onEnded { value in
+                    let proposed = CGSize(
+                        width: CGFloat(storedTranslateOffsetX) + value.translation.width,
+                        height: CGFloat(storedTranslateOffsetY) + value.translation.height
+                    )
+                    let final = clampedTranslateOffset(proposed, in: containerSize)
+                    storedTranslateOffsetX = Double(final.width)
+                    storedTranslateOffsetY = Double(final.height)
+                    draggingTranslateOffset = nil
+                    translateDragResetTask?.cancel()
+                    translateDragResetTask = Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(350))
+                        guard !Task.isCancelled else { return }
+                        didDragTranslate = false
+                    }
+                }
+        )
     }
 
     private func preparePageTranslation() {

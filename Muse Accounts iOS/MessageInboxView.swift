@@ -21,7 +21,6 @@ struct MessageInboxView: View {
 
     @State private var searchText = ""
     @State private var showsUnreadOnly = false
-    @State private var openedProfileID: UUID?
     @AppStorage("muse-accounts:ios:inbox-seen:v1") private var inboxSeenTimestamp = 0.0
     @AppStorage("muse-accounts:ios:inbox-groups:v1") private var storedInboxGroups = "[]"
     @AppStorage(WorkspaceOrdering.storageKey) private var storedGroupOrder = "[]"
@@ -160,26 +159,25 @@ struct MessageInboxView: View {
                         }
                         Section {
                             ForEach(visibleEntries, id: \.profile.id) { entry in
-                                HStack(spacing: 4) {
-                                    Button {
-                                        open(entry.profile.id)
-                                    } label: {
+                                Button {
+                                    Haptics.buttonTap()
+                                    onOpenDirectChat(entry.profile.id)
+                                } label: {
+                                    HStack(alignment: .center, spacing: 8) {
                                         row(entry)
                                             .frame(maxWidth: .infinity, alignment: .leading)
-                                    }
-                                    .buttonStyle(.plain)
-                                    Button {
-                                        onOpenDirectChat(entry.profile.id)
-                                    } label: {
                                         Image(systemName: "bubble.left.and.bubble.right")
                                             .font(.body)
                                             .foregroundStyle(AppTint.activeColor)
-                                            .frame(width: 40, height: 44)
+                                            .frame(width: 34, height: 44)
+                                            .accessibilityHidden(true)
                                     }
-                                    .buttonStyle(.borderless)
-                                    .accessibilityLabel("直连对话")
+                                    .contentShape(Rectangle())
                                 }
+                                .buttonStyle(.plain)
                                 .glassPanelRow()
+                                .contentShape(Rectangle())
+                                .accessibilityHint("打开直连对话")
                             }
                         } footer: {
                             Text(areMessagePreviewsRevealed
@@ -192,18 +190,9 @@ struct MessageInboxView: View {
                     .background(AppPageBackdrop())
                     .searchable(text: $searchText, prompt: "搜索账号或消息")
                     .contentMargins(.bottom, 96, for: .scrollContent)
-                    .navigationDestination(item: $openedProfileID) { profileID in
-                        if let profile = profiles.first(where: { $0.id == profileID }) {
-                            MuseAccountView(profile: profile)
-                                .onAppear { onOpenInPlace(profileID) }
-                        }
-                    }
-                    .onChange(of: openedProfileID) { _, newValue in
-                        isShowingAccount.wrappedValue = newValue != nil
-                    }
                 }
             }
-            .navigationTitle("消息")
+            .navigationTitle("信息")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -217,16 +206,6 @@ struct MessageInboxView: View {
                     }
                 }
             }
-        }
-    }
-
-    /// 在消息页里直接打开 Muse 页面，不再跳回账号列表。
-    private func open(_ profileID: UUID) {
-        if isEmbedded || opensInPlace {
-            openedProfileID = profileID
-        } else {
-            onOpenAccount(profileID)
-            dismiss()
         }
     }
 

@@ -135,7 +135,7 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.12.92</string>
+	<string>1.12.93</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -148,7 +148,7 @@
 		</dict>
 	</array>
 	<key>CFBundleVersion</key>
-	<string>452</string>
+	<string>453</string>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
 	<key>NSAppTransportSecurity</key>
