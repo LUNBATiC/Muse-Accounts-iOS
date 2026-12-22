@@ -1,3 +1,4 @@
+import Combine
 import CryptoKit
 import Foundation
 import SQLite3
@@ -38,7 +39,7 @@ struct RoomHistoryPage {
 /// 直连对话与群聊的本地聊天记录：只存在这台手机上的 SQLite（WAL），
 /// 不写进账号资料，也不上传。
 @MainActor
-final class ChatHistoryDatabase {
+final class ChatHistoryDatabase: ObservableObject {
     static let shared = ChatHistoryDatabase()
     /// 打开会话/启动时保留的最近消息条数。
     static let hotWindow = 60
@@ -308,6 +309,30 @@ final class ChatHistoryDatabase {
         return count
     }
 
+    /// 本机一共保存了多少条直连对话消息，给设置页显示用。
+    var totalDirectMessageCount: Int {
+        guard db != nil else { return 0 }
+        var count = 0
+        prepare("SELECT COUNT(*) FROM direct_messages") { statement in
+            if step(statement) {
+                count = Int(sqlite3_column_int64(statement, 0))
+            }
+        }
+        return count
+    }
+
+    /// 本机有多少个账号保存了直连对话消息，给设置页显示用。
+    var directMessageAccountCount: Int {
+        guard db != nil else { return 0 }
+        var count = 0
+        prepare("SELECT COUNT(DISTINCT profile_id) FROM direct_messages") { statement in
+            if step(statement) {
+                count = Int(sqlite3_column_int64(statement, 0))
+            }
+        }
+        return count
+    }
+
     /// 只删掉这个账号这一条会话在本机保存的消息，返回删掉的条数；
     /// 其他账号、其他会话和已经保存的附件文件都不动。
     @discardableResult
@@ -321,7 +346,11 @@ final class ChatHistoryDatabase {
             bindText(statement, 2, threadKey)
             step(statement)
         }
-        return Int(sqlite3_changes(db))
+        let removed = Int(sqlite3_changes(db))
+        if removed > 0 {
+            objectWillChange.send()
+        }
+        return removed
     }
 
     /// 这个账号有没有在本机保存过任何直连对话消息。
@@ -357,14 +386,26 @@ final class ChatHistoryDatabase {
             bindText(statement, 1, profileID.uuidString)
             step(statement)
         }
-        return Int(sqlite3_changes(db))
+        let removed = Int(sqlite3_changes(db))
+        if removed > 0 {
+            objectWillChange.send()
+        }
+        return removed
     }
 
     /// 只删掉这个账号这一段对话里比保留条数更早的多余消息，保留最近的 limit 条；
     /// 其他账号、其他对话和已经保存的附件文件都不动。
     @discardableResult
     func trimDirectMessages(profileID: UUID, threadKey: String, keeping limit: Int) -> Int {
-        trimDirectMessages(profileIDText: profileID.uuidString, threadKey: threadKey, keeping: limit)
+        let deleted = trimDirectMessages(
+            profileIDText: profileID.uuidString,
+            threadKey: threadKey,
+            keeping: limit
+        )
+        if deleted > 0 {
+            objectWillChange.send()
+        }
+        return deleted
     }
 
     /// 只删掉每个账号每条对话里比保留条数更早的多余消息，各自保留最近的 limit 条。
@@ -389,6 +430,9 @@ final class ChatHistoryDatabase {
                 threadKey: scope.threadKey,
                 keeping: limit
             )
+        }
+        if deleted > 0 {
+            objectWillChange.send()
         }
         return deleted
     }
@@ -452,6 +496,7 @@ final class ChatHistoryDatabase {
            OR direct_messages.payload IS NOT excluded.payload
         """
         let now = Date().timeIntervalSince1970
+        var changed = 0
         inTransaction {
             for message in messages {
                 let payload = directPayloadJSON(
@@ -472,16 +517,20 @@ final class ChatHistoryDatabase {
                     bindDouble(statement, 11, now)
                     bindDouble(statement, 12, now)
                     step(statement)
+                    changed += Int(sqlite3_changes(db))
                 }
             }
         }
         // 存完新消息后只按保留条数清掉更早的多余记录；最近消息、附件文件、资料和会话都不动。
         if let limit = DirectHistoryRetention.current.limit {
-            trimDirectMessages(
+            changed += trimDirectMessages(
                 profileIDText: profileID.uuidString,
                 threadKey: threadKey,
                 keeping: limit
             )
+        }
+        if changed > 0 {
+            objectWillChange.send()
         }
     }
 

@@ -65,6 +65,7 @@ struct AccountListSettingsView: View {
     @State private var isShowingLockBackgroundError = false
 
     @ObservedObject private var visitedPageStore = VisitedPageStore.shared
+    @ObservedObject private var chatHistory = ChatHistoryDatabase.shared
     @AppStorage("muse-accounts:ios:compact-cards:v1") private var usesCompactCards = false
     @AppStorage("muse-accounts:ios:background-intensity:v1") private var backgroundIntensity = 0.5
     @State private var isShowingClearPreviewsConfirmation = false
@@ -1159,6 +1160,7 @@ struct AccountListSettingsView: View {
             Text("直连对话")
         } footer: {
             Text("选择后只清理每个账号较早的多余本地对话记录，保留最近的消息、已保存的附件文件、账号资料与 Muse 会话；没有记录时不会改动。")
+            Text("本机一共保存了 \(chatHistory.totalDirectMessageCount) 条直连对话消息，有 \(chatHistory.directMessageAccountCount) 个账号保存了记录。")
         }
     }
 
