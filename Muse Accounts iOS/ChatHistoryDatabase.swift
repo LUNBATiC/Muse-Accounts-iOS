@@ -473,6 +473,26 @@ final class ChatHistoryDatabase {
         return topic
     }
 
+    /// 这条群聊的全部发言，按时间从旧到新；导出 Markdown 时用。
+    func allRoomTurns(threadID: UUID) -> [RoomTurn]? {
+        guard db != nil else { return nil }
+        var rows: [(turn: RoomTurn, seq: Int)] = []
+        prepare("""
+        SELECT id, profile_id, name, text, round, status, seq, created_at
+        FROM room_messages
+        WHERE thread_id = ?
+        ORDER BY seq ASC
+        """) { statement in
+            bindText(statement, 1, threadID.uuidString)
+            while step(statement) {
+                if let row = roomTurn(from: statement) {
+                    rows.append(row)
+                }
+            }
+        }
+        return rows.map(\.turn)
+    }
+
     /// 这条群聊里出现过的成员，用来在重新打开时恢复选中的账号。
     func roomThreadProfileIDs(threadID: UUID) -> [UUID] {
         guard db != nil else { return [] }

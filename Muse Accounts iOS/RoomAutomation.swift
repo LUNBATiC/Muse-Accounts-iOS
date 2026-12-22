@@ -279,7 +279,7 @@ final class RoomAutomation: ObservableObject {
             let reply = try await RoomAIClient.reply(
                 member: brain,
                 prompt: prompt,
-                image: nil,
+                images: [],
                 key: key
             )
             let trimmed = reply.trimmingCharacters(in: .whitespacesAndNewlines)

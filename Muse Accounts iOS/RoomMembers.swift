@@ -247,7 +247,7 @@ enum RoomAIClient {
     static func reply(
         member: RoomExternalAI,
         prompt: String,
-        image: RoomAttachment?,
+        images: [RoomAttachment],
         key: String
     ) async throws -> String {
         guard let url = member.chatURL else { throw Failure.invalidURL }
@@ -256,12 +256,13 @@ enum RoomAIClient {
         }
 
         var content: Any = prompt
-        if let image, member.supportsVision {
-            let dataURL = "data:\(image.mimeType);base64,\(image.data.base64EncodedString())"
-            content = [
-                ["type": "text", "text": prompt],
-                ["type": "image_url", "image_url": ["url": dataURL]]
-            ]
+        if !images.isEmpty {
+            var parts: [[String: Any]] = [["type": "text", "text": prompt]]
+            for image in images {
+                let dataURL = "data:\(image.mimeType);base64,\(image.data.base64EncodedString())"
+                parts.append(["type": "image_url", "image_url": ["url": dataURL]])
+            }
+            content = parts
         }
         let message: [String: Any] = ["role": "user", "content": content]
         let body: [String: Any] = [
@@ -359,27 +360,31 @@ enum RoomChannelRouter {
 /// 让一个账号走它自己的直连协议回答一次；协议用不上时把结果交给调用方回到网页会话。
 @MainActor
 enum RoomProtocolSpeaker {
-    static func speak(profile: MuseProfile, prompt: String) async -> MuseChatOutcome {
+    static func speak(
+        profile: MuseProfile,
+        prompt: String,
+        attachments: [MuseUploadAttachment] = []
+    ) async -> MuseChatOutcome {
         let noPartial: @MainActor (String) -> Void = { _ in }
         if profile.isMuseSite {
             return await MuseChatClient(profileID: profile.id)
-                .send(prompt: prompt, onPartial: noPartial)
+                .send(prompt: prompt, attachments: attachments, onPartial: noPartial)
         }
         if profile.isHarkSite {
             return await HarkChatClient(profileID: profile.id)
-                .send(prompt: prompt, onPartial: noPartial)
+                .send(prompt: prompt, attachments: attachments, onPartial: noPartial)
         }
         if profile.isCueSite {
             return await CueChatClient(profileID: profile.id, agent: profile.activeCueAgent)
-                .send(prompt: prompt, onPartial: noPartial)
+                .send(prompt: prompt, attachments: attachments, onPartial: noPartial)
         }
         if profile.isDotSite {
             return await DotChatClient(profileID: profile.id)
-                .send(prompt: prompt, onPartial: noPartial)
+                .send(prompt: prompt, attachments: attachments, onPartial: noPartial)
         }
         if profile.isDoubaoSite {
             return await DoubaoChatClient(profileID: profile.id)
-                .send(prompt: prompt, onPartial: noPartial)
+                .send(prompt: prompt, attachments: attachments, onPartial: noPartial)
         }
         return .unavailable("这个网站还没有直连协议")
     }

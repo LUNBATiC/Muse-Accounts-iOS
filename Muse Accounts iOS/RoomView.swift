@@ -1,5 +1,6 @@
 import PhotosUI
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// 多 AI 群聊：选几个账号，各自在自己的会话里围绕一个题目轮流发言。
 struct RoomView: View {
@@ -44,8 +45,13 @@ struct RoomView: View {
     @State private var isShowingAutomation = false
     @State private var isShowingReport = false
     @State private var savedNotice: String?
-    @State private var photoItem: PhotosPickerItem?
-    @State private var attachment: RoomAttachment?
+    @State private var photoItems: [PhotosPickerItem] = []
+    /// 这一局附的图片和文件，可以一次带好几个。
+    @State private var attachments: [RoomAttachment] = []
+    @State private var isChoosingFiles = false
+    @State private var isShowingMedia = false
+    @State private var previewURL: URL?
+    @State private var shareItem: RoomShareItem?
 
     private var selectedProfiles: [MuseProfile] {
         profiles.filter { selectedIDs.contains($0.id) }
@@ -189,6 +195,13 @@ struct RoomView: View {
             .sheet(isPresented: $isShowingReport) {
                 RoomReportView(automation: automation)
             }
+            .sheet(isPresented: $isShowingMedia) {
+                RoomMediaView(threadID: runner.activeThreadID, previewURL: $previewURL)
+            }
+            .sheet(item: $shareItem) { item in
+                ActivityShareSheet(items: [item.url])
+            }
+            .quickLookPreview($previewURL)
             .sheet(isPresented: $isAddingAI) {
                 RoomAIEditor(member: nil, store: aiStore) { added in
                     if let added { selectedAIIDs.insert(added.id) }
@@ -606,54 +619,78 @@ struct RoomView: View {
             }
 
             Section {
-                PhotosPicker(selection: $photoItem, matching: .images) {
-                    Label(attachment == nil ? "附一张图（可选）" : "换一张图", systemImage: "photo")
+                PhotosPicker(
+                    selection: $photoItems,
+                    maxSelectionCount: RoomMediaLimits.maxAttachments,
+                    matching: .images
+                ) {
+                    Label("加图片（可多选）", systemImage: "photo.on.rectangle.angled")
                 }
                 .glassPanelRow()
-                if let attachment, let image = UIImage(data: attachment.data) {
+
+                Button {
+                    Haptics.buttonTap()
+                    isChoosingFiles = true
+                } label: {
+                    Label("加文件（可多选）", systemImage: "folder")
+                }
+                .foregroundStyle(.primary)
+                .glassPanelRow()
+
+                ForEach(attachments) { attachment in
                     HStack(spacing: 10) {
-                        Image(uiImage: image)
-                            .resizable()
-                            .scaledToFill()
-                            .frame(width: 56, height: 56)
-                            .clipShape(RoundedRectangle(cornerRadius: 8))
-                        Text(attachment.filename)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                        if attachment.isImage, let image = UIImage(data: attachment.data) {
+                            Button {
+                                previewURL = RoomMediaStore.shared.fileURL(
+                                    for: cachedRecord(attachment)
+                                ) ?? temporaryImageURL(attachment)
+                            } label: {
+                                Image(uiImage: image)
+                                    .resizable()
+                                    .scaledToFill()
+                                    .frame(width: 56, height: 56)
+                                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                            }
+                            .buttonStyle(.plain)
+                        } else {
+                            Image(systemName: "doc")
+                                .font(.title3)
+                                .frame(width: 56, height: 56)
+                                .foregroundStyle(.secondary)
+                        }
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(attachment.filename)
+                                .font(.caption)
+                                .lineLimit(1)
+                            Text(attachment.sizeText)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
                         Spacer()
                         Button(role: .destructive) {
-                            self.attachment = nil
-                            photoItem = nil
+                            removeAttachment(attachment.id)
                         } label: {
                             Image(systemName: "xmark.circle")
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("去掉图片")
+                        .accessibilityLabel("去掉 \(attachment.filename)")
                     }
                     .glassPanelRow()
                 }
             } header: {
-                Text("附件")
+                Text("附件（最多 \(RoomMediaLimits.maxAttachments) 个）")
             } footer: {
-                Text("图会在第一轮送进每个成员的页面；页面没有文件输入框时会明确标出来，不会假装已经发送。")
+                Text("图片和文件会在第一轮送进每个成员的页面；协议直连的账号也会一起上传，上传不了就回到网页会话。发送后会在本机留一份，之后还能翻出来看或再存一次。")
             }
-            .onChange(of: photoItem) { _, item in
-                loadPhoto(item)
+            .onChange(of: photoItems) { _, items in
+                loadPhotos(items)
             }
-
-            Section {
-                Picker("指挥官", selection: $dispatcherID) {
-                    Text("不派活，轮流发言").tag(UUID?.none)
-                    ForEach(selectedProfiles) { profile in
-                        Text(profile.name).tag(UUID?.some(profile.id))
-                    }
-                }
-                .glassPanelRow()
-            } header: {
-                Text("派活方式")
-            } footer: {
-                Text("选一位指挥官时，它先把题目拆成任务交给其他成员，各成员做完后再由它汇总；不选就是每个人轮流发表看法。")
+            .fileImporter(
+                isPresented: $isChoosingFiles,
+                allowedContentTypes: [.item],
+                allowsMultipleSelection: true
+            ) { result in
+                loadFiles(result)
             }
 
             if !runner.statusLine.isEmpty {
@@ -678,7 +715,7 @@ struct RoomView: View {
                         maxAssignments: maxAssignments,
                         maxHops: hops,
                         context: context,
-                        attachment: attachment
+                        attachments: attachments
                     )
                     savedNotice = nil
                 } label: {
@@ -876,6 +913,28 @@ struct RoomView: View {
                     }
                     .font(.callout)
 
+                    HStack(spacing: 8) {
+                        Button {
+                            Haptics.buttonTap()
+                            isShowingMedia = true
+                        } label: {
+                            Label("附件", systemImage: "paperclip")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+
+                        Button {
+                            Haptics.buttonTap()
+                            exportMarkdown()
+                        } label: {
+                            Label("导出 Markdown", systemImage: "square.and.arrow.up")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(runner.turns.isEmpty && runner.activeThreadID == nil)
+                    }
+                    .font(.callout)
+
                     if runner.activeThreadID != nil {
                         Button {
                             runner.start(
@@ -889,7 +948,7 @@ struct RoomView: View {
                                 maxAssignments: maxAssignments,
                                 maxHops: hops,
                                 context: context,
-                                attachment: attachment,
+                                attachments: attachments,
                                 resume: true
                             )
                             savedNotice = nil
@@ -913,7 +972,7 @@ struct RoomView: View {
                             maxAssignments: maxAssignments,
                             maxHops: hops,
                             context: context,
-                            attachment: attachment
+                            attachments: attachments
                         )
                         savedNotice = nil
                     } label: {
@@ -1008,21 +1067,98 @@ struct RoomView: View {
         )
     }
 
-    /// 选好的图缩成 JPEG，体积小一点，塞进页面也快。
-    private func loadPhoto(_ item: PhotosPickerItem?) {
-        guard let item else { return }
+    /// 选好的图缩成 JPEG，体积小一点，塞进页面也快；一次可以选好几张。
+    private func loadPhotos(_ items: [PhotosPickerItem]) {
+        guard !items.isEmpty else { return }
         Task {
-            guard let data = try? await item.loadTransferable(type: Data.self),
-                  let image = UIImage(data: data),
-                  let jpeg = image.jpegData(compressionQuality: 0.8) else {
-                return
+            for item in items {
+                guard let data = try? await item.loadTransferable(type: Data.self),
+                      let image = UIImage(data: data),
+                      let jpeg = image.jpegData(compressionQuality: 0.8) else {
+                    continue
+                }
+                addAttachment(
+                    RoomAttachment(
+                        kind: .image,
+                        data: jpeg,
+                        filename: "群聊图片-\(attachments.count + 1).jpg",
+                        mimeType: "image/jpeg"
+                    )
+                )
             }
-            attachment = RoomAttachment(
-                data: jpeg,
-                filename: "muse-room.jpg",
-                mimeType: "image/jpeg"
-            )
         }
+    }
+
+    /// 从「文件」里挑的一样或几样东西，直接读进附件列表。
+    private func loadFiles(_ result: Result<[URL], Error>) {
+        guard case .success(let urls) = result else { return }
+        for url in urls {
+            guard let attachment = RoomFileLoader.load(from: url) else { continue }
+            addAttachment(attachment)
+        }
+    }
+
+    private func addAttachment(_ attachment: RoomAttachment) {
+        guard !attachments.contains(where: { $0.id == attachment.id }) else { return }
+        guard attachments.count < RoomMediaLimits.maxAttachments else {
+            savedNotice = "一条消息最多 \(RoomMediaLimits.maxAttachments) 个附件"
+            return
+        }
+        attachments.append(attachment)
+    }
+
+    private func removeAttachment(_ id: UUID) {
+        attachments.removeAll { $0.id == id }
+    }
+
+    /// 刚存的图在共享缓存里的那条记录（还没存到本机时是 nil）。
+    private func cachedRecord(_ attachment: RoomAttachment) -> RoomSharedAttachment {
+        RoomSharedAttachment(
+            id: attachment.id,
+            threadID: runner.activeThreadID,
+            filename: attachment.filename,
+            mimeType: attachment.mimeType,
+            kind: attachment.kind,
+            sizeBytes: attachment.data.count,
+            addedAt: Date()
+        )
+    }
+
+    private func temporaryImageURL(_ attachment: RoomAttachment) -> URL? {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("room-preview-\(attachment.id.uuidString).jpg")
+        return (try? attachment.data.write(to: url)) == nil ? nil : url
+    }
+
+    /// 把这一整场群聊导出成 Markdown 文件，交给系统分享面板存到「文件」里。
+    private func exportMarkdown() {
+        let topic = runner.lastTopic
+        var turns = runner.turns
+        var threadAttachments: [RoomSharedAttachment] = []
+        if let threadID = runner.activeThreadID {
+            threadAttachments = RoomMediaStore.shared.attachments(threadID: threadID)
+            if turns.isEmpty,
+               let all = ChatHistoryDatabase.shared.allRoomTurns(threadID: threadID) {
+                turns = all
+            }
+        }
+        guard !turns.isEmpty else {
+            savedNotice = "还没有可以导出的发言"
+            return
+        }
+        let markdown = RoomMarkdownExporter.markdown(
+            topic: topic,
+            turns: turns,
+            attachments: threadAttachments
+        )
+        guard let url = RoomMarkdownExporter.writeTemporaryFile(
+            topic: topic,
+            markdown: markdown
+        ) else {
+            savedNotice = "没能生成 Markdown 文件"
+            return
+        }
+        shareItem = RoomShareItem(url: url)
     }
 
     /// 把整场讨论存成一条笔记本记录，方便以后翻。

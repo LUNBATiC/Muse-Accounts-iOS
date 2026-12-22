@@ -37,13 +37,6 @@ struct RoomTurn: Identifiable, Equatable {
     }
 }
 
-/// 群聊里可以附的一张图，成员收到同一个文件后再回答。
-struct RoomAttachment: Equatable {
-    let data: Data
-    let filename: String
-    let mimeType: String
-}
-
 /// 在成员账号自己的页面里打字、按发送，并等回复说完。
 ///
 /// 各站输入框写法不同，这里按适配器给的顺序找：先找可见、可编辑的输入框，
@@ -420,8 +413,8 @@ final class MuseRoomRunner: ObservableObject {
     /// A2A 接力最多走几跳。
     private var maxHops = 3
     /// 每位成员的角色存在共享上下文里，这里不再单独存一份。
-    /// 这一局附的图，只在第一轮送给每个成员。
-    private var attachment: RoomAttachment?
+    /// 这一轮附的图片和文件，只在第一轮送给每个成员。
+    private var attachments: [RoomAttachment] = []
 
     /// 每个成员每条消息最多等这么久，免得一个页面卡住把整场拖死。
     private let replyTimeout: TimeInterval = 180
@@ -442,7 +435,7 @@ final class MuseRoomRunner: ObservableObject {
         maxAssignments: Int = 6,
         maxHops: Int = 3,
         context: RoomSharedContext? = nil,
-        attachment: RoomAttachment? = nil,
+        attachments: [RoomAttachment] = [],
         resume: Bool = false
     ) {
         let refs = Self.memberRefs(
@@ -498,7 +491,11 @@ final class MuseRoomRunner: ObservableObject {
         }
         self.maxAssignments = max(1, min(maxAssignments, 12))
         self.maxHops = max(1, min(maxHops, 12))
-        self.attachment = attachment
+        self.attachments = Array(attachments.prefix(RoomMediaLimits.maxAttachments))
+        // 共享的图片和文件在本机留一份，之后还能翻出来看。
+        if !self.attachments.isEmpty {
+            RoomMediaStore.shared.save(self.attachments, threadID: activeThreadID)
+        }
         MusePagePool.shared.pin(Set(participants.map(\.id)))
 
         task = Task { [weak self] in
@@ -1249,7 +1246,7 @@ final class MuseRoomRunner: ObservableObject {
                 replacing: existingTurnID
             )
         case .account(let profile):
-            if shouldUseDirect(member), !(round <= 1 && attachment != nil) {
+            if shouldUseDirect(member) {
                 switch await speakDirect(
                     profile,
                     prompt: prompt,
@@ -1306,7 +1303,11 @@ final class MuseRoomRunner: ObservableObject {
         } else {
             pendingID = appendTurn(member: member, text: "", round: round, status: .sending)
         }
-        let outcome = await RoomProtocolSpeaker.speak(profile: profile, prompt: prompt)
+        let outcome = await RoomProtocolSpeaker.speak(
+            profile: profile,
+            prompt: prompt,
+            attachments: roundAttachments(round).map(\.uploadAttachment)
+        )
         switch outcome {
         case .success(let text):
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1362,12 +1363,18 @@ final class MuseRoomRunner: ObservableObject {
             updateTurn(pendingID, text: "（还没有填写这条外部 AI 的密钥）", status: .done)
             return nil
         }
-        let image = round <= 1 ? attachment : nil
+        let images = roundAttachments(round).filter(\.isImage)
+        let files = roundAttachments(round).filter { !$0.isImage }
+        let replyPrompt = files.isEmpty
+            ? prompt
+            : prompt + "\n\n（这条消息还附了 \(files.count) 个文件："
+                + files.map(\.filename).joined(separator: "、")
+                + "。接口读不到文件内容，需要的话请对方贴文字。）"
         do {
             let reply = try await RoomAIClient.reply(
                 member: ai,
-                prompt: prompt,
-                image: image,
+                prompt: replyPrompt,
+                images: ai.supportsVision ? images : [],
                 key: key
             )
             guard !Task.isCancelled else {
@@ -1423,8 +1430,12 @@ final class MuseRoomRunner: ObservableObject {
             }
             var reply: String?
             var stopped = false
-            if sharedContext.usesDirect(account.id), !(round <= 1 && attachment != nil) {
-                let outcome = await RoomProtocolSpeaker.speak(profile: account, prompt: prompt)
+            if sharedContext.usesDirect(account.id) {
+                let outcome = await RoomProtocolSpeaker.speak(
+                    profile: account,
+                    prompt: prompt,
+                    attachments: roundAttachments(round).map(\.uploadAttachment)
+                )
                 switch outcome {
                 case .success(let text):
                     reply = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1495,15 +1506,27 @@ final class MuseRoomRunner: ObservableObject {
         statusLine = "等「\(profile.name)」开口…"
         let page = MusePagePool.shared.page(for: profile)
         var text = prompt
-        if round <= 1, let attachment {
-            // 图先放进页面，等它上传完再打字，免得被当成两条消息。
-            let attached = await MusePageSender.attach(attachment, in: page)
-            guard !Task.isCancelled else { return nil }
-            if attached {
+        let roundFiles = roundAttachments(round)
+        if !roundFiles.isEmpty {
+            // 文件和图先放进页面，等它们上传完再打字，免得被当成好几条消息。
+            var attachedCount = 0
+            for file in roundFiles {
+                if await MusePageSender.attach(file, in: page) {
+                    attachedCount += 1
+                    try? await Task.sleep(for: .milliseconds(900))
+                }
+                guard !Task.isCancelled else { return nil }
+            }
+            if attachedCount > 0 {
                 try? await Task.sleep(for: .milliseconds(1500))
-                text = "（这条消息附了一张图，请看图回答）\n\n" + prompt
+                let summary = roundFiles.prefix(6).map(\.filename).joined(separator: "、")
+                text = "（这条消息附了 \(attachedCount) 个文件：\(summary)，请一起看）\n\n" + prompt
             } else {
-                appendTurn(member: member, text: "（这个页面上没有文件输入框，这次只发了文字）", round: round)
+                appendTurn(
+                    member: member,
+                    text: "（这个页面上没有文件输入框，这次只发了文字）",
+                    round: round
+                )
             }
         }
         let sent = await MusePageSender.send(text, in: page)
@@ -1542,6 +1565,12 @@ final class MuseRoomRunner: ObservableObject {
     }
 
     // MARK: - 提示词
+
+    /// 这一轮要送的附件：只在第一轮送一次，后面不再重复上传。
+    private func roundAttachments(_ round: Int) -> [RoomAttachment] {
+        guard round <= 1 else { return [] }
+        return attachments
+    }
 
     /// 这位成员的角色说明：技能／手写角色，加上绑定的 Cue 角色。
     ///
