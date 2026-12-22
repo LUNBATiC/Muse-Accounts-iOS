@@ -1630,6 +1630,8 @@ struct DirectChatView: View {
     @State private var doubaoLoginSheet: DoubaoLoginSheet?
     @State private var translationText = ""
     @State private var isShowingTranslation = false
+    @State private var copyNotice: String?
+    @State private var copyNoticeTask: Task<Void, Never>?
     @FocusState private var isComposerFocused: Bool
 
     private var profile: MuseProfile? {
@@ -1692,6 +1694,17 @@ struct DirectChatView: View {
                         .padding(.vertical, 12)
                     }
                     .scrollDismissesKeyboard(.interactively)
+                    .overlay(alignment: .bottom) {
+                        if let copyNotice {
+                            Text(copyNotice)
+                                .font(.footnote.weight(.semibold))
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 9)
+                                .background(.regularMaterial, in: Capsule())
+                                .padding(.bottom, 12)
+                                .transition(.opacity)
+                        }
+                    }
                     .onChange(of: session.messages) { oldMessages, newMessages in
                         guard let last = newMessages.last,
                               last.id != oldMessages.last?.id else { return }
@@ -1811,6 +1824,40 @@ struct DirectChatView: View {
         .accessibilityLabel("翻译这条消息")
     }
 
+    private func copyButton(for message: DirectChatMessage) -> some View {
+        let text = message.text
+        let hasText = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return Button {
+            copyReply(text)
+        } label: {
+            Label("复制", systemImage: "doc.on.doc")
+                .font(.caption2.weight(.semibold))
+        }
+        .buttonStyle(.borderless)
+        .foregroundStyle(.secondary)
+        .disabled(!hasText)
+        .accessibilityLabel("复制这条回复")
+    }
+
+    private func copyReply(_ text: String) {
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        UIPasteboard.general.string = text
+        Haptics.buttonTap()
+        withAnimation(.easeOut(duration: 0.2)) {
+            copyNotice = "已复制回复"
+        }
+        copyNoticeTask?.cancel()
+        copyNoticeTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1.6))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.25)) {
+                if copyNotice == "已复制回复" {
+                    copyNotice = nil
+                }
+            }
+        }
+    }
+
     private var historyLoadingText: String {
         if session.isLoadingDoubaoHistory { return "正在读取小豆最近会话…" }
         if session.isLoadingDotHistory { return "正在读取 Dot 房间消息…" }
@@ -1881,9 +1928,6 @@ struct DirectChatView: View {
                     Text(message.text)
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    if !message.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        translationButton(for: message.text)
-                    }
                 } else if message.status == .sending || message.status == .streaming {
                     Text("正在回复…")
                         .font(.footnote)
@@ -1892,6 +1936,12 @@ struct DirectChatView: View {
                     Text("等待批准后继续…")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
+                }
+                HStack(spacing: 12) {
+                    if !message.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        translationButton(for: message.text)
+                    }
+                    copyButton(for: message)
                 }
                 if !message.media.isEmpty {
                     mediaGallery(message.media, outgoing: false)
