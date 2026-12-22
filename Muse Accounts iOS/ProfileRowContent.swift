@@ -124,7 +124,7 @@ struct ProfileRowContent: View {
             return trimmedNote
         }
         if !profile.isMuseSite && !profile.isHarkSite && !profile.isCueSite
-            && !profile.isDotSite {
+            && !profile.isDotSite && !profile.isDoubaoSite {
             return profile.siteHost
         }
         return nil

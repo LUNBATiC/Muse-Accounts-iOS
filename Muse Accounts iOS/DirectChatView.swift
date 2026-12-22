@@ -155,19 +155,21 @@ struct DirectChatMessage: Identifiable, Equatable {
 }
 
 /// 按账号来源选择直连客户端：Muse 走加密通道，Hark 与 Cue 走各自的网页接口，
-/// Dot 用钥匙串里的 OAuth 令牌走它的接口。
+/// Dot 用钥匙串里的 OAuth 令牌走它的接口，小豆用账号自己网页存储里的 Cookie。
 @MainActor
 private enum DirectChatClient {
     case muse(MuseChatClient)
     case hark(HarkChatClient)
     case cue(CueChatClient)
     case dot(DotChatClient)
+    case doubao(DoubaoChatClient)
 
     init(
         profileID: UUID,
         provider: MuseChatProvider,
         cueAgent: CueAgentProfile?,
-        dotRoomID: String?
+        dotRoomID: String?,
+        doubaoConversationID: String?
     ) {
         switch provider {
         case .muse:
@@ -178,6 +180,10 @@ private enum DirectChatClient {
             self = .cue(CueChatClient(profileID: profileID, agent: cueAgent))
         case .dot:
             self = .dot(DotChatClient(profileID: profileID, roomID: dotRoomID))
+        case .doubao:
+            self = .doubao(
+                DoubaoChatClient(profileID: profileID, conversationID: doubaoConversationID)
+            )
         }
     }
 
@@ -190,6 +196,8 @@ private enum DirectChatClient {
         case .cue(let client):
             client.cancel()
         case .dot(let client):
+            client.cancel()
+        case .doubao(let client):
             client.cancel()
         }
     }
@@ -237,6 +245,16 @@ private enum DirectChatClient {
                 onMedia: onMedia
             )
         case .dot(let client):
+            return await client.send(
+                prompt: prompt,
+                attachments: attachments,
+                autoApprove: autoApprove,
+                onPartial: onPartial,
+                onAutoApproved: onAutoApproved,
+                onAttachmentsUploaded: onAttachmentsUploaded,
+                onMedia: onMedia
+            )
+        case .doubao(let client):
             return await client.send(
                 prompt: prompt,
                 attachments: attachments,
@@ -299,6 +317,15 @@ private enum DirectChatClient {
                 onAutoApproved: onAutoApproved,
                 onMedia: onMedia
             )
+        case .doubao(let client):
+            return await client.resolveApproval(
+                approval: approval,
+                decision: decision,
+                autoApprove: autoApprove,
+                onPartial: onPartial,
+                onAutoApproved: onAutoApproved,
+                onMedia: onMedia
+            )
         }
     }
 }
@@ -322,6 +349,13 @@ final class DirectChatSession: ObservableObject {
     @Published private(set) var dotQuotaWindows: [DotQuotaWindow] = []
     @Published private(set) var activeDotRoomID: String?
     @Published private(set) var dotMessage: String?
+    @Published private(set) var isLoadingDoubaoHistory = false
+    @Published private(set) var isSyncingDoubao = false
+    @Published private(set) var doubaoLoggedIn = false
+    @Published private(set) var doubaoConversations: [DoubaoRecentConversation] = []
+    @Published private(set) var doubaoQuotaWindows: [DoubaoQuotaWindow] = []
+    @Published private(set) var activeDoubaoConversationID: String?
+    @Published private(set) var doubaoMessage: String?
 
     private var sendTask: Task<Void, Never>?
     private var activeClient: DirectChatClient?
@@ -329,6 +363,7 @@ final class DirectChatSession: ObservableObject {
     private var fallbackFired = false
     private var didPrepareCue = false
     private var didPrepareDot = false
+    private var didPrepareDoubao = false
     private var pendingApproval: MuseApprovalRequest?
     private var pendingApprovalMessageID: UUID?
 
@@ -348,7 +383,9 @@ final class DirectChatSession: ObservableObject {
     private func makeDirectChatClient() -> DirectChatClient {
         let profile = store.profile(with: profileID)
         let provider: MuseChatProvider
-        if profile?.isDotSite == true {
+        if profile?.isDoubaoSite == true {
+            provider = .doubao
+        } else if profile?.isDotSite == true {
             provider = .dot
         } else if profile?.isCueSite == true {
             provider = .cue
@@ -361,7 +398,8 @@ final class DirectChatSession: ObservableObject {
             profileID: profileID,
             provider: provider,
             cueAgent: profile?.activeCueAgent,
-            dotRoomID: activeDotRoomID
+            dotRoomID: activeDotRoomID,
+            doubaoConversationID: activeDoubaoConversationID
         )
     }
 
@@ -963,6 +1001,151 @@ final class DirectChatSession: ObservableObject {
         triggerFallback()
     }
 
+    // MARK: - 小豆登录、最近会话与额度窗口
+
+    /// 打开小豆直连对话时：账号自己的网页存储里有 Cookie 就读一次最近会话与额度窗口，
+    /// 并载入当前会话的消息；还没有 Cookie 就留在页面上，由工具栏菜单扫码或手机号登录。
+    func prepareDoubaoIfNeeded() {
+        guard let profile = store.profile(with: profileID), profile.isDoubaoSite else {
+            return
+        }
+        if didPrepareDoubao && doubaoLoggedIn { return }
+        didPrepareDoubao = true
+        Task { @MainActor in
+            guard !self.isSending, !self.isSyncingDoubao else { return }
+            let cookieHeader = await DoubaoHTTP.cookieHeader(for: self.profileID)
+            let loggedIn = !cookieHeader.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            self.doubaoLoggedIn = loggedIn
+            guard loggedIn, !self.fallbackFired else { return }
+            await self.syncDoubaoInternal(loadHistory: true)
+        }
+    }
+
+    /// 扫码或手机号登录成功后：Cookie 已经写进这个账号自己的网页存储，
+    /// 接着读最近会话、额度窗口与当前会话的消息。
+    func completeDoubaoLogin() {
+        doubaoMessage = nil
+        doubaoLoggedIn = true
+        store.setNeedsReLogin(profileID, false)
+        Task { @MainActor in
+            await self.syncDoubaoInternal(loadHistory: true)
+        }
+    }
+
+    func refreshDoubao() {
+        guard doubaoLoggedIn, !isSyncingDoubao, !isSending else { return }
+        Task { @MainActor in
+            await self.syncDoubaoInternal(loadHistory: false)
+        }
+    }
+
+    func selectDoubaoConversation(_ conversationID: String) {
+        guard !isSending,
+              doubaoConversations.contains(where: { $0.conversationID == conversationID }) else {
+            return
+        }
+        activeDoubaoConversationID = conversationID
+        messages = []
+        pendingApproval = nil
+        pendingApprovalMessageID = nil
+        Task { @MainActor in
+            await self.loadDoubaoHistory(for: conversationID)
+        }
+    }
+
+    private func syncDoubaoInternal(loadHistory: Bool) async {
+        guard !isSyncingDoubao else { return }
+        isSyncingDoubao = true
+        defer { isSyncingDoubao = false }
+        doubaoMessage = nil
+
+        switch await DoubaoProtocol.fetchRecentConversations(profileID: profileID) {
+        case .success(let conversations):
+            doubaoConversations = conversations
+            if store.profile(with: profileID)?.needsReLogin == true {
+                store.setNeedsReLogin(profileID, false)
+            }
+            if let current = activeDoubaoConversationID,
+               !conversations.contains(where: { $0.conversationID == current }) {
+                activeDoubaoConversationID = nil
+            }
+            if activeDoubaoConversationID == nil {
+                activeDoubaoConversationID = conversations.first?.conversationID
+            }
+            if loadHistory, messages.isEmpty, let conversationID = activeDoubaoConversationID {
+                await loadDoubaoHistory(for: conversationID)
+            }
+        case .needsAuth(let message):
+            handleDoubaoNeedsAuth(message)
+            return
+        case .unavailable(let message):
+            handleDoubaoUnavailable(message)
+            return
+        }
+        if Task.isCancelled || fallbackFired || isSending { return }
+
+        switch await DoubaoProtocol.fetchQuota(profileID: profileID) {
+        case .success(let info):
+            doubaoQuotaWindows = info.windows
+            if let text = DoubaoProtocol.quotaText(from: info) {
+                MuseQuotaRefresher.apply(
+                    .success(MuseQuotaInfo(text: text)),
+                    profileID: profileID,
+                    store: store
+                )
+            }
+        case .needsAuth:
+            handleDoubaoNeedsAuth("小豆登录已过期")
+        case .fallback:
+            break
+        }
+    }
+
+    private func loadDoubaoHistory(for conversationID: String) async {
+        guard !isLoadingDoubaoHistory else { return }
+        isLoadingDoubaoHistory = true
+        defer { isLoadingDoubaoHistory = false }
+        switch await DoubaoProtocol.fetchConversationMessages(
+            profileID: profileID,
+            conversationID: conversationID
+        ) {
+        case .success(let remote):
+            guard !Task.isCancelled,
+                  !fallbackFired,
+                  messages.isEmpty,
+                  activeDoubaoConversationID == conversationID else {
+                return
+            }
+            messages = remote.compactMap { message in
+                let text = message.content
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !text.isEmpty else { return nil }
+                return DirectChatMessage(
+                    role: message.role == "user" ? .user : .assistant,
+                    text: message.content,
+                    status: .done
+                )
+            }
+        case .needsAuth(let message):
+            handleDoubaoNeedsAuth(message)
+        case .unavailable(let message):
+            handleDoubaoUnavailable(message)
+        }
+    }
+
+    private func handleDoubaoNeedsAuth(_ message: String) {
+        _ = message
+        doubaoLoggedIn = false
+        let address = store.profile(with: profileID)?.loginPageAddress
+        store.setNeedsReLogin(profileID, true, loginPageAddress: address)
+        triggerFallback()
+    }
+
+    private func handleDoubaoUnavailable(_ message: String) {
+        doubaoMessage = message
+        triggerFallback()
+    }
+
     private func setUserMediaState(for assistantID: UUID, state: MuseChatMediaState) {
         guard let assistantIndex = messages.firstIndex(where: { $0.id == assistantID }),
               let userIndex = messages[..<assistantIndex].lastIndex(where: { $0.role == .user }) else {
@@ -1208,6 +1391,7 @@ struct DirectChatView: View {
     @State private var isShowingAttachmentLimitAlert = false
     @State private var mediaSheet: DirectMediaSheet?
     @State private var cueRoleEditor: CueRoleEditor?
+    @State private var doubaoLoginSheet: DoubaoLoginSheet?
     @FocusState private var isComposerFocused: Bool
 
     private var profile: MuseProfile? {
@@ -1226,13 +1410,12 @@ struct DirectChatView: View {
                 ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 12) {
-                            if (session.isLoadingCueHistory || session.isLoadingDotHistory)
+                            if (session.isLoadingCueHistory || session.isLoadingDotHistory
+                                || session.isLoadingDoubaoHistory)
                                 && session.messages.isEmpty {
                                 VStack(spacing: 8) {
                                     ProgressView()
-                                    Text(session.isLoadingDotHistory
-                                        ? "正在读取 Dot 房间消息…"
-                                        : "正在读取 Cue 历史…")
+                                    Text(historyLoadingText)
                                         .font(.footnote)
                                         .foregroundStyle(.secondary)
                                 }
@@ -1269,6 +1452,8 @@ struct DirectChatView: View {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     if profile?.isCueSite == true {
                         cueAgentMenu
+                    } else if profile?.isDoubaoSite == true {
+                        doubaoMenu
                     } else if profile?.isDotSite == true {
                         dotAccountMenu
                     } else {
@@ -1280,6 +1465,7 @@ struct DirectChatView: View {
                 session.setFallbackHandler { onFallbackToWeb() }
                 session.prepareCueIfNeeded()
                 session.prepareDotIfNeeded()
+                session.prepareDoubaoIfNeeded()
             }
             .onDisappear {
                 session.setFallbackHandler(nil)
@@ -1320,7 +1506,25 @@ struct DirectChatView: View {
                     existing: editor.agent
                 )
             }
+            .sheet(item: $doubaoLoginSheet) { sheet in
+                switch sheet {
+                case .qr:
+                    DoubaoQRCodeSheet(profileID: profileID) {
+                        session.completeDoubaoLogin()
+                    }
+                case .phone:
+                    DoubaoPhoneLoginSheet(profileID: profileID) {
+                        session.completeDoubaoLogin()
+                    }
+                }
+            }
         }
+    }
+
+    private var historyLoadingText: String {
+        if session.isLoadingDoubaoHistory { return "正在读取小豆最近会话…" }
+        if session.isLoadingDotHistory { return "正在读取 Dot 房间消息…" }
+        return "正在读取 Cue 历史…"
     }
 
     private var emptyState: some View {
@@ -1328,21 +1532,33 @@ struct DirectChatView: View {
             Image(systemName: "bubble.left.and.bubble.right")
                 .font(.system(size: 34))
                 .foregroundStyle(.secondary)
-            Text(profile?.isDotSite == true
-                ? (session.dotLoggedIn
-                    ? "不用打开网页，直接给这个 Dot 账号发消息。"
-                    : "不用打开网页，先从工具栏用系统浏览器登录 Dot。")
-                : (profile?.isCueSite == true
-                    ? "不用打开网页，直接给这个 Cue 账号发消息。"
-                    : (profile?.isHarkSite == true
-                        ? "不用打开网页，直接给这个 Hark 账号发消息。"
-                        : "不用打开网页，直接给这个 Muse 账号发消息。")))
+            Text(emptyStateText)
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
         .padding(.top, 56)
+    }
+
+    private var emptyStateText: String {
+        if profile?.isDoubaoSite == true {
+            return session.doubaoLoggedIn
+                ? "不用打开网页，直接给这个小豆账号发消息。"
+                : "不用打开网页，先从工具栏用二维码或手机号登录小豆。"
+        }
+        if profile?.isDotSite == true {
+            return session.dotLoggedIn
+                ? "不用打开网页，直接给这个 Dot 账号发消息。"
+                : "不用打开网页，先从工具栏用系统浏览器登录 Dot。"
+        }
+        if profile?.isCueSite == true {
+            return "不用打开网页，直接给这个 Cue 账号发消息。"
+        }
+        if profile?.isHarkSite == true {
+            return "不用打开网页，直接给这个 Hark 账号发消息。"
+        }
+        return "不用打开网页，直接给这个 Muse 账号发消息。"
     }
 
     @ViewBuilder
@@ -1512,6 +1728,126 @@ struct DirectChatView: View {
             }
         }
         .accessibilityLabel("选择 Cue Agent")
+    }
+
+    private var doubaoMenu: some View {
+        let conversations = session.doubaoConversations
+        let windows = session.doubaoQuotaWindows
+        return Menu {
+            if session.isSyncingDoubao {
+                Text(session.doubaoLoggedIn ? "正在同步小豆…" : "正在检查小豆登录…")
+            }
+            if !session.doubaoLoggedIn {
+                Button {
+                    Haptics.buttonTap()
+                    doubaoLoginSheet = .qr
+                } label: {
+                    Label("App 扫码登录", systemImage: "qrcode")
+                }
+                .disabled(session.isSyncingDoubao)
+                Button {
+                    Haptics.buttonTap()
+                    doubaoLoginSheet = .phone
+                } label: {
+                    Label("手机号验证码登录", systemImage: "phone")
+                }
+                .disabled(session.isSyncingDoubao)
+                if let message = session.doubaoMessage, !message.isEmpty {
+                    Text(message)
+                }
+            } else {
+                Section("最近会话") {
+                    if conversations.isEmpty {
+                        Text("还没有最近会话")
+                    } else {
+                        ForEach(conversations) { conversation in
+                            Button {
+                                Haptics.buttonTap()
+                                session.selectDoubaoConversation(conversation.conversationID)
+                            } label: {
+                                if session.activeDoubaoConversationID == conversation.conversationID {
+                                    Label(conversation.displayTitle, systemImage: "checkmark")
+                                } else {
+                                    Text(conversation.displayTitle)
+                                }
+                            }
+                            .disabled(session.isSending)
+                        }
+                    }
+                }
+                Section("额度窗口") {
+                    if windows.isEmpty {
+                        Text("尚未读取额度窗口")
+                    } else {
+                        ForEach(windows) { window in
+                            Text(doubaoQuotaWindowLine(window))
+                        }
+                    }
+                }
+                Divider()
+                Button {
+                    Haptics.buttonTap()
+                    session.refreshDoubao()
+                } label: {
+                    Label("刷新最近会话与额度", systemImage: "arrow.clockwise")
+                }
+                .disabled(session.isSyncingDoubao || session.isSending)
+                Button {
+                    Haptics.buttonTap()
+                    doubaoLoginSheet = .qr
+                } label: {
+                    Label("扫码重新登录", systemImage: "qrcode")
+                }
+                .disabled(session.isSending)
+                Button {
+                    Haptics.buttonTap()
+                    doubaoLoginSheet = .phone
+                } label: {
+                    Label("手机号重新登录", systemImage: "phone")
+                }
+                .disabled(session.isSending)
+                if let message = session.doubaoMessage, !message.isEmpty {
+                    Text(message)
+                }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: session.doubaoLoggedIn
+                    ? "checkmark.seal"
+                    : "person.crop.circle.badge.questionmark")
+                Text(doubaoMenuLabel)
+                    .lineLimit(1)
+            }
+        }
+        .accessibilityLabel("小豆登录与最近会话")
+    }
+
+    private var doubaoMenuLabel: String {
+        if session.isSyncingDoubao {
+            return session.doubaoLoggedIn ? "同步小豆…" : "小豆…"
+        }
+        if !session.doubaoLoggedIn { return "登录小豆" }
+        if let active = session.doubaoConversations.first(where: {
+            $0.conversationID == session.activeDoubaoConversationID
+        }) {
+            return active.displayTitle
+        }
+        return "小豆"
+    }
+
+    private func doubaoQuotaWindowLine(_ window: DoubaoQuotaWindow) -> String {
+        let status: String
+        if window.hasExpired {
+            status = "额度窗口已到期，等待刷新"
+        } else if window.isExhausted {
+            status = "已用尽（已使用 100%）"
+        } else {
+            status = "已使用 \(Int(window.clampedUsedPercent.rounded()))%"
+        }
+        if let reset = DoubaoProtocol.resetText(for: window) {
+            return "\(window.label) · \(status) · \(reset)"
+        }
+        return "\(window.label) · \(status)"
     }
 
     private var dotAccountMenu: some View {
@@ -1862,6 +2198,7 @@ struct DirectChatView: View {
                         || pendingAttachments.count >= MuseMediaLimits.maxCount
                         || profile?.isCueSite == true
                         || profile?.isDotSite == true
+                        || profile?.isDoubaoSite == true
                         ? Color.secondary
                         : AppTint.activeColor
                 )
@@ -1871,6 +2208,7 @@ struct DirectChatView: View {
                 || pendingAttachments.count >= MuseMediaLimits.maxCount
                 || profile?.isCueSite == true
                 || profile?.isDotSite == true
+                || profile?.isDoubaoSite == true
         )
         .accessibilityLabel("添加图片或文件")
     }

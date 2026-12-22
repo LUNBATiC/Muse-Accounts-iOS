@@ -720,14 +720,15 @@ final class ProfileStore: ObservableObject {
     }
 
     /// 旧版本会把聊天正文误当成用量抓下来，也会从别家网站读到“限额”之类的文字，
-    /// 所以这里清掉不是 Muse / Hark / Cue / Dot 用量的旧值。
+    /// 所以这里清掉不是 Muse / Hark / Cue / Dot / 小豆 用量的旧值。
     func dropChatLikeQuotaText() {
         var didChange = false
         for index in profiles.indices {
             guard let text = profiles[index].quotaText else { continue }
             let isChatLike = text.contains("：") || text.contains("**") || text.contains("…")
             if isChatLike || !(profiles[index].isMuseSite || profiles[index].isHarkSite
-                || profiles[index].isCueSite || profiles[index].isDotSite) {
+                || profiles[index].isCueSite || profiles[index].isDotSite
+                || profiles[index].isDoubaoSite) {
                 profiles[index].quotaText = nil
                 profiles[index].quotaUpdatedAt = nil
                 didChange = true

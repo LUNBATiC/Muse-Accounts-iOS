@@ -162,6 +162,11 @@ enum MuseSite {
             || host == "chat.openai.com"
     }
 
+    static func isDoubao(_ address: String) -> Bool {
+        let host = host(of: address)
+        return host == "doubao.com" || host.hasSuffix(".doubao.com")
+    }
+
     /// Reads the host without building a URL object every time a card is drawn.
     static func host(of address: String) -> String {
         let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -190,6 +195,8 @@ extension MuseProfile {
     var isCueSite: Bool { MuseSite.isCue(siteAddress) }
 
     var isDotSite: Bool { MuseSite.isDot(siteAddress) }
+
+    var isDoubaoSite: Bool { MuseSite.isDoubao(siteAddress) }
 
     /// 当前选中的 Cue Agent；记录失效时回到列表里的第一个。
     var activeCueAgent: CueAgentProfile? {

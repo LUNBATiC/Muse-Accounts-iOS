@@ -158,7 +158,7 @@ struct ProfileTileContent<MenuContent: View>: View {
                     }
 
                     if !profile.isMuseSite && !profile.isHarkSite && !profile.isCueSite
-                        && !profile.isDotSite {
+                        && !profile.isDotSite && !profile.isDoubaoSite {
                         Label(profile.siteHost, systemImage: "globe")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
