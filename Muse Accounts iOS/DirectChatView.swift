@@ -1632,7 +1632,9 @@ struct DirectChatView: View {
     @State private var isShowingTranslation = false
     @State private var copyNotice: String?
     @State private var copyNoticeTask: Task<Void, Never>?
+    @State private var searchText = ""
     @FocusState private var isComposerFocused: Bool
+    @FocusState private var isSearchFocused: Bool
 
     private var profile: MuseProfile? {
         store.profile(with: profileID)
@@ -1648,74 +1650,82 @@ struct DirectChatView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 ScrollViewReader { proxy in
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 12) {
-                            if session.hasOlderMessages || session.isLoadingOlderMessages {
-                                Button {
-                                    Haptics.buttonTap()
-                                    session.loadOlderMessages()
-                                } label: {
-                                    HStack(spacing: 6) {
-                                        if session.isLoadingOlderMessages {
-                                            ProgressView()
-                                                .controlSize(.small)
+                    VStack(spacing: 0) {
+                        chatSearchBar(proxy: proxy)
+                        ScrollView {
+                            LazyVStack(alignment: .leading, spacing: 12) {
+                                if isSearchingMessages {
+                                    searchResultsContent(proxy: proxy)
+                                } else {
+                                    if session.hasOlderMessages || session.isLoadingOlderMessages {
+                                        Button {
+                                            Haptics.buttonTap()
+                                            session.loadOlderMessages()
+                                        } label: {
+                                            HStack(spacing: 6) {
+                                                if session.isLoadingOlderMessages {
+                                                    ProgressView()
+                                                        .controlSize(.small)
+                                                }
+                                                Text(session.isLoadingOlderMessages
+                                                    ? "正在读取更早的消息…"
+                                                    : "加载更早的消息")
+                                                    .font(.footnote.weight(.semibold))
+                                            }
+                                            .frame(maxWidth: .infinity)
+                                            .padding(.vertical, 6)
                                         }
-                                        Text(session.isLoadingOlderMessages
-                                            ? "正在读取更早的消息…"
-                                            : "加载更早的消息")
-                                            .font(.footnote.weight(.semibold))
+                                        .buttonStyle(.bordered)
+                                        .disabled(session.isLoadingOlderMessages)
                                     }
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 6)
+                                    if (session.isLoadingCueHistory || session.isLoadingDotHistory
+                                        || session.isLoadingDoubaoHistory)
+                                        && session.messages.isEmpty {
+                                        VStack(spacing: 8) {
+                                            ProgressView()
+                                            Text(historyLoadingText)
+                                                .font(.footnote)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        .frame(maxWidth: .infinity)
+                                        .padding(.top, 56)
+                                    } else if session.messages.isEmpty {
+                                        emptyState
+                                    }
+                                    ForEach(session.messages) { message in
+                                        messageRow(message)
+                                            .id(message.id)
+                                    }
                                 }
-                                .buttonStyle(.bordered)
-                                .disabled(session.isLoadingOlderMessages)
                             }
-                            if (session.isLoadingCueHistory || session.isLoadingDotHistory
-                                || session.isLoadingDoubaoHistory)
-                                && session.messages.isEmpty {
-                                VStack(spacing: 8) {
-                                    ProgressView()
-                                    Text(historyLoadingText)
-                                        .font(.footnote)
-                                        .foregroundStyle(.secondary)
-                                }
-                                .frame(maxWidth: .infinity)
-                                .padding(.top, 56)
-                            } else if session.messages.isEmpty {
-                                emptyState
-                            }
-                            ForEach(session.messages) { message in
-                                messageRow(message)
-                                    .id(message.id)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 12)
+                        }
+                        .scrollDismissesKeyboard(.interactively)
+                        .overlay(alignment: .bottom) {
+                            if let copyNotice {
+                                Text(copyNotice)
+                                    .font(.footnote.weight(.semibold))
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 9)
+                                    .background(.regularMaterial, in: Capsule())
+                                    .padding(.bottom, 12)
+                                    .transition(.opacity)
                             }
                         }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 12)
-                    }
-                    .scrollDismissesKeyboard(.interactively)
-                    .overlay(alignment: .bottom) {
-                        if let copyNotice {
-                            Text(copyNotice)
-                                .font(.footnote.weight(.semibold))
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 9)
-                                .background(.regularMaterial, in: Capsule())
-                                .padding(.bottom, 12)
-                                .transition(.opacity)
+                        .onChange(of: session.messages) { oldMessages, newMessages in
+                            guard !isSearchingMessages else { return }
+                            guard let last = newMessages.last,
+                                  last.id != oldMessages.last?.id else { return }
+                            withAnimation(.easeOut(duration: 0.18)) {
+                                proxy.scrollTo(last.id, anchor: .bottom)
+                            }
                         }
-                    }
-                    .onChange(of: session.messages) { oldMessages, newMessages in
-                        guard let last = newMessages.last,
-                              last.id != oldMessages.last?.id else { return }
-                        withAnimation(.easeOut(duration: 0.18)) {
-                            proxy.scrollTo(last.id, anchor: .bottom)
-                        }
-                    }
-                    .onAppear {
-                        guard let last = session.messages.last else { return }
-                        Task { @MainActor in
-                            proxy.scrollTo(last.id, anchor: .bottom)
+                        .onAppear {
+                            guard let last = session.messages.last else { return }
+                            Task { @MainActor in
+                                proxy.scrollTo(last.id, anchor: .bottom)
+                            }
                         }
                     }
                 }
@@ -1854,6 +1864,145 @@ struct DirectChatView: View {
                 if copyNotice == "已复制回复" {
                     copyNotice = nil
                 }
+            }
+        }
+    }
+
+    private var trimmedSearchText: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var isSearchingMessages: Bool {
+        !trimmedSearchText.isEmpty
+    }
+
+    private var matchingMessages: [DirectChatMessage] {
+        let query = trimmedSearchText
+        guard !query.isEmpty else { return [] }
+        return session.messages.filter { $0.text.localizedCaseInsensitiveContains(query) }
+    }
+
+    private func chatSearchBar(proxy: ScrollViewProxy) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            TextField("搜索历史消息", text: $searchText)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
+                .focused($isSearchFocused)
+            if !searchText.isEmpty {
+                Button {
+                    clearSearch(proxy: proxy)
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("清空搜索")
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(
+            Color.white.opacity(0.08),
+            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+        )
+        .padding(.horizontal, 12)
+        .padding(.top, 8)
+        .padding(.bottom, 2)
+    }
+
+    @ViewBuilder
+    private func searchResultsContent(proxy: ScrollViewProxy) -> some View {
+        let matches = matchingMessages
+        if matches.isEmpty {
+            VStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 30))
+                    .foregroundStyle(.secondary)
+                Text("没有匹配的消息")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Text("当前账号的本地对话里没有包含「\(trimmedSearchText)」的消息。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.top, 48)
+            .accessibilityElement(children: .combine)
+        } else {
+            Text("\(matches.count) 条匹配")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 2)
+                .accessibilityLabel("找到 \(matches.count) 条匹配消息")
+            ForEach(matches) { message in
+                Button {
+                    jumpToSearchResult(message.id, proxy: proxy)
+                } label: {
+                    searchResultRow(message)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func searchResultRow(_ message: DirectChatMessage) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Text(message.role == .user ? "我" : "对方")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(
+                        message.role == .user ? AppTint.activeColor : Color.secondary
+                    )
+                Spacer(minLength: 0)
+                Image(systemName: "arrow.down.forward.circle")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
+            Text(message.text)
+                .font(.footnote)
+                .foregroundStyle(.primary)
+                .multilineTextAlignment(.leading)
+                .lineLimit(3)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .flatCardBackground(cornerRadius: 14)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(message.role == .user ? "我" : "对方")：\(message.text)")
+        .accessibilityHint("跳到这条消息")
+    }
+
+    private func jumpToSearchResult(_ messageID: UUID, proxy: ScrollViewProxy) {
+        Haptics.buttonTap()
+        isSearchFocused = false
+        searchText = ""
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(120))
+            withAnimation(.easeOut(duration: 0.2)) {
+                proxy.scrollTo(messageID, anchor: .center)
+            }
+        }
+    }
+
+    private func clearSearch(proxy: ScrollViewProxy) {
+        Haptics.buttonTap()
+        isSearchFocused = false
+        searchText = ""
+        guard let last = session.messages.last else { return }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(120))
+            withAnimation(.easeOut(duration: 0.18)) {
+                proxy.scrollTo(last.id, anchor: .bottom)
             }
         }
     }
