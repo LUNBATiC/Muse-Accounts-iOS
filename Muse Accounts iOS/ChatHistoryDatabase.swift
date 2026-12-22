@@ -324,6 +324,42 @@ final class ChatHistoryDatabase {
         return Int(sqlite3_changes(db))
     }
 
+    /// 这个账号有没有在本机保存过任何直连对话消息。
+    func hasDirectMessages(profileID: UUID) -> Bool {
+        guard db != nil else { return false }
+        var found = false
+        prepare("""
+        SELECT 1 FROM direct_messages
+        WHERE profile_id = ?
+        LIMIT 1
+        """) { statement in
+            bindText(statement, 1, profileID.uuidString)
+            if step(statement) { found = true }
+        }
+        return found
+    }
+
+    /// 这些账号里有多少个在本机保存了直连对话消息。
+    func accountsWithDirectMessagesCount(in profileIDs: Set<UUID>) -> Int {
+        guard db != nil, !profileIDs.isEmpty else { return 0 }
+        return profileIDs.filter { hasDirectMessages(profileID: $0) }.count
+    }
+
+    /// 只删掉这个账号所有会话在本机保存的直连对话消息，返回删掉的条数；
+    /// 其他账号、已保存的附件文件和账号资料都不动。
+    @discardableResult
+    func clearDirectMessages(profileID: UUID) -> Int {
+        guard db != nil else { return 0 }
+        prepare("""
+        DELETE FROM direct_messages
+        WHERE profile_id = ?
+        """) { statement in
+            bindText(statement, 1, profileID.uuidString)
+            step(statement)
+        }
+        return Int(sqlite3_changes(db))
+    }
+
     /// 只删掉这个账号这一段对话里比保留条数更早的多余消息，保留最近的 limit 条；
     /// 其他账号、其他对话和已经保存的附件文件都不动。
     @discardableResult

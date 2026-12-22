@@ -123,6 +123,7 @@ struct ContentView: View {
     @State private var isShowingBatchNoteClearConfirmation = false
     @State private var isShowingBatchQuotaClearConfirmation = false
     @State private var isShowingBatchOpenedClearConfirmation = false
+    @State private var isShowingBatchDirectHistoryClearConfirmation = false
     @AppStorage("muse-accounts:ios:group-order:v1") private var storedGroupOrder = "[]"
     @State private var groupToRename: String?
     @State private var renamedGroupName = ""
@@ -2644,6 +2645,18 @@ struct ContentView: View {
         } message: {
             Text("只会清除这些账号保存的用量文字和更新时间；名称、备注、工作区、收藏、头像、置顶和归档状态、消息预览、最近访问页面、最近打开时间和 Muse 会话都会保留。")
         }
+        .confirmationDialog(
+            "清除所选 \(selectedAccountsWithDirectMessagesCount) 个账号的直连对话？",
+            isPresented: $isShowingBatchDirectHistoryClearConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("清除直连对话", role: .destructive) {
+                clearDirectMessagesForSelection()
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("只会清除这些账号在本机保存的直连对话消息；名称、备注、工作区、收藏、头像、置顶和归档状态、消息预览、最近访问页面、已保存的附件文件、账号资料和 Muse 会话都会保留。")
+        }
     }
 
     private var accountListExports: some View {
@@ -3846,6 +3859,7 @@ struct ContentView: View {
                 accountsWithOpenedRecordCount: selectedAccountsWithOpenedRecordCount,
                 accountsWithReadableQuotaCount: selectedAccountsWithReadableQuotaCount,
                 accountsWithVisitedPagesCount: selectedAccountsWithVisitedPagesCount,
+                accountsWithDirectMessagesCount: selectedAccountsWithDirectMessagesCount,
                 hasNoteTemplates: !noteTemplates.templates.isEmpty,
                 onPin: { applyBatchPin() },
                 onArchive: { applyBatchArchive() },
@@ -3876,6 +3890,7 @@ struct ContentView: View {
                 onCopySummaries: { copySelectedSummaries() },
                 onShareSelection: { shareSelectedSummaries() },
                 onClearVisitedPages: { isShowingBatchVisitedClearConfirmation = true },
+                onClearDirectMessages: { isShowingBatchDirectHistoryClearConfirmation = true },
                 onClearSessions: { isShowingBatchClearConfirmation = true },
                 onClearAllSessions: { isShowingClearAllSessionsConfirmation = true },
                 onDelete: { isShowingBatchDeleteConfirmation = true }
@@ -3923,6 +3938,11 @@ struct ContentView: View {
     /// How many selected accounts still have saved visited pages.
     private var selectedAccountsWithVisitedPagesCount: Int {
         VisitedPageStore.shared.accountsWithPagesCount(in: selectedProfileIDs)
+    }
+
+    /// How many selected accounts still have direct chat messages saved locally.
+    private var selectedAccountsWithDirectMessagesCount: Int {
+        ChatHistoryDatabase.shared.accountsWithDirectMessagesCount(in: selectedProfileIDs)
     }
 
     /// How many selected accounts still have an opened status or last-opened time.
@@ -4697,6 +4717,20 @@ struct ContentView: View {
         VisitedPageStore.shared.clear(profileIDs: ids)
         endSelection()
         batchFavoriteMessage = "已清除 \(affected) 个账号的最近访问"
+    }
+
+    /// Clears only the direct chat messages saved locally for every selected
+    /// account, leaving everything else, including its Muse session, as it is.
+    private func clearDirectMessagesForSelection() {
+        let ids = selectedProfileIDs
+        guard !ids.isEmpty else { return }
+        let count = selectedAccountsWithDirectMessagesCount
+        guard count > 0 else { return }
+        for id in ids {
+            ChatHistoryDatabase.shared.clearDirectMessages(profileID: id)
+        }
+        endSelection()
+        batchFavoriteMessage = "已清除 \(count) 个账号的直连对话"
     }
 
     /// Brings back the account list and settings saved in a backup on a fresh

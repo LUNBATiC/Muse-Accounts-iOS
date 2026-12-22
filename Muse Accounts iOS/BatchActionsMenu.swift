@@ -13,6 +13,7 @@ struct BatchActionsMenu: View {
     let accountsWithOpenedRecordCount: Int
     let accountsWithReadableQuotaCount: Int
     let accountsWithVisitedPagesCount: Int
+    let accountsWithDirectMessagesCount: Int
     let hasNoteTemplates: Bool
     let onPin: () -> Void
     let onArchive: () -> Void
@@ -34,6 +35,7 @@ struct BatchActionsMenu: View {
     let onCopySummaries: () -> Void
     let onShareSelection: () -> Void
     let onClearVisitedPages: () -> Void
+    let onClearDirectMessages: () -> Void
     let onClearSessions: () -> Void
     let onClearAllSessions: () -> Void
     let onDelete: () -> Void
@@ -112,6 +114,11 @@ struct BatchActionsMenu: View {
                     Label("清除用量", systemImage: "gauge.with.dots.needle.33percent")
                 }
                 .disabled(accountsWithQuotaCount == 0)
+
+                Button(role: .destructive, action: onClearDirectMessages) {
+                    Label("清除直连对话", systemImage: "bubble.left.and.bubble.right")
+                }
+                .disabled(accountsWithDirectMessagesCount == 0)
             }
 
             Section("消息预览") {
