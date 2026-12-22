@@ -24,10 +24,31 @@ struct MessageInboxView: View {
     @AppStorage("muse-accounts:ios:inbox-seen:v1") private var inboxSeenTimestamp = 0.0
     @AppStorage("muse-accounts:ios:inbox-groups:v1") private var storedInboxGroups = "[]"
     @AppStorage(WorkspaceOrdering.storageKey) private var storedGroupOrder = "[]"
+    /// 置顶的账号只记在这台手机上，按账号 uuid 保存。
+    @AppStorage("muse-accounts:ios:inbox-pinned-profiles:v1") private var storedPinnedProfiles = "[]"
 
     /// 允许进入消息列表的编组；空集合表示全部编组都进来。
     private var inboxGroups: Set<String> {
         Set(WorkspaceOrdering.decode(storedInboxGroups))
+    }
+
+    private var pinnedProfileIDs: Set<String> {
+        Set(WorkspaceOrdering.decode(storedPinnedProfiles))
+    }
+
+    private func isPinned(_ profile: MuseProfile) -> Bool {
+        pinnedProfileIDs.contains(profile.id.uuidString)
+    }
+
+    private func togglePin(_ id: UUID) {
+        var pinned = pinnedProfileIDs
+        let key = id.uuidString
+        if pinned.contains(key) {
+            pinned.remove(key)
+        } else {
+            pinned.insert(key)
+        }
+        storedPinnedProfiles = WorkspaceOrdering.encode(pinned.sorted()) ?? "[]"
     }
 
     private var groups: [String] {
@@ -53,6 +74,9 @@ struct MessageInboxView: View {
                 return (profile, preview, profile.latestMessagePreviewUpdatedAt)
             }
             .sorted { first, second in
+                let firstPinned = isPinned(first.0)
+                let secondPinned = isPinned(second.0)
+                if firstPinned != secondPinned { return firstPinned }
                 let firstDate = first.2 ?? .distantPast
                 let secondDate = second.2 ?? .distantPast
                 if firstDate != secondDate { return firstDate > secondDate }
@@ -178,6 +202,15 @@ struct MessageInboxView: View {
                                 .glassPanelRow()
                                 .contentShape(Rectangle())
                                 .accessibilityHint("打开直连对话")
+                                .swipeActions(edge: .leading) {
+                                    let pinned = isPinned(entry.profile)
+                                    Button {
+                                        togglePin(entry.profile.id)
+                                    } label: {
+                                        Label(pinned ? "取消置顶" : "置顶", systemImage: pinned ? "pin.slash" : "pin")
+                                    }
+                                    .tint(.orange)
+                                }
                             }
                         } footer: {
                             Text(areMessagePreviewsRevealed
@@ -229,6 +262,12 @@ struct MessageInboxView: View {
                 }
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
+                    if isPinned(entry.profile) {
+                        Image(systemName: "pin.fill")
+                            .font(.caption2)
+                            .foregroundStyle(.orange)
+                            .accessibilityHidden(true)
+                    }
                     Text(entry.profile.name)
                         .font(.subheadline.weight(unread ? .bold : .semibold))
                         .foregroundStyle(.primary)
@@ -255,6 +294,6 @@ struct MessageInboxView: View {
         .padding(.vertical, 3)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(unread ? "未读，\(entry.profile.name)" : entry.profile.name)
+        .accessibilityLabel((isPinned(entry.profile) ? "已置顶，" : "") + (unread ? "未读，\(entry.profile.name)" : entry.profile.name))
     }
 }
