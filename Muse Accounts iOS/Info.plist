@@ -2,27 +2,18 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>com.organizationName.Muse-Accounts-iOS.refresh</string>
+	</array>
 	<key>CFBundleDisplayName</key>
 	<string>Muse Turbo</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
-	<key>CFBundleIdentifier</key>
-	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
-	<key>CFBundleName</key>
-	<string>$(PRODUCT_NAME)</string>
-	<key>CFBundlePackageType</key>
-	<string>APPL</string>
 	<key>CFBundleIcons</key>
 	<dict>
 		<key>CFBundleAlternateIcons</key>
 		<dict>
-			<key>AppIcon-skyBlue</key>
-			<dict>
-				<key>CFBundleIconFiles</key>
-				<array>
-					<string>AppIcon-skyBlue</string>
-				</array>
-			</dict>
 			<key>AppIcon-azure</key>
 			<dict>
 				<key>CFBundleIconFiles</key>
@@ -30,39 +21,11 @@
 					<string>AppIcon-azure</string>
 				</array>
 			</dict>
-			<key>AppIcon-cobalt</key>
+			<key>AppIcon-black</key>
 			<dict>
 				<key>CFBundleIconFiles</key>
 				<array>
-					<string>AppIcon-cobalt</string>
-				</array>
-			</dict>
-			<key>AppIcon-sapphire</key>
-			<dict>
-				<key>CFBundleIconFiles</key>
-				<array>
-					<string>AppIcon-sapphire</string>
-				</array>
-			</dict>
-			<key>AppIcon-nightBlue</key>
-			<dict>
-				<key>CFBundleIconFiles</key>
-				<array>
-					<string>AppIcon-nightBlue</string>
-				</array>
-			</dict>
-			<key>AppIcon-green</key>
-			<dict>
-				<key>CFBundleIconFiles</key>
-				<array>
-					<string>AppIcon-green</string>
-				</array>
-			</dict>
-			<key>AppIcon-leafGreen</key>
-			<dict>
-				<key>CFBundleIconFiles</key>
-				<array>
-					<string>AppIcon-leafGreen</string>
+					<string>AppIcon-black</string>
 				</array>
 			</dict>
 			<key>AppIcon-brightGreen</key>
@@ -70,6 +33,13 @@
 				<key>CFBundleIconFiles</key>
 				<array>
 					<string>AppIcon-brightGreen</string>
+				</array>
+			</dict>
+			<key>AppIcon-cobalt</key>
+			<dict>
+				<key>CFBundleIconFiles</key>
+				<array>
+					<string>AppIcon-cobalt</string>
 				</array>
 			</dict>
 			<key>AppIcon-emerald</key>
@@ -86,6 +56,20 @@
 					<string>AppIcon-forest</string>
 				</array>
 			</dict>
+			<key>AppIcon-green</key>
+			<dict>
+				<key>CFBundleIconFiles</key>
+				<array>
+					<string>AppIcon-green</string>
+				</array>
+			</dict>
+			<key>AppIcon-leafGreen</key>
+			<dict>
+				<key>CFBundleIconFiles</key>
+				<array>
+					<string>AppIcon-leafGreen</string>
+				</array>
+			</dict>
 			<key>AppIcon-navy</key>
 			<dict>
 				<key>CFBundleIconFiles</key>
@@ -93,18 +77,11 @@
 					<string>AppIcon-navy</string>
 				</array>
 			</dict>
-			<key>AppIcon-roseGold</key>
+			<key>AppIcon-nightBlue</key>
 			<dict>
 				<key>CFBundleIconFiles</key>
 				<array>
-					<string>AppIcon-roseGold</string>
-				</array>
-			</dict>
-			<key>AppIcon-wine</key>
-			<dict>
-				<key>CFBundleIconFiles</key>
-				<array>
-					<string>AppIcon-wine</string>
+					<string>AppIcon-nightBlue</string>
 				</array>
 			</dict>
 			<key>AppIcon-pearl</key>
@@ -114,11 +91,32 @@
 					<string>AppIcon-pearl</string>
 				</array>
 			</dict>
-			<key>AppIcon-black</key>
+			<key>AppIcon-roseGold</key>
 			<dict>
 				<key>CFBundleIconFiles</key>
 				<array>
-					<string>AppIcon-black</string>
+					<string>AppIcon-roseGold</string>
+				</array>
+			</dict>
+			<key>AppIcon-sapphire</key>
+			<dict>
+				<key>CFBundleIconFiles</key>
+				<array>
+					<string>AppIcon-sapphire</string>
+				</array>
+			</dict>
+			<key>AppIcon-skyBlue</key>
+			<dict>
+				<key>CFBundleIconFiles</key>
+				<array>
+					<string>AppIcon-skyBlue</string>
+				</array>
+			</dict>
+			<key>AppIcon-wine</key>
+			<dict>
+				<key>CFBundleIconFiles</key>
+				<array>
+					<string>AppIcon-wine</string>
 				</array>
 			</dict>
 		</dict>
@@ -130,18 +128,14 @@
 			</array>
 		</dict>
 	</dict>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleName</key>
+	<string>$(PRODUCT_NAME)</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.12.89</string>
-	<key>CFBundleVersion</key>
-	<string>449</string>
-	<key>BGTaskSchedulerPermittedIdentifiers</key>
-	<array>
-		<string>com.organizationName.Muse-Accounts-iOS.refresh</string>
-	</array>
-	<key>UIBackgroundModes</key>
-	<array>
-		<string>fetch</string>
-	</array>
+	<string>1.12.90</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -153,28 +147,34 @@
 			</array>
 		</dict>
 	</array>
+	<key>CFBundleVersion</key>
+	<string>450</string>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<true/>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
-	<key>NSLocalNetworkUsageDescription</key>
-	<string>「局域网直传」和「MCP 服务」需要连到同一 Wi-Fi 下的设备；直传用来把备份直接传过去，MCP 服务让外部客户端使用账号、群聊与笔记。</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Muse 通话需要访问摄像头；扫描同步二维码也会用到摄像头。</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>用于解锁账号列表，保护账号名称、头像和消息预览。</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>「局域网直传」和「MCP 服务」需要连到同一 Wi-Fi 下的设备；直传用来把备份直接传过去，MCP 服务让外部客户端使用账号、群聊与笔记。</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Muse 语音通话需要访问麦克风。</string>
-	<key>UIFileSharingEnabled</key>
-	<true/>
-	<key>LSSupportsOpeningDocumentsInPlace</key>
-	<true/>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>fetch</string>
+	</array>
 	<key>UIDeviceFamily</key>
 	<array>
 		<integer>1</integer>
 		<integer>2</integer>
 	</array>
+	<key>UIFileSharingEnabled</key>
+	<true/>
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIColorName</key>

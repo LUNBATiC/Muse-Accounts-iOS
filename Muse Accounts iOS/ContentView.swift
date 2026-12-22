@@ -157,6 +157,7 @@ struct ContentView: View {
     @State private var isShowingBrain = false
     @State private var isShowingMCP = false
     @State private var isShowingMCPServer = false
+    @State private var isShowingSharedPageInbox = false
     @State private var isShowingWebDAV = false
     @State private var profileForHistory: MuseProfile?
     @State private var profileForCookieImport: MuseProfile?
@@ -1004,7 +1005,22 @@ struct ContentView: View {
             } else {
                 handleReturningToApp()
                 retryPendingUploadIfNeeded()
+                presentPendingSharedPageIfNeeded()
             }
+        }
+        .onChange(of: isListUnlocked) { _, unlocked in
+            if unlocked {
+                presentPendingSharedPageIfNeeded()
+            }
+        }
+        .onChange(of: hasFinishedOnboarding) { _, finished in
+            if finished {
+                presentPendingSharedPageIfNeeded()
+            }
+        }
+        .sheet(isPresented: $isShowingSharedPageInbox) {
+            SharedPageInboxView()
+                .presentationBackground(.ultraThinMaterial)
         }
         .confirmationDialog(
             "清除全部消息预览？",
@@ -1181,6 +1197,7 @@ struct ContentView: View {
         LocalNotices.shared.install()
         LocalNotices.shared.activeProfileID = navigationPath.last
         authenticateForLockIfNeeded()
+        SharedPageInbox.shared.reload()
         startSyncRetryMonitor()
         ICloudBackup.refreshAvailability()
         if let notice = store.loadNotice {
@@ -1194,6 +1211,16 @@ struct ContentView: View {
         await automaticSyncOnLaunch()
         MuseQuotaRefresher.shared.refreshIfNeeded(profiles: store.profiles, store: store)
         DirectRefreshCenter.shared.activate(store: store)
+        presentPendingSharedPageIfNeeded()
+    }
+
+    /// 从 Safari 分享扩展回到 App 后，有待处理的网页就弹出来让用户选择保存到笔记或发给群聊。
+    private func presentPendingSharedPageIfNeeded() {
+        let inbox = SharedPageInbox.shared
+        inbox.reload()
+        guard inbox.hasUnseenPending, hasFinishedOnboarding, !isLocked else { return }
+        inbox.markCurrentAsOffered()
+        isShowingSharedPageInbox = true
     }
 
     private var autoLockDelay: PrivacyAutoLockDelay {

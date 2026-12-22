@@ -6,6 +6,11 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		57CEDA391857086F7612D4CB /* Muse Accounts iOSShareExtension.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = 9906BDD92FA16103EB1D36AC /* Muse Accounts iOSShareExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		9DF1948DAF6689513B4A8793 /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75CB12925295DD008A4125A5 /* ShareViewController.swift */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXContainerItemProxy section */
 		0A0000000000000000000021 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -21,13 +26,38 @@
 			remoteGlobalIDString = 0A0000000000000000000006;
 			remoteInfo = "Muse Accounts iOS";
 		};
+		D95F6D879FAEEC5CFDBA803E /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 0A0000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = ADBA450A43FE79810F072E23;
+			remoteInfo = "Muse Accounts iOSShareExtension";
+		};
 /* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		77BEDE166B6F1BE95DDD64ED /* Embed App Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				57CEDA391857086F7612D4CB /* Muse Accounts iOSShareExtension.appex in Embed App Extensions */,
+			);
+			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		0A0000000000000000000003 /* Muse Accounts iOS.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Muse Accounts iOS.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		0A0000000000000000000023 /* Muse Accounts iOSTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "Muse Accounts iOSTests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
 		0A0000000000000000000033 /* Muse Accounts iOSUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "Muse Accounts iOSUITests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
+		75CB12925295DD008A4125A5 /* ShareViewController.swift */ = {isa = PBXFileReference; explicitFileType = sourcecode.swift; lastKnownFileType = sourcecode.swift; name = ShareViewController.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
+		9906BDD92FA16103EB1D36AC /* Muse Accounts iOSShareExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; name = "Muse Accounts iOSShareExtension.appex"; path = "Muse Accounts iOSShareExtension.appex"; sourceTree = BUILT_PRODUCTS_DIR; };
+		A907FD7AD0A12ABE560512AD /* Info.plist */ = {isa = PBXFileReference; explicitFileType = text.plist; lastKnownFileType = text.plist.xml; name = Info.plist; path = Info.plist; sourceTree = "<group>"; };
 		AF6FF8F62855A713E99822AE /* Muse Accounts iOS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; name = "Muse Accounts iOS.entitlements"; path = "Muse Accounts iOS/Muse Accounts iOS.entitlements"; sourceTree = "<group>"; };
+		FCA6D91720859991AE602386 /* Muse Accounts iOSShareExtension.entitlements */ = {isa = PBXFileReference; explicitFileType = text.plist.entitlements; lastKnownFileType = text.plist.entitlements; name = "Muse Accounts iOSShareExtension.entitlements"; path = "Muse Accounts iOSShareExtension.entitlements"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -83,6 +113,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		C1781A240493180E29012C90 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -94,6 +131,7 @@
 				0A0000000000000000000035 /* Muse Accounts iOSUITests */,
 				0A0000000000000000000004 /* Products */,
 				AF6FF8F62855A713E99822AE /* Muse Accounts iOS.entitlements */,
+				85AFBC37216909237C038196 /* Muse Accounts iOSShareExtension */,
 			);
 			sourceTree = "<group>";
 		};
@@ -103,8 +141,20 @@
 				0A0000000000000000000003 /* Muse Accounts iOS.app */,
 				0A0000000000000000000023 /* Muse Accounts iOSTests.xctest */,
 				0A0000000000000000000033 /* Muse Accounts iOSUITests.xctest */,
+				9906BDD92FA16103EB1D36AC /* Muse Accounts iOSShareExtension.appex */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		85AFBC37216909237C038196 /* Muse Accounts iOSShareExtension */ = {
+			isa = PBXGroup;
+			children = (
+				75CB12925295DD008A4125A5 /* ShareViewController.swift */,
+				A907FD7AD0A12ABE560512AD /* Info.plist */,
+				FCA6D91720859991AE602386 /* Muse Accounts iOSShareExtension.entitlements */,
+			);
+			name = "Muse Accounts iOSShareExtension";
+			path = "Muse Accounts iOSShareExtension";
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -117,10 +167,12 @@
 				0A0000000000000000000007 /* Sources */,
 				0A0000000000000000000008 /* Frameworks */,
 				0A0000000000000000000009 /* Resources */,
+				77BEDE166B6F1BE95DDD64ED /* Embed App Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				CE6A1E44F510B4E190159824 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				0A0000000000000000000005 /* Muse Accounts iOS */,
@@ -178,6 +230,25 @@
 			productReference = 0A0000000000000000000033 /* Muse Accounts iOSUITests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
+		ADBA450A43FE79810F072E23 /* Muse Accounts iOSShareExtension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 13F2159C079588615E6FC85D /* Build configuration list for PBXNativeTarget "Muse Accounts iOSShareExtension" */;
+			buildPhases = (
+				8B88D79A72F4D1FF8D1949F4 /* Sources */,
+				C1781A240493180E29012C90 /* Frameworks */,
+				C039C91A4E5C206DCBA88EE3 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = "Muse Accounts iOSShareExtension";
+			packageProductDependencies = (
+			);
+			productName = "Muse Accounts iOSShareExtension";
+			productReference = 9906BDD92FA16103EB1D36AC /* Muse Accounts iOSShareExtension.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -218,6 +289,7 @@
 				0A0000000000000000000006 /* Muse Accounts iOS */,
 				0A0000000000000000000026 /* Muse Accounts iOSTests */,
 				0A0000000000000000000036 /* Muse Accounts iOSUITests */,
+				ADBA450A43FE79810F072E23 /* Muse Accounts iOSShareExtension */,
 			);
 		};
 /* End PBXProject section */
@@ -238,6 +310,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		0A0000000000000000000039 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C039C91A4E5C206DCBA88EE3 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -268,6 +347,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		8B88D79A72F4D1FF8D1949F4 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				9DF1948DAF6689513B4A8793 /* ShareViewController.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -280,6 +367,12 @@
 			isa = PBXTargetDependency;
 			target = 0A0000000000000000000006 /* Muse Accounts iOS */;
 			targetProxy = 0A0000000000000000000031 /* PBXContainerItemProxy */;
+		};
+		CE6A1E44F510B4E190159824 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = "Muse Accounts iOSShareExtension";
+			target = ADBA450A43FE79810F072E23 /* Muse Accounts iOSShareExtension */;
+			targetProxy = D95F6D879FAEEC5CFDBA803E /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -407,8 +500,8 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
 				CODE_SIGN_ENTITLEMENTS = "Muse Accounts iOS/Muse Accounts iOS.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
@@ -442,8 +535,8 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
 				CODE_SIGN_ENTITLEMENTS = "Muse Accounts iOS/Muse Accounts iOS.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
@@ -543,6 +636,66 @@
 			};
 			name = Release;
 		};
+		0F5874F09BC254FCE0A0420C /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = "Muse Accounts iOSShareExtension/Muse Accounts iOSShareExtension.entitlements";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_LANGUAGE = en;
+				EXECUTABLE_NAME = "$(PRODUCT_NAME)";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "Muse Accounts iOSShareExtension/Info.plist";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.organizationName.Muse-Accounts-iOS.museaccountsiosshareextension";
+				PRODUCT_BUNDLE_PACKAGE_TYPE = "XPC!";
+				PRODUCT_MODULE_NAME = Muse_Accounts_iOSShareExtension;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		9AFE66CAFE0C16FE15CFDD0F /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = "Muse Accounts iOSShareExtension/Muse Accounts iOSShareExtension.entitlements";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_LANGUAGE = en;
+				EXECUTABLE_NAME = "$(PRODUCT_NAME)";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "Muse Accounts iOSShareExtension/Info.plist";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.organizationName.Muse-Accounts-iOS.museaccountsiosshareextension";
+				PRODUCT_BUNDLE_PACKAGE_TYPE = "XPC!";
+				PRODUCT_MODULE_NAME = Muse_Accounts_iOSShareExtension;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -578,6 +731,15 @@
 			buildConfigurations = (
 				0A000000000000000000003F /* Debug */,
 				0A0000000000000000000040 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		13F2159C079588615E6FC85D /* Build configuration list for PBXNativeTarget "Muse Accounts iOSShareExtension" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				9AFE66CAFE0C16FE15CFDD0F /* Debug */,
+				0F5874F09BC254FCE0A0420C /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
