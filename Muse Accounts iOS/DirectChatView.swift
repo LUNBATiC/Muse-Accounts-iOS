@@ -1859,6 +1859,15 @@ struct DirectChatView: View {
                     .accessibilityLabel("分享会话为纯文本")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        copyConversation()
+                    } label: {
+                        Image(systemName: "doc.on.doc")
+                    }
+                    .disabled(exportableMessages.isEmpty)
+                    .accessibilityLabel("复制整段会话")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
                     Button(role: .destructive) {
                         requestClearLocalHistory()
                     } label: {
@@ -2161,6 +2170,15 @@ struct DirectChatView: View {
         Haptics.buttonTap()
         shareText = conversationPlainText
         isShowingShareSheet = true
+    }
+
+    /// 把这段会话的纯文本复制到剪贴板并给一句简短确认，只读已保存的记录。
+    private func copyConversation() {
+        let text = conversationPlainText
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        UIPasteboard.general.string = text
+        Haptics.buttonTap()
+        showNotice("已复制整段会话")
     }
 
     private var trimmedSearchText: String {
