@@ -76,7 +76,23 @@ final class SessionHealthChecker: NSObject {
             activeProxyNodeID = nil
         }
         configuration.websiteDataStore = dataStore
+        // 这个账号设置过的时区、语言与浏览器标识，在检查登录状态打开的页面上同样生效。
+        let identity = profile.webIdentity
+        if let identityScript = identity.injectionScript {
+            let userContentController = WKUserContentController()
+            userContentController.addUserScript(
+                WKUserScript(
+                    source: identityScript,
+                    injectionTime: .atDocumentStart,
+                    forMainFrameOnly: false
+                )
+            )
+            configuration.userContentController = userContentController
+        }
         let webView = WKWebView(frame: .zero, configuration: configuration)
+        if !identity.userAgent.isEmpty {
+            webView.customUserAgent = identity.userAgent
+        }
         webView.navigationDelegate = self
         activeWebView = webView
 

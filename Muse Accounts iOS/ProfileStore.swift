@@ -58,26 +58,51 @@ final class ProfileStore: ObservableObject {
     }
 
     @discardableResult
-    func add(name: String, note: String, group: String, avatarData: Data? = nil, siteAddress: String = MuseSite.defaultAddress) -> MuseProfile {
+    func add(
+        name: String,
+        note: String,
+        group: String,
+        avatarData: Data? = nil,
+        siteAddress: String = MuseSite.defaultAddress,
+        webTimeZone: String = "",
+        webLanguage: String = "",
+        webUserAgent: String = ""
+    ) -> MuseProfile {
         let profile = MuseProfile(
             name: name.trimmingCharacters(in: .whitespacesAndNewlines),
             note: note.trimmingCharacters(in: .whitespacesAndNewlines),
             group: group.trimmingCharacters(in: .whitespacesAndNewlines),
             avatarData: avatarData,
-            siteAddress: siteAddress
+            siteAddress: siteAddress,
+            webTimeZone: webTimeZone,
+            webLanguage: webLanguage,
+            webUserAgent: webUserAgent
         )
         profiles.append(profile)
         saveProfiles()
         return profile
     }
 
-    func update(_ id: UUID, name: String, note: String, group: String, avatarData: Data?, siteAddress: String = MuseSite.defaultAddress) {
+    func update(
+        _ id: UUID,
+        name: String,
+        note: String,
+        group: String,
+        avatarData: Data?,
+        siteAddress: String = MuseSite.defaultAddress,
+        webTimeZone: String = "",
+        webLanguage: String = "",
+        webUserAgent: String = ""
+    ) {
         guard let index = profiles.firstIndex(where: { $0.id == id }) else { return }
         profiles[index].name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         profiles[index].note = note.trimmingCharacters(in: .whitespacesAndNewlines)
         profiles[index].group = group.trimmingCharacters(in: .whitespacesAndNewlines)
         profiles[index].avatarData = avatarData
         profiles[index].siteAddress = MuseSite.validated(siteAddress) ?? MuseSite.defaultAddress
+        profiles[index].webTimeZone = ProfileWebIdentity.normalizedTimeZone(webTimeZone)
+        profiles[index].webLanguage = ProfileWebIdentity.normalizedLanguage(webLanguage)
+        profiles[index].webUserAgent = ProfileWebIdentity.normalizedUserAgent(webUserAgent)
         saveProfiles()
     }
 

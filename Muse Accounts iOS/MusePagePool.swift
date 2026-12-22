@@ -9,6 +9,8 @@ import WebKit
 final class MusePage {
     let profileID: UUID
     let siteAddress: String
+    /// 这个账号网页使用的时区、语言与浏览器标识；设置变化时页面会重新创建。
+    let webIdentity: ProfileWebIdentity
     let webView: WKWebView
     let controls: MuseWebViewControls
     private let websiteDataStore: WKWebsiteDataStore?
@@ -18,9 +20,15 @@ final class MusePage {
     var onBack: (() -> Void)?
     var lastUsed = Date()
 
-    init(profileID: UUID, siteAddress: String, build: (WKWebViewConfiguration) -> WKWebView) {
+    init(
+        profileID: UUID,
+        siteAddress: String,
+        webIdentity: ProfileWebIdentity,
+        build: (WKWebViewConfiguration) -> WKWebView
+    ) {
         self.profileID = profileID
         self.siteAddress = siteAddress
+        self.webIdentity = webIdentity
 
         let controls = MuseWebViewControls()
         self.controls = controls
@@ -36,6 +44,16 @@ final class MusePage {
 
         let userContentController = WKUserContentController()
         let coordinator = MuseWebView.Coordinator(controls: controls)
+        // 这个账号设置的时区与语言在页面脚本运行前注入，只对这个账号的网页生效。
+        if let identityScript = webIdentity.injectionScript {
+            userContentController.addUserScript(
+                WKUserScript(
+                    source: identityScript,
+                    injectionTime: .atDocumentStart,
+                    forMainFrameOnly: false
+                )
+            )
+        }
         // Passkeys don't work inside an app's web view, where sites like Google's
         // otherwise ask for one over Bluetooth and stall; reporting none available
         // lets them fall back to a password sign-in.
@@ -97,6 +115,10 @@ final class MusePage {
         }
 
         let webView = build(configuration)
+        // 设置了这个账号的浏览器标识时，网页读到的 User-Agent 换成这里填写的值。
+        if !webIdentity.userAgent.isEmpty {
+            webView.customUserAgent = webIdentity.userAgent
+        }
         let pageBackground = UIColor(red: 0.055, green: 0.055, blue: 0.06, alpha: 1)
         webView.isOpaque = false
         webView.backgroundColor = pageBackground
@@ -305,16 +327,25 @@ final class MusePagePool {
 
     func page(for profile: MuseProfile) -> MusePage {
         let profileID = profile.id
-        if let existing = pages[profileID], existing.siteAddress == profile.siteAddress {
+        let webIdentity = profile.webIdentity
+        if let existing = pages[profileID],
+           existing.siteAddress == profile.siteAddress,
+           existing.webIdentity == webIdentity {
             existing.lastUsed = Date()
             return existing
         }
         if pages[profileID] != nil {
-            // The account now opens another site, so its old page no longer applies.
+            // The account now opens another site, or its time zone, language or
+            // browser name changed, so its old page no longer applies. Its saved
+            // website session stays in its own data store either way.
             evict(profileID)
         }
 
-        let page = MusePage(profileID: profileID, siteAddress: profile.siteAddress) { configuration in
+        let page = MusePage(
+            profileID: profileID,
+            siteAddress: profile.siteAddress,
+            webIdentity: webIdentity
+        ) { configuration in
             WKWebView(frame: .zero, configuration: configuration)
         }
         pages[profileID] = page

@@ -6,7 +6,7 @@ import UIKit
 @MainActor
 struct ProfileEditorView: View {
     let profile: MuseProfile?
-    let onSave: (String, String, String, Data?, String, ProfileProxySettings) -> Void
+    let onSave: (String, String, String, Data?, String, ProfileProxySettings, ProfileWebIdentity) -> Void
 
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var templates = NoteTemplateStore.shared
@@ -30,10 +30,13 @@ struct ProfileEditorView: View {
     @State private var proxyFixedNodeID: UUID?
     @State private var isTestingProxy = false
     @State private var proxyTestResult: ProfileProxyTestResult?
+    @State private var webTimeZone: String
+    @State private var webLanguage: String
+    @State private var webUserAgent: String
 
     init(
         profile: MuseProfile?,
-        onSave: @escaping (String, String, String, Data?, String, ProfileProxySettings) -> Void
+        onSave: @escaping (String, String, String, Data?, String, ProfileProxySettings, ProfileWebIdentity) -> Void
     ) {
         self.profile = profile
         self.onSave = onSave
@@ -55,6 +58,9 @@ struct ProfileEditorView: View {
         _proxyPoolID = State(initialValue: proxy.poolID)
         _proxyPoolMode = State(initialValue: proxy.poolMode)
         _proxyFixedNodeID = State(initialValue: proxy.fixedNodeID)
+        _webTimeZone = State(initialValue: profile?.webTimeZone ?? "")
+        _webLanguage = State(initialValue: profile?.webLanguage ?? "")
+        _webUserAgent = State(initialValue: profile?.webUserAgent ?? "")
     }
 
     private var trimmedName: String {
@@ -85,6 +91,30 @@ struct ProfileEditorView: View {
             poolMode: proxyPoolMode,
             fixedNodeID: proxyFixedNodeID
         )
+    }
+
+    private var webIdentityDraft: ProfileWebIdentity {
+        ProfileWebIdentity(
+            timeZone: webTimeZone,
+            language: webLanguage,
+            userAgent: webUserAgent
+        )
+    }
+
+    private var webTimeZoneError: String? {
+        ProfileWebIdentity.timeZoneError(webTimeZone)
+    }
+
+    private var webLanguageError: String? {
+        ProfileWebIdentity.languageError(webLanguage)
+    }
+
+    private var webUserAgentError: String? {
+        ProfileWebIdentity.userAgentError(webUserAgent)
+    }
+
+    private var webIdentityValidationError: String? {
+        webTimeZoneError ?? webLanguageError ?? webUserAgentError
     }
 
     private var selectedProxyPool: ProfileProxyPool? {
@@ -186,6 +216,60 @@ struct ProfileEditorView: View {
                     Text("网站")
                 } footer: {
                     Text("这个账号会在自己独立的网页会话里打开这里选的网站；Muse 以外不会抓取消息预览。")
+                }
+
+                Section {
+                    TextField("时区（可选，例如 Asia/Shanghai）", text: $webTimeZone)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.asciiCapable)
+                    Menu {
+                        ForEach(ProfileWebIdentity.commonTimeZones) { preset in
+                            Button(preset.name) {
+                                webTimeZone = preset.identifier
+                            }
+                        }
+                    } label: {
+                        Label("选择常见时区", systemImage: "clock")
+                    }
+                    if let webTimeZoneError {
+                        Text(webTimeZoneError)
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                    }
+
+                    TextField("语言（可选，例如 zh-CN）", text: $webLanguage)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.asciiCapable)
+                    Menu {
+                        ForEach(ProfileWebIdentity.commonLanguages) { preset in
+                            Button(preset.name) {
+                                webLanguage = preset.identifier
+                            }
+                        }
+                    } label: {
+                        Label("选择常见语言", systemImage: "character.bubble")
+                    }
+                    if let webLanguageError {
+                        Text(webLanguageError)
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                    }
+
+                    TextField("浏览器标识（可选，User-Agent）", text: $webUserAgent)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.asciiCapable)
+                    if let webUserAgentError {
+                        Text(webUserAgentError)
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                    }
+                } header: {
+                    Text("时区、语言与浏览器标识")
+                } footer: {
+                    Text("只对这个账号的网页生效，留空时保持现在的行为。保存后这个账号的页面会按新设置重新打开，已保存的登录会话仍然保留；其他账号不受影响。")
                 }
 
                 Section {
@@ -356,11 +440,18 @@ struct ProfileEditorView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("保存") {
-                        guard let resolvedSiteAddress, proxyValidationError == nil else { return }
-                        onSave(trimmedName, note, group, avatarData, resolvedSiteAddress, proxyDraft)
+                        guard let resolvedSiteAddress,
+                              proxyValidationError == nil,
+                              webIdentityValidationError == nil else { return }
+                        onSave(trimmedName, note, group, avatarData, resolvedSiteAddress, proxyDraft, webIdentityDraft)
                         dismiss()
                     }
-                    .disabled(trimmedName.isEmpty || resolvedSiteAddress == nil || proxyValidationError != nil)
+                    .disabled(
+                        trimmedName.isEmpty
+                            || resolvedSiteAddress == nil
+                            || proxyValidationError != nil
+                            || webIdentityValidationError != nil
+                    )
                 }
             }
         }

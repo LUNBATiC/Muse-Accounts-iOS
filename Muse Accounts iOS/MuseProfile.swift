@@ -28,6 +28,12 @@ struct MuseProfile: Identifiable, Codable, Equatable {
     var cueAgents: [CueAgentProfile]
     /// 当前选中的 Cue Agent / 自定义角色。
     var activeCueAgentUID: String?
+    /// 这个账号网页使用的时区（例如 Asia/Shanghai）；为空时保持现在的行为。
+    var webTimeZone: String
+    /// 这个账号网页使用的语言（例如 zh-CN）；为空时保持现在的行为。
+    var webLanguage: String
+    /// 这个账号网页的浏览器标识（User-Agent）；为空时使用网页视图默认。
+    var webUserAgent: String
 
     init(
         id: UUID = UUID(),
@@ -49,7 +55,10 @@ struct MuseProfile: Identifiable, Codable, Equatable {
         quotaText: String? = nil,
         quotaUpdatedAt: Date? = nil,
         cueAgents: [CueAgentProfile] = [],
-        activeCueAgentUID: String? = nil
+        activeCueAgentUID: String? = nil,
+        webTimeZone: String = "",
+        webLanguage: String = "",
+        webUserAgent: String = ""
     ) {
         self.id = id
         self.name = name
@@ -71,6 +80,9 @@ struct MuseProfile: Identifiable, Codable, Equatable {
         self.quotaUpdatedAt = quotaUpdatedAt
         self.cueAgents = cueAgents
         self.activeCueAgentUID = activeCueAgentUID
+        self.webTimeZone = ProfileWebIdentity.normalizedTimeZone(webTimeZone)
+        self.webLanguage = ProfileWebIdentity.normalizedLanguage(webLanguage)
+        self.webUserAgent = ProfileWebIdentity.normalizedUserAgent(webUserAgent)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -94,6 +106,9 @@ struct MuseProfile: Identifiable, Codable, Equatable {
         case quotaUpdatedAt
         case cueAgents
         case activeCueAgentUID
+        case webTimeZone
+        case webLanguage
+        case webUserAgent
     }
 
     init(from decoder: Decoder) throws {
@@ -119,6 +134,9 @@ struct MuseProfile: Identifiable, Codable, Equatable {
         quotaUpdatedAt = try container.decodeIfPresent(Date.self, forKey: .quotaUpdatedAt)
         cueAgents = try container.decodeIfPresent([CueAgentProfile].self, forKey: .cueAgents) ?? []
         activeCueAgentUID = try container.decodeIfPresent(String.self, forKey: .activeCueAgentUID)
+        webTimeZone = try container.decodeIfPresent(String.self, forKey: .webTimeZone) ?? ""
+        webLanguage = try container.decodeIfPresent(String.self, forKey: .webLanguage) ?? ""
+        webUserAgent = try container.decodeIfPresent(String.self, forKey: .webUserAgent) ?? ""
     }
 }
 
