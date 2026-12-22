@@ -628,6 +628,45 @@ final class DirectChatSession: ObservableObject {
     }
 
     func retry(_ messageID: UUID) {
+        guard !isSending else { return }
+        resendPreviousPrompt(forAssistantID: messageID)
+    }
+
+    /// 最后一条对方回复已经完成，并且前面有能重试的问题时才能重新生成。
+    var canRegenerateLastReply: Bool {
+        guard !isSending,
+              let last = messages.last,
+              last.role == .assistant,
+              last.status == .done else {
+            return false
+        }
+        return hasRetryablePrompt(before: last.id)
+    }
+
+    /// 重新生成最后一条已完成的对方回复：把同一问题再次发给这个账号，替换这条回复。
+    func regenerateLastReply() {
+        guard !isSending,
+              let last = messages.last,
+              last.role == .assistant,
+              last.status == .done,
+              hasRetryablePrompt(before: last.id) else {
+            return
+        }
+        resendPreviousPrompt(forAssistantID: last.id)
+    }
+
+    private func hasRetryablePrompt(before messageID: UUID) -> Bool {
+        guard let index = messages.firstIndex(where: { $0.id == messageID }),
+              messages[index].role == .assistant,
+              let userIndex = messages[..<index].lastIndex(where: { $0.role == .user }) else {
+            return false
+        }
+        let prompt = messages[userIndex].text
+        return !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !messages[userIndex].media.isEmpty
+    }
+
+    private func resendPreviousPrompt(forAssistantID messageID: UUID) {
         guard !isSending,
               let index = messages.firstIndex(where: { $0.id == messageID }),
               messages[index].role == .assistant,
@@ -1849,6 +1888,22 @@ struct DirectChatView: View {
         .accessibilityLabel("复制这条回复")
     }
 
+    private var regenerateButton: some View {
+        let canRegenerate = session.canRegenerateLastReply
+        return Button {
+            guard session.canRegenerateLastReply else { return }
+            Haptics.buttonTap()
+            session.regenerateLastReply()
+        } label: {
+            Label("重新生成", systemImage: "arrow.clockwise")
+                .font(.caption2.weight(.semibold))
+        }
+        .buttonStyle(.borderless)
+        .foregroundStyle(.secondary)
+        .disabled(!canRegenerate)
+        .accessibilityLabel("重新生成这条回复")
+    }
+
     private func copyReply(_ text: String) {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         UIPasteboard.general.string = text
@@ -2091,6 +2146,9 @@ struct DirectChatView: View {
                         translationButton(for: message.text)
                     }
                     copyButton(for: message)
+                    if session.messages.last?.id == message.id {
+                        regenerateButton
+                    }
                 }
                 if !message.media.isEmpty {
                     mediaGallery(message.media, outgoing: false)
