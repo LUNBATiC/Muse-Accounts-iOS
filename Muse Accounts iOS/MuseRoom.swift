@@ -1,14 +1,40 @@
 import Foundation
 import WebKit
 
+/// 一条群聊发言的状态：正在等回复、已经说完，或者上次退出时还没等完。
+enum RoomTurnStatus: String, Equatable {
+    case sending
+    case done
+    case unconfirmed
+}
+
 /// 一条群聊发言。
 struct RoomTurn: Identifiable, Equatable {
-    let id = UUID()
+    let id: UUID
     let profileID: UUID
     let name: String
-    let text: String
+    var text: String
     let round: Int
     let at: Date
+    var status: RoomTurnStatus
+
+    init(
+        id: UUID = UUID(),
+        profileID: UUID,
+        name: String,
+        text: String,
+        round: Int,
+        at: Date,
+        status: RoomTurnStatus = .done
+    ) {
+        self.id = id
+        self.profileID = profileID
+        self.name = name
+        self.text = text
+        self.round = round
+        self.at = at
+        self.status = status
+    }
 }
 
 /// 群聊里可以附的一张图，成员收到同一个文件后再回答。
@@ -305,8 +331,14 @@ final class MuseRoomRunner: ObservableObject {
     @Published private(set) var turns: [RoomTurn] = []
     @Published private(set) var phase: Phase = .idle
     @Published private(set) var statusLine = ""
+    @Published private(set) var savedThreads: [RoomThreadSummary] = []
+    @Published private(set) var hasOlderTurns = false
+    @Published private(set) var isLoadingOlderTurns = false
 
     private var task: Task<Void, Never>?
+    /// 当前这一场对话在 SQLite 里的群聊 ID；还没有开始时是 nil。
+    private var loadedThreadID: UUID?
+    private var oldestLoadedSeq: Int?
 
     /// 整场讨论的 Markdown，可以整段存进笔记本。
     var transcriptMarkdown: String {
@@ -364,8 +396,16 @@ final class MuseRoomRunner: ObservableObject {
             return
         }
         stopTask()
+        markSendingTurnsUnconfirmed()
+        let threadID = UUID()
         turns = []
         lastTopic = trimmedTopic
+        loadedThreadID = threadID
+        oldestLoadedSeq = nil
+        hasOlderTurns = false
+        isLoadingOlderTurns = false
+        ChatHistoryDatabase.shared.createRoomThread(id: threadID, topic: trimmedTopic)
+        loadSavedThreads()
         phase = .running
         statusLine = "正在准备页面…"
 
@@ -387,15 +427,98 @@ final class MuseRoomRunner: ObservableObject {
     func stop() {
         stopTask()
         MusePagePool.shared.pin([])
+        markSendingTurnsUnconfirmed()
         if phase == .running {
             phase = .stopped
             statusLine = "已停止"
         }
+        loadSavedThreads()
     }
 
     private func stopTask() {
         task?.cancel()
         task = nil
+    }
+
+    // MARK: - 本地群聊记录（SQLite）
+
+    /// 读出保存过的群聊话题，设置页用来回到上次的发言。
+    func loadSavedThreads() {
+        savedThreads = ChatHistoryDatabase.shared.roomThreadSummaries()
+    }
+
+    /// 打开上次保存的一个群聊话题：先读最近一页，更早的再往回翻。
+    func openThread(_ id: UUID) {
+        guard phase != .running else { return }
+        guard let topic = ChatHistoryDatabase.shared.roomThreadTopic(id: id) else {
+            loadSavedThreads()
+            return
+        }
+        stopTask()
+        let page = ChatHistoryDatabase.shared.recentRoomTurns(threadID: id)
+        loadedThreadID = id
+        lastTopic = topic
+        turns = page.turns
+        oldestLoadedSeq = page.oldestSeq
+        hasOlderTurns = page.hasOlder
+        isLoadingOlderTurns = false
+        statusLine = "已打开上次的群聊"
+        phase = .finished
+    }
+
+    /// 再往前读一页更早的发言，插到列表最上面。
+    func loadOlderTurns() {
+        guard !isLoadingOlderTurns,
+              hasOlderTurns,
+              let threadID = loadedThreadID,
+              let oldest = oldestLoadedSeq else {
+            return
+        }
+        isLoadingOlderTurns = true
+        let page = ChatHistoryDatabase.shared.olderRoomTurns(
+            threadID: threadID,
+            beforeSeq: oldest
+        )
+        isLoadingOlderTurns = false
+        guard loadedThreadID == threadID else { return }
+        if !page.turns.isEmpty {
+            turns.insert(contentsOf: page.turns, at: 0)
+        }
+        if let nextOldest = page.oldestSeq {
+            oldestLoadedSeq = nextOldest
+        }
+        hasOlderTurns = page.hasOlder
+    }
+
+    /// 回到设置页重新开一局；已经保存的群聊还留在「上次的群聊」里。
+    func returnToSetup() {
+        guard phase != .running else { return }
+        stopTask()
+        turns = []
+        loadedThreadID = nil
+        oldestLoadedSeq = nil
+        hasOlderTurns = false
+        isLoadingOlderTurns = false
+        statusLine = ""
+        phase = .idle
+        loadSavedThreads()
+    }
+
+    /// 明确停止时把还在等回复的那几条标成「未确认」，下次打开能看到。
+    private func markSendingTurnsUnconfirmed() {
+        guard let threadID = loadedThreadID else { return }
+        var changed: [RoomTurn] = []
+        for index in turns.indices where turns[index].status == .sending {
+            turns[index].status = .unconfirmed
+            changed.append(turns[index])
+        }
+        guard !changed.isEmpty else { return }
+        ChatHistoryDatabase.shared.upsertRoomTurns(changed, threadID: threadID)
+    }
+
+    private func persistTurn(_ turn: RoomTurn) {
+        guard let threadID = loadedThreadID else { return }
+        ChatHistoryDatabase.shared.upsertRoomTurns([turn], threadID: threadID)
     }
 
     private func run(participants: [MuseProfile], topic: String, rounds: Int) async {
@@ -413,6 +536,7 @@ final class MuseRoomRunner: ObservableObject {
             MusePagePool.shared.pin([])
             phase = .finished
             statusLine = "已结束，共 \(turns.count) 条发言"
+            loadSavedThreads()
             return
         }
 
@@ -436,6 +560,12 @@ final class MuseRoomRunner: ObservableObject {
                     )
                     continue
                 }
+                let pendingID = appendTurn(
+                    participant: participant,
+                    text: "",
+                    round: round,
+                    status: .sending
+                )
                 let reply = await MusePageSender.waitForReply(
                     in: page,
                     baseline: sent.baseline,
@@ -443,12 +573,14 @@ final class MuseRoomRunner: ObservableObject {
                 )
                 guard !Task.isCancelled else { return }
                 if let reply, !reply.isEmpty, !isRepeat(reply, from: participant) {
-                    appendTurn(participant: participant, text: reply, round: round)
+                    updateTurn(pendingID, text: reply, status: .done)
                 } else {
-                    appendTurn(
-                        participant: participant,
-                        text: reply == nil ? "（等不到回复，页面可能还在忙或需要手动确认）" : "（这条回复和上一条重复，已跳过）",
-                        round: round
+                    updateTurn(
+                        pendingID,
+                        text: reply == nil
+                            ? "（等不到回复，页面可能还在忙或需要手动确认）"
+                            : "（这条回复和上一条重复，已跳过）",
+                        status: .done
                     )
                 }
                 statusLine = "第 \(round)/\(rounds) 轮 · 「\(name)」说完"
@@ -461,6 +593,7 @@ final class MuseRoomRunner: ObservableObject {
         MusePagePool.shared.pin([])
         phase = .finished
         statusLine = "已结束，共 \(turns.count) 条发言"
+        loadSavedThreads()
     }
 
     /// 指挥官派活：先让指挥官把题目拆成任务交出去，再把每个任务发给对应成员，
@@ -488,12 +621,15 @@ final class MuseRoomRunner: ObservableObject {
             appendTurn(participant: dispatcher, text: "（没能把任务发出去：这个页面找不到输入框）", round: 0)
             return
         }
+        let planTurnID = appendTurn(participant: dispatcher, text: "", round: 0, status: .sending)
         guard let plan = await MusePageSender.waitForReply(in: page, baseline: sent.baseline, timeout: replyTimeout)
         else {
-            appendTurn(participant: dispatcher, text: "（等不到分派结果）", round: 0)
+            guard !Task.isCancelled else { return }
+            updateTurn(planTurnID, text: "（等不到分派结果）", status: .done)
             return
         }
-        appendTurn(participant: dispatcher, text: plan, round: 0)
+        guard !Task.isCancelled else { return }
+        updateTurn(planTurnID, text: plan, status: .done)
 
         let assignments = parseAssignments(plan, participants: participants, dispatcher: dispatcher)
         guard !assignments.isEmpty else {
@@ -611,17 +747,18 @@ final class MuseRoomRunner: ObservableObject {
             )
             return nil
         }
+        let pendingID = appendTurn(participant: participant, text: "", round: round, status: .sending)
         let reply = await MusePageSender.waitForReply(in: page, baseline: sent.baseline, timeout: replyTimeout)
         guard !Task.isCancelled else { return nil }
         guard let reply, !reply.isEmpty else {
-            appendTurn(participant: participant, text: "（等不到回复）", round: round)
+            updateTurn(pendingID, text: "（等不到回复）", status: .done)
             return nil
         }
         guard !isRepeat(reply, from: participant) else {
-            appendTurn(participant: participant, text: "（这条回复和上一条重复，已跳过）", round: round)
+            updateTurn(pendingID, text: "（这条回复和上一条重复，已跳过）", status: .done)
             return nil
         }
-        appendTurn(participant: participant, text: reply, round: round)
+        updateTurn(pendingID, text: reply, status: .done)
         return reply
     }
 
@@ -669,10 +806,34 @@ final class MuseRoomRunner: ObservableObject {
         turns.contains { $0.profileID == participant.id && $0.text == text }
     }
 
-    private func appendTurn(participant: MuseProfile, text: String, round: Int) {
-        turns.append(
-            RoomTurn(profileID: participant.id, name: participant.name, text: text, round: round, at: Date())
+    @discardableResult
+    private func appendTurn(
+        participant: MuseProfile,
+        text: String,
+        round: Int,
+        status: RoomTurnStatus = .done
+    ) -> UUID {
+        let turn = RoomTurn(
+            profileID: participant.id,
+            name: participant.name,
+            text: text,
+            round: round,
+            at: Date(),
+            status: status
         )
+        turns.append(turn)
+        persistTurn(turn)
+        return turn.id
+    }
+
+    private func updateTurn(_ id: UUID, text: String? = nil, status: RoomTurnStatus? = nil) {
+        guard let index = turns.firstIndex(where: { $0.id == id }) else { return }
+        var updated = turns[index]
+        if let text { updated.text = text }
+        if let status { updated.status = status }
+        guard updated != turns[index] else { return }
+        turns[index] = updated
+        persistTurn(updated)
     }
 
     private func waitUntilLoaded(_ page: MusePage, timeout: TimeInterval) async {

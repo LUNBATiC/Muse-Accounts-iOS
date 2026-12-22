@@ -53,6 +53,7 @@ struct RoomView: View {
                 if selectedIDs.isEmpty {
                     selectedIDs = Set(profiles.prefix(2).map(\.id))
                 }
+                runner.loadSavedThreads()
             }
         }
     }
@@ -69,6 +70,40 @@ struct RoomView: View {
                 Text("这次要讨论什么")
             } footer: {
                 Text("写在群里要让每个成员回答的题目或任务。")
+            }
+
+            if !runner.savedThreads.isEmpty {
+                Section {
+                    ForEach(runner.savedThreads) { thread in
+                        Button {
+                            Haptics.buttonTap()
+                            runner.openThread(thread.id)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(thread.displayTitle)
+                                    .lineLimit(2)
+                                    .multilineTextAlignment(.leading)
+                                HStack(spacing: 6) {
+                                    Text("\(thread.turnCount) 条发言")
+                                    Text("·")
+                                    Text(AppTimeFormat.relativeFullChinese.localizedString(
+                                        for: thread.updatedAt,
+                                        relativeTo: Date()
+                                    ))
+                                }
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .foregroundStyle(.primary)
+                        .glassPanelRow()
+                    }
+                } header: {
+                    Text("上次的群聊")
+                } footer: {
+                    Text("点一条回到上次的发言，更早的消息可以往回翻。")
+                }
             }
 
             Section {
@@ -238,6 +273,27 @@ struct RoomView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 12) {
+                        if runner.hasOlderTurns || runner.isLoadingOlderTurns {
+                            Button {
+                                Haptics.buttonTap()
+                                runner.loadOlderTurns()
+                            } label: {
+                                HStack(spacing: 6) {
+                                    if runner.isLoadingOlderTurns {
+                                        ProgressView()
+                                            .controlSize(.small)
+                                    }
+                                    Text(runner.isLoadingOlderTurns
+                                        ? "正在读取更早的发言…"
+                                        : "加载更早的发言")
+                                        .font(.footnote.weight(.semibold))
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 6)
+                            }
+                            .buttonStyle(.bordered)
+                            .disabled(runner.isLoadingOlderTurns)
+                        }
                         ForEach(runner.turns) { turn in
                             VStack(alignment: .leading, spacing: 6) {
                                 HStack(spacing: 6) {
@@ -246,12 +302,28 @@ struct RoomView: View {
                                     Text("第 \(turn.round) 轮")
                                         .font(.caption2)
                                         .foregroundStyle(.secondary)
+                                    if turn.status == .unconfirmed {
+                                        Text("未确认")
+                                            .font(.caption2.weight(.semibold))
+                                            .foregroundStyle(.orange)
+                                    }
                                     Spacer(minLength: 0)
                                 }
-                                Text(turn.text)
-                                    .font(.callout)
-                                    .textSelection(.enabled)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                if turn.text.isEmpty && turn.status == .sending {
+                                    Text("正在回复…")
+                                        .font(.callout)
+                                        .foregroundStyle(.secondary)
+                                } else {
+                                    Text(turn.text)
+                                        .font(.callout)
+                                        .textSelection(.enabled)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                                if turn.status == .unconfirmed {
+                                    Text("上次发送在 App 退出时被中断，这条发言可能不完整。")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
                             }
                             .flatCardBackground(cornerRadius: 18)
                             .id(turn.id)
@@ -263,8 +335,16 @@ struct RoomView: View {
                     .padding(16)
                 }
                 .background(AppPageBackdrop())
-                .onChange(of: runner.turns.count) { _, _ in
+                .onChange(of: runner.turns) { oldTurns, newTurns in
+                    guard let last = newTurns.last,
+                          last.id != oldTurns.last?.id else { return }
                     withAnimation(.easeOut(duration: 0.2)) {
+                        proxy.scrollTo("room-bottom", anchor: .bottom)
+                    }
+                }
+                .onAppear {
+                    guard !runner.turns.isEmpty else { return }
+                    Task { @MainActor in
                         proxy.scrollTo("room-bottom", anchor: .bottom)
                     }
                 }
@@ -302,6 +382,17 @@ struct RoomView: View {
                     }
                     .buttonStyle(.bordered)
                     .disabled(selectedProfiles.count < 2)
+
+                    Button {
+                        Haptics.buttonTap()
+                        topic = ""
+                        runner.returnToSetup()
+                        savedNotice = nil
+                    } label: {
+                        Label("新话题", systemImage: "square.and.pencil")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
                 }
                 .padding(16)
             }

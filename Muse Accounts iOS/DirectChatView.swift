@@ -16,6 +16,7 @@ enum DirectChatStatus: Equatable {
     case done
     case stopped
     case failed
+    case unconfirmed
 }
 
 enum DirectChatApprovalState: Equatable {
@@ -53,6 +54,24 @@ struct DirectChatApproval: Identifiable, Equatable {
         } else {
             self.options = MuseApprovalDecision.allCases.map(\.option)
         }
+        self.state = state
+    }
+
+    init(
+        approvalID: String,
+        summary: String,
+        displayHint: String?,
+        allowAlwaysScope: String?,
+        messageRevision: Int?,
+        options: [MuseApprovalOption],
+        state: DirectChatApprovalState
+    ) {
+        self.approvalID = approvalID
+        self.summary = summary
+        self.displayHint = displayHint
+        self.allowAlwaysScope = allowAlwaysScope
+        self.messageRevision = messageRevision
+        self.options = options
         self.state = state
     }
 
@@ -337,7 +356,13 @@ final class DirectChatSession: ObservableObject {
     let profileID: UUID
     private let store: ProfileStore
 
-    @Published private(set) var messages: [DirectChatMessage] = []
+    @Published private(set) var messages: [DirectChatMessage] = [] {
+        didSet {
+            persistChangedMessages(from: oldValue, to: messages)
+        }
+    }
+    @Published private(set) var hasOlderMessages = false
+    @Published private(set) var isLoadingOlderMessages = false
     @Published private(set) var isSending = false
     @Published private(set) var isLoadingCueHistory = false
     @Published private(set) var isSyncingCueAgents = false
@@ -366,11 +391,18 @@ final class DirectChatSession: ObservableObject {
     private var didPrepareDoubao = false
     private var pendingApproval: MuseApprovalRequest?
     private var pendingApprovalMessageID: UUID?
+    private var oldestLoadedSeq: Int?
+    private var loadedThreadKey = "main"
+    private var isRestoringHistory = false
+    private var persistDebounceTask: Task<Void, Never>?
+    private var pendingPersist: [UUID: DirectChatMessage] = [:]
+    private var pendingPersistThreadKey = "main"
 
     init(profileID: UUID, store: ProfileStore) {
         self.profileID = profileID
         self.store = store
         self.dotLoggedIn = DotKeychain.hasTokens(for: profileID)
+        restorePersistedHistoryIfNeeded()
     }
 
     func setFallbackHandler(_ handler: (() -> Void)?) {
@@ -378,6 +410,175 @@ final class DirectChatSession: ObservableObject {
         if handler != nil {
             fallbackFired = false
         }
+    }
+
+    // MARK: - 本地聊天记录（SQLite）
+
+    /// 这个账号当前对话的本地记录分栏：Cue 按 Agent、Dot 按房间、小豆按会话分开，
+    /// Muse 与 Hark 每个账号只有一条。
+    private func currentThreadKey() -> String {
+        guard let profile = store.profile(with: profileID) else { return "main" }
+        if profile.isCueSite, let agent = profile.activeCueAgent {
+            return "cue:\(agent.agentUID)"
+        }
+        if profile.isDotSite, let roomID = activeDotRoomID,
+           !roomID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return "dot:\(roomID)"
+        }
+        if profile.isDoubaoSite, let conversationID = activeDoubaoConversationID,
+           !conversationID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return "doubao:\(conversationID)"
+        }
+        return "main"
+    }
+
+    /// 换到当前分栏的本地记录：只在分栏变了或者内存里还没有消息时读一次。
+    private func restorePersistedHistoryIfNeeded() {
+        let key = currentThreadKey()
+        guard key != loadedThreadKey || messages.isEmpty else { return }
+        let page = ChatHistoryDatabase.shared.recentDirectMessages(
+            profileID: profileID,
+            threadKey: key
+        )
+        loadedThreadKey = key
+        oldestLoadedSeq = page.oldestSeq
+        hasOlderMessages = page.hasOlder
+        isLoadingOlderMessages = false
+        persistDebounceTask?.cancel()
+        persistDebounceTask = nil
+        pendingPersist.removeAll()
+        pendingPersistThreadKey = key
+        isRestoringHistory = true
+        messages = page.messages
+        isRestoringHistory = false
+    }
+
+    /// 再往前读一页更早的消息，插到列表最上面。
+    func loadOlderMessages() {
+        guard !isLoadingOlderMessages,
+              hasOlderMessages,
+              let oldest = oldestLoadedSeq else {
+            return
+        }
+        isLoadingOlderMessages = true
+        let key = loadedThreadKey
+        let page = ChatHistoryDatabase.shared.olderDirectMessages(
+            profileID: profileID,
+            threadKey: key,
+            beforeSeq: oldest
+        )
+        isLoadingOlderMessages = false
+        guard key == loadedThreadKey else { return }
+        if !page.messages.isEmpty {
+            isRestoringHistory = true
+            messages.insert(contentsOf: page.messages, at: 0)
+            isRestoringHistory = false
+        }
+        if let nextOldest = page.oldestSeq {
+            oldestLoadedSeq = nextOldest
+        }
+        hasOlderMessages = page.hasOlder
+    }
+
+    private func resetConversationState() {
+        pendingApproval = nil
+        pendingApprovalMessageID = nil
+    }
+
+    /// 只把变了的那几条写进 SQLite；流式回复先合并一会儿再写，
+    /// 发送完成、停止、失败和审批变化都马上写。
+    private func persistChangedMessages(
+        from oldMessages: [DirectChatMessage],
+        to newMessages: [DirectChatMessage]
+    ) {
+        guard !isRestoringHistory else { return }
+        var oldByID: [UUID: DirectChatMessage] = [:]
+        oldByID.reserveCapacity(oldMessages.count)
+        for message in oldMessages {
+            oldByID[message.id] = message
+        }
+        var changed: [DirectChatMessage] = []
+        var hasFinalChange = false
+        for message in newMessages {
+            let transient = message.status == .sending || message.status == .streaming
+            guard let previous = oldByID[message.id] else {
+                changed.append(message)
+                if !transient { hasFinalChange = true }
+                continue
+            }
+            if previous != message {
+                changed.append(message)
+                if !transient { hasFinalChange = true }
+            }
+        }
+        guard !changed.isEmpty else { return }
+        let key = loadedThreadKey
+        if pendingPersistThreadKey != key {
+            flushPendingPersistence()
+        }
+        if hasFinalChange {
+            var merged = pendingPersist
+            for message in changed {
+                merged[message.id] = message
+            }
+            pendingPersist.removeAll()
+            persistDebounceTask?.cancel()
+            persistDebounceTask = nil
+            pendingPersistThreadKey = key
+            var ordered: [DirectChatMessage] = []
+            ordered.reserveCapacity(merged.count)
+            for message in newMessages {
+                if let value = merged.removeValue(forKey: message.id) {
+                    ordered.append(value)
+                }
+            }
+            if !merged.isEmpty {
+                ordered.append(contentsOf: merged.values)
+            }
+            ChatHistoryDatabase.shared.upsertDirectMessages(
+                ordered,
+                profileID: profileID,
+                threadKey: key
+            )
+        } else {
+            for message in changed {
+                pendingPersist[message.id] = message
+            }
+            pendingPersistThreadKey = key
+            if persistDebounceTask == nil {
+                persistDebounceTask = Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .milliseconds(450))
+                    guard !Task.isCancelled else { return }
+                    self?.flushPendingPersistence()
+                }
+            }
+        }
+    }
+
+    /// 把攒着的流式更新写进 SQLite。
+    private func flushPendingPersistence() {
+        persistDebounceTask?.cancel()
+        persistDebounceTask = nil
+        guard !pendingPersist.isEmpty else { return }
+        let key = pendingPersistThreadKey
+        let pending = pendingPersist.values.sorted { $0.id.uuidString < $1.id.uuidString }
+        pendingPersist.removeAll()
+        ChatHistoryDatabase.shared.upsertDirectMessages(
+            pending,
+            profileID: profileID,
+            threadKey: key
+        )
+    }
+
+    /// 远端历史读进来并写进 SQLite 后，按最早一条重新算出还能不能往前翻。
+    private func refreshHistoryPagination() {
+        let state = ChatHistoryDatabase.shared.directHistoryState(
+            profileID: profileID,
+            threadKey: loadedThreadKey,
+            firstMessageID: messages.first?.id
+        )
+        oldestLoadedSeq = state.oldestSeq
+        hasOlderMessages = state.hasOlder
     }
 
     private func makeDirectChatClient() -> DirectChatClient {
@@ -632,10 +833,13 @@ final class DirectChatSession: ObservableObject {
         Task { @MainActor in
             await self.syncCueAgentsInternal()
             if Task.isCancelled || self.fallbackFired || self.isSending { return }
-            if let current = self.store.profile(with: self.profileID)?.activeCueAgent,
+            guard let current = self.store.profile(with: self.profileID)?.activeCueAgent else {
+                return
+            }
+            self.restorePersistedHistoryIfNeeded()
+            if self.messages.isEmpty,
                !current.isCustom,
-               !current.sessionUID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-               self.messages.isEmpty {
+               !current.sessionUID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 await self.loadCueHistory(for: current)
             }
         }
@@ -662,11 +866,13 @@ final class DirectChatSession: ObservableObject {
             let previousActiveUID = store.profile(with: profileID)?.activeCueAgent?.agentUID
             store.applyRemoteCueAgents(agents, for: profileID)
             if let current = store.profile(with: profileID)?.activeCueAgent,
-               current.agentUID != previousActiveUID {
-                messages = []
-                if !current.isCustom,
-                   !current.sessionUID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                   !isSending {
+               current.agentUID != previousActiveUID,
+               !isSending {
+                resetConversationState()
+                restorePersistedHistoryIfNeeded()
+                if messages.isEmpty,
+                   !current.isCustom,
+                   !current.sessionUID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     await loadCueHistory(for: current)
                 }
             }
@@ -685,10 +891,9 @@ final class DirectChatSession: ObservableObject {
             return
         }
         store.selectCueAgent(profileID, agentUID: agent.agentUID)
-        messages = []
-        pendingApproval = nil
-        pendingApprovalMessageID = nil
-        guard !agent.isCustom else { return }
+        resetConversationState()
+        restorePersistedHistoryIfNeeded()
+        guard !agent.isCustom, messages.isEmpty else { return }
         Task { @MainActor in
             await self.loadCueHistory(for: agent)
         }
@@ -754,7 +959,8 @@ final class DirectChatSession: ObservableObject {
             sessionUID: resolvedSession,
             rolePrompt: cleanPrompt
         )
-        messages = []
+        resetConversationState()
+        restorePersistedHistoryIfNeeded()
         return nil
     }
 
@@ -778,12 +984,14 @@ final class DirectChatSession: ObservableObject {
                     return nil
                 }
                 return DirectChatMessage(
+                    id: ChatHistoryDatabase.stableID("cue:\(session):\(item.id)"),
                     role: item.role == "user" ? .user : .assistant,
                     text: text,
                     status: .done,
                     media: media
                 )
             }
+            refreshHistoryPagination()
         case .needsAuth(let message):
             handleCueNeedsAuth(message)
         case .unavailable:
@@ -850,9 +1058,16 @@ final class DirectChatSession: ObservableObject {
         dotQuotaWindows = []
         activeDotRoomID = nil
         dotMessage = nil
+        resetConversationState()
+        persistDebounceTask?.cancel()
+        persistDebounceTask = nil
+        pendingPersist.removeAll()
+        oldestLoadedSeq = nil
+        hasOlderMessages = false
+        isLoadingOlderMessages = false
+        isRestoringHistory = true
         messages = []
-        pendingApproval = nil
-        pendingApprovalMessageID = nil
+        isRestoringHistory = false
     }
 
     func refreshDot() {
@@ -868,9 +1083,9 @@ final class DirectChatSession: ObservableObject {
             return
         }
         activeDotRoomID = roomID
-        messages = []
-        pendingApproval = nil
-        pendingApprovalMessageID = nil
+        resetConversationState()
+        restorePersistedHistoryIfNeeded()
+        guard messages.isEmpty else { return }
         Task { @MainActor in
             await self.loadDotHistory(for: roomID)
         }
@@ -906,6 +1121,7 @@ final class DirectChatSession: ObservableObject {
         switch await DotProtocol.fetchRooms(profileID: profileID) {
         case .success(let rooms):
             dotRooms = rooms
+            let previousRoomID = activeDotRoomID
             if let current = activeDotRoomID,
                !rooms.contains(where: { $0.roomID == current }) {
                 activeDotRoomID = nil
@@ -913,8 +1129,15 @@ final class DirectChatSession: ObservableObject {
             if activeDotRoomID == nil {
                 activeDotRoomID = rooms.first?.roomID
             }
-            if loadHistory, messages.isEmpty, let roomID = activeDotRoomID {
-                await loadDotHistory(for: roomID)
+            if activeDotRoomID != previousRoomID, !isSending {
+                resetConversationState()
+                restorePersistedHistoryIfNeeded()
+            }
+            if loadHistory, let roomID = activeDotRoomID, !isSending, messages.isEmpty {
+                restorePersistedHistoryIfNeeded()
+                if messages.isEmpty {
+                    await loadDotHistory(for: roomID)
+                }
             }
         case .needsAuth(let message):
             handleDotNeedsAuth(message)
@@ -965,11 +1188,13 @@ final class DirectChatSession: ObservableObject {
                     .trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !text.isEmpty else { return nil }
                 return DirectChatMessage(
+                    id: ChatHistoryDatabase.stableID("dot:\(roomID):\(message.id)"),
                     role: message.role == "user" ? .user : .assistant,
                     text: message.content,
                     status: .done
                 )
             }
+            refreshHistoryPagination()
         case .needsAuth(let message):
             handleDotNeedsAuth(message)
         case .forbidden(let message):
@@ -1045,9 +1270,9 @@ final class DirectChatSession: ObservableObject {
             return
         }
         activeDoubaoConversationID = conversationID
-        messages = []
-        pendingApproval = nil
-        pendingApprovalMessageID = nil
+        resetConversationState()
+        restorePersistedHistoryIfNeeded()
+        guard messages.isEmpty else { return }
         Task { @MainActor in
             await self.loadDoubaoHistory(for: conversationID)
         }
@@ -1065,6 +1290,7 @@ final class DirectChatSession: ObservableObject {
             if store.profile(with: profileID)?.needsReLogin == true {
                 store.setNeedsReLogin(profileID, false)
             }
+            let previousConversationID = activeDoubaoConversationID
             if let current = activeDoubaoConversationID,
                !conversations.contains(where: { $0.conversationID == current }) {
                 activeDoubaoConversationID = nil
@@ -1072,8 +1298,16 @@ final class DirectChatSession: ObservableObject {
             if activeDoubaoConversationID == nil {
                 activeDoubaoConversationID = conversations.first?.conversationID
             }
-            if loadHistory, messages.isEmpty, let conversationID = activeDoubaoConversationID {
-                await loadDoubaoHistory(for: conversationID)
+            if activeDoubaoConversationID != previousConversationID, !isSending {
+                resetConversationState()
+                restorePersistedHistoryIfNeeded()
+            }
+            if loadHistory, let conversationID = activeDoubaoConversationID,
+               !isSending, messages.isEmpty {
+                restorePersistedHistoryIfNeeded()
+                if messages.isEmpty {
+                    await loadDoubaoHistory(for: conversationID)
+                }
             }
         case .needsAuth(let message):
             handleDoubaoNeedsAuth(message)
@@ -1121,11 +1355,13 @@ final class DirectChatSession: ObservableObject {
                     .trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !text.isEmpty else { return nil }
                 return DirectChatMessage(
+                    id: ChatHistoryDatabase.stableID("doubao:\(conversationID):\(message.id)"),
                     role: message.role == "user" ? .user : .assistant,
                     text: message.content,
                     status: .done
                 )
             }
+            refreshHistoryPagination()
         case .needsAuth(let message):
             handleDoubaoNeedsAuth(message)
         case .unavailable(let message):
@@ -1410,6 +1646,27 @@ struct DirectChatView: View {
                 ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 12) {
+                            if session.hasOlderMessages || session.isLoadingOlderMessages {
+                                Button {
+                                    Haptics.buttonTap()
+                                    session.loadOlderMessages()
+                                } label: {
+                                    HStack(spacing: 6) {
+                                        if session.isLoadingOlderMessages {
+                                            ProgressView()
+                                                .controlSize(.small)
+                                        }
+                                        Text(session.isLoadingOlderMessages
+                                            ? "正在读取更早的消息…"
+                                            : "加载更早的消息")
+                                            .font(.footnote.weight(.semibold))
+                                    }
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 6)
+                                }
+                                .buttonStyle(.bordered)
+                                .disabled(session.isLoadingOlderMessages)
+                            }
                             if (session.isLoadingCueHistory || session.isLoadingDotHistory
                                 || session.isLoadingDoubaoHistory)
                                 && session.messages.isEmpty {
@@ -1433,9 +1690,16 @@ struct DirectChatView: View {
                         .padding(.vertical, 12)
                     }
                     .scrollDismissesKeyboard(.interactively)
-                    .onChange(of: session.messages) { _, messages in
-                        guard let last = messages.last else { return }
+                    .onChange(of: session.messages) { oldMessages, newMessages in
+                        guard let last = newMessages.last,
+                              last.id != oldMessages.last?.id else { return }
                         withAnimation(.easeOut(duration: 0.18)) {
+                            proxy.scrollTo(last.id, anchor: .bottom)
+                        }
+                    }
+                    .onAppear {
+                        guard let last = session.messages.last else { return }
+                        Task { @MainActor in
                             proxy.scrollTo(last.id, anchor: .bottom)
                         }
                     }
@@ -1611,6 +1875,30 @@ struct DirectChatView: View {
                     Text("已停止")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                }
+                if message.status == .unconfirmed {
+                    Text("未确认：上次发送被中断，内容可能不完整。")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                    HStack(spacing: 8) {
+                        Button {
+                            Haptics.buttonTap()
+                            session.retry(message.id)
+                        } label: {
+                            Label("重试", systemImage: "arrow.clockwise")
+                                .font(.footnote.weight(.semibold))
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(session.isSending)
+                        Button {
+                            Haptics.buttonTap()
+                            session.fallbackToWeb()
+                        } label: {
+                            Label("回到网页", systemImage: "safari")
+                                .font(.footnote.weight(.semibold))
+                        }
+                        .buttonStyle(.bordered)
+                    }
                 }
                 if message.status == .failed {
                     if let errorMessage = message.errorMessage, !errorMessage.isEmpty {
