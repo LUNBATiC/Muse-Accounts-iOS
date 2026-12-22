@@ -11,6 +11,8 @@ final class MusePage {
     let siteAddress: String
     let webView: WKWebView
     let controls: MuseWebViewControls
+    private let websiteDataStore: WKWebsiteDataStore?
+    private var activeProxyNodeID: UUID?
 
     /// Set by the screen showing the page, so the page's own back gesture can pop it.
     var onBack: (() -> Void)?
@@ -87,10 +89,11 @@ final class MusePage {
 
         if #available(iOS 17.0, *) {
             let store = WKWebsiteDataStore(forIdentifier: profileID)
-            store.proxyConfigurations = ProfileProxySupport.proxyConfigurations(for: profileID)
             configuration.websiteDataStore = store
+            self.websiteDataStore = store
         } else {
             configuration.websiteDataStore = .nonPersistent()
+            self.websiteDataStore = nil
         }
 
         let webView = build(configuration)
@@ -136,12 +139,50 @@ final class MusePage {
         self.webView = webView
         self.coordinator = coordinator
         coordinator.page = self
-
-        if let url = URL(string: siteAddress) {
-            webView.load(URLRequest(url: url, cachePolicy: .useProtocolCachePolicy))
-        } else {
-            webView.load(URLRequest(url: MuseWebView.homeURL, cachePolicy: .useProtocolCachePolicy))
+        controls.prepareLoad = { [weak self] in
+            self?.applyCurrentProxyConfiguration()
         }
+
+        if controls.prepareForNavigation() {
+            if let url = URL(string: siteAddress) {
+                webView.load(URLRequest(url: url, cachePolicy: .useProtocolCachePolicy))
+            } else {
+                webView.load(URLRequest(url: MuseWebView.homeURL, cachePolicy: .useProtocolCachePolicy))
+            }
+        }
+    }
+
+    /// 每次真正加载前按当前账号设置和代理池挑节点；代理池全都不可用时返回明确原因。
+    private func applyCurrentProxyConfiguration() -> String? {
+        let resolution = ProfileProxySupport.resolve(for: profileID)
+        switch resolution {
+        case .direct:
+            if #available(iOS 17.0, *) {
+                websiteDataStore?.proxyConfigurations = []
+            }
+            activeProxyNodeID = nil
+            return nil
+        case .proxy(let proxy, let nodeID):
+            if #available(iOS 17.0, *) {
+                websiteDataStore?.proxyConfigurations = [proxy]
+            }
+            activeProxyNodeID = nodeID
+            return nil
+        case .unavailable(let message):
+            if #available(iOS 17.0, *) {
+                websiteDataStore?.proxyConfigurations = []
+            }
+            activeProxyNodeID = nil
+            return message
+        }
+    }
+
+    func recordProxySuccess() {
+        ProfileProxySupport.recordSuccess(for: activeProxyNodeID)
+    }
+
+    func recordProxyFailure() {
+        ProfileProxySupport.recordFailure(for: activeProxyNodeID)
     }
 
     private(set) var coordinator: MuseWebView.Coordinator!
@@ -304,6 +345,16 @@ final class MusePagePool {
     func evictAllButActive() {
         for profileID in pages.keys where profileID != activeProfileID {
             evict(profileID)
+        }
+    }
+
+    /// 代理池里的节点变了：把这个池正在用的账号页面换掉，下次打开按新节点重新加载。
+    func evictPages(usingProxyPool poolID: UUID) {
+        let ids = pages.keys.filter { profileID in
+            ProfileProxyStore.shared.settings(for: profileID).assignedPoolID == poolID
+        }
+        for id in ids {
+            evict(id)
         }
     }
 

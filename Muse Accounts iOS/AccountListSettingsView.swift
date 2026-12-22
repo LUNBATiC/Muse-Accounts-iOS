@@ -53,6 +53,7 @@ struct AccountListSettingsView: View {
     private var storedDefaultTemplateID = ""
 
     @ObservedObject private var noteTemplates = NoteTemplateStore.shared
+    @ObservedObject private var proxyPools = ProfileProxyPoolStore.shared
     @ObservedObject private var lockBackgroundStore = LockBackgroundStore.shared
     @State private var lockBackgroundPhoto: PhotosPickerItem?
     @State private var switcherBackgroundPhoto: PhotosPickerItem?
@@ -83,6 +84,7 @@ struct AccountListSettingsView: View {
     @State private var isShowingClearAllPinsConfirmation = false
     @State private var isShowingClearAllFavoritesConfirmation = false
     @State private var isShowingNoteTemplates = false
+    @State private var isShowingProxyPools = false
     @State private var isShowingSiteAdapters = false
     @State private var isCheckingUpdate = false
     @State private var updateMessage = ""
@@ -564,6 +566,22 @@ struct AccountListSettingsView: View {
                     Text("「新建账号默认模板」会在新建账号时把所选模板的文字预填到备注输入框；确认保存前不会写入任何账号，模板和已有账号的备注都不会改变。")
                 }
 
+                Section {
+                    Button {
+                        Haptics.buttonTap()
+                        isShowingProxyPools = true
+                    } label: {
+                        Label("管理代理池", systemImage: "server.rack")
+                    }
+                    LabeledContent("已保存") {
+                        Text("\(proxyPools.pools.count) 个代理池 · \(proxyPools.totalNodeCount) 个节点")
+                    }
+                } header: {
+                    Text("代理池")
+                } footer: {
+                    Text("给账号指定代理池后可固定节点或轮换使用；节点连续失败 2 次会冷却 30 秒并换下一个，全部不可用时会明确报错，不会直连。")
+                }
+
                 messagePreviewSections
                 visitedPagesSection
 
@@ -811,6 +829,9 @@ struct AccountListSettingsView: View {
             }
             .sheet(isPresented: $isShowingNoteTemplates) {
                 NoteTemplatesView(profiles: accountProfiles, onOpenAccount: onOpenAccount)
+            }
+            .sheet(isPresented: $isShowingProxyPools) {
+                ProfileProxyPoolView()
             }
             .sheet(isPresented: $isShowingSiteAdapters) {
                 SiteAdapterSettingsView()

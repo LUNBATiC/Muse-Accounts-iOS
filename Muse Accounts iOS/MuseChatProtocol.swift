@@ -1109,7 +1109,11 @@ final class MuseChatClient {
             }
 
             let configuration = Self.webSocketConfiguration()
-            ProfileProxySupport.applyProxy(for: profileID, to: configuration)
+            let proxyResolution = ProfileProxySupport.applyProxy(for: profileID, to: configuration)
+            if let proxyError = proxyResolution.errorMessage {
+                return .unavailable(proxyError)
+            }
+            let proxyNodeID = proxyResolution.nodeID
             let session = URLSession(configuration: configuration)
             var request = URLRequest(url: wsURL)
             request.timeoutInterval = 12
@@ -1132,6 +1136,7 @@ final class MuseChatClient {
                     activeChannel = nil
                     channel.close()
                     session.invalidateAndCancel()
+                    ProfileProxySupport.recordFailure(for: proxyNodeID)
                     lastError = "Muse Noise WS 连接超时"
                     if cancelled || Task.isCancelled { return .stopped }
                     continue
@@ -1139,6 +1144,7 @@ final class MuseChatClient {
                     activeChannel = nil
                     channel.close()
                     session.invalidateAndCancel()
+                    ProfileProxySupport.recordFailure(for: proxyNodeID)
                     let detail = reason?
                         .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                     lastError = detail.isEmpty
@@ -1150,6 +1156,7 @@ final class MuseChatClient {
 
                 let payload = try noise.readMessage2(message2)
                 if payload.range(of: Data("confidential".utf8)) != nil {
+                    ProfileProxySupport.recordSuccess(for: proxyNodeID)
                     activeChannel = nil
                     channel.close()
                     session.invalidateAndCancel()
@@ -1158,6 +1165,7 @@ final class MuseChatClient {
 
                 try await channel.send(try noise.message3())
                 let keys = try noise.transportKeys()
+                ProfileProxySupport.recordSuccess(for: proxyNodeID)
                 let transport = MuseNoiseTransport(sendKey: keys.send, recvKey: keys.recv)
                 let connection = MuseNoiseConnection(channel: channel, session: session, transport: transport)
                 activeChannel = nil
@@ -1171,6 +1179,7 @@ final class MuseChatClient {
                 channel.close()
                 session.invalidateAndCancel()
                 if cancelled || Task.isCancelled { return .stopped }
+                ProfileProxySupport.recordFailure(for: proxyNodeID)
                 lastError = error.localizedDescription
                 continue
             }

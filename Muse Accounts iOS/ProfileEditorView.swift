@@ -10,6 +10,7 @@ struct ProfileEditorView: View {
 
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var templates = NoteTemplateStore.shared
+    @ObservedObject private var proxyPools = ProfileProxyPoolStore.shared
     @State private var name: String
     @State private var note: String
     @State private var group: String
@@ -18,11 +19,15 @@ struct ProfileEditorView: View {
     @State private var usesCustomSite: Bool
     @State private var selectedPhoto: PhotosPickerItem?
     @State private var usesProxy: Bool
+    @State private var proxySource: ProfileProxySource
     @State private var proxyKind: ProfileProxyKind
     @State private var proxyHost: String
     @State private var proxyPort: String
     @State private var proxyUsername: String
     @State private var proxyPassword: String
+    @State private var proxyPoolID: UUID?
+    @State private var proxyPoolMode: ProfileProxyPoolMode
+    @State private var proxyFixedNodeID: UUID?
     @State private var isTestingProxy = false
     @State private var proxyTestResult: ProfileProxyTestResult?
 
@@ -41,11 +46,15 @@ struct ProfileEditorView: View {
         _siteAddress = State(initialValue: site)
         _usesCustomSite = State(initialValue: profile.map { !MuseSite.isMuse($0.siteAddress) } ?? false)
         _usesProxy = State(initialValue: proxy.isEnabled)
+        _proxySource = State(initialValue: proxy.source)
         _proxyKind = State(initialValue: proxy.kind)
         _proxyHost = State(initialValue: proxy.host)
         _proxyPort = State(initialValue: proxy.port.map(String.init) ?? "")
         _proxyUsername = State(initialValue: proxy.username)
         _proxyPassword = State(initialValue: proxy.password)
+        _proxyPoolID = State(initialValue: proxy.poolID)
+        _proxyPoolMode = State(initialValue: proxy.poolMode)
+        _proxyFixedNodeID = State(initialValue: proxy.fixedNodeID)
     }
 
     private var trimmedName: String {
@@ -70,19 +79,44 @@ struct ProfileEditorView: View {
             host: proxyHost,
             port: Int(proxyPort.trimmingCharacters(in: .whitespacesAndNewlines)),
             username: proxyUsername,
-            password: proxyPassword
+            password: proxyPassword,
+            source: proxySource,
+            poolID: proxyPoolID,
+            poolMode: proxyPoolMode,
+            fixedNodeID: proxyFixedNodeID
         )
+    }
+
+    private var selectedProxyPool: ProfileProxyPool? {
+        proxyPools.pool(with: proxyPoolID)
     }
 
     private var proxyValidationError: String? {
         guard usesProxy else { return nil }
-        if proxyDraft.cleanHost.isEmpty {
-            return "请填写代理地址。"
+        switch proxySource {
+        case .single:
+            if proxyDraft.cleanHost.isEmpty {
+                return "请填写代理地址。"
+            }
+            if proxyDraft.resolvedPort == nil {
+                return "请填写 1–65535 的端口。"
+            }
+            return nil
+        case .pool:
+            guard let pool = selectedProxyPool else {
+                return proxyPoolID == nil ? "请选择代理池。" : "所选代理池已不存在。"
+            }
+            guard !pool.nodes.isEmpty else {
+                return "这个代理池还没有节点。"
+            }
+            if proxyPoolMode == .fixed {
+                guard let fixedID = proxyFixedNodeID,
+                      pool.nodes.contains(where: { $0.id == fixedID }) else {
+                    return "请选择固定节点。"
+                }
+            }
+            return nil
         }
-        if proxyDraft.resolvedPort == nil {
-            return "请填写 1–65535 的端口。"
-        }
-        return nil
     }
 
     var body: some View {
@@ -158,63 +192,114 @@ struct ProfileEditorView: View {
                     Toggle("使用代理", isOn: $usesProxy)
 
                     if usesProxy {
-                        Picker("代理类型", selection: $proxyKind) {
-                            ForEach(ProfileProxyKind.allCases) { kind in
-                                Text(kind.title).tag(kind)
+                        Picker("代理来源", selection: $proxySource) {
+                            ForEach(ProfileProxySource.allCases) { source in
+                                Text(source.title).tag(source)
                             }
                         }
+                        .pickerStyle(.segmented)
 
-                        TextField("代理地址（主机名或 IP）", text: $proxyHost)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .keyboardType(.URL)
+                        if proxySource == .single {
+                            Picker("代理类型", selection: $proxyKind) {
+                                ForEach(ProfileProxyKind.allCases) { kind in
+                                    Text(kind.title).tag(kind)
+                                }
+                            }
 
-                        TextField("端口", text: $proxyPort)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .keyboardType(.numberPad)
+                            TextField("代理地址（主机名或 IP）", text: $proxyHost)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .keyboardType(.URL)
 
-                        TextField("用户名（可选）", text: $proxyUsername)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
+                            TextField("端口", text: $proxyPort)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .keyboardType(.numberPad)
 
-                        SecureField("密码（可选）", text: $proxyPassword)
+                            TextField("用户名（可选）", text: $proxyUsername)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+
+                            SecureField("密码（可选）", text: $proxyPassword)
+
+                            Button {
+                                startProxyTest()
+                            } label: {
+                                HStack {
+                                    if isTestingProxy {
+                                        ProgressView()
+                                            .controlSize(.small)
+                                        Text("正在测试连接…")
+                                    } else {
+                                        Label("测试连接", systemImage: "network")
+                                    }
+                                }
+                            }
+                            .disabled(
+                                isTestingProxy
+                                    || proxyDraft.cleanHost.isEmpty
+                                    || proxyDraft.resolvedPort == nil
+                            )
+
+                            if let proxyTestResult {
+                                Text(proxyTestResult.message)
+                                    .font(.caption)
+                                    .foregroundStyle(proxyTestResult.success ? .green : .red)
+                            }
+                        } else {
+                            Picker("代理池", selection: $proxyPoolID) {
+                                Text("请选择").tag(UUID?.none)
+                                ForEach(proxyPools.pools) { pool in
+                                    Text("\(pool.name)（\(pool.nodes.count) 个节点）")
+                                        .tag(Optional(pool.id))
+                                }
+                            }
+                            .disabled(proxyPools.pools.isEmpty)
+
+                            if let pool = selectedProxyPool {
+                                Picker("使用方式", selection: $proxyPoolMode) {
+                                    ForEach(ProfileProxyPoolMode.allCases) { mode in
+                                        Text(mode.title).tag(mode)
+                                    }
+                                }
+                                .pickerStyle(.segmented)
+
+                                if pool.nodes.isEmpty {
+                                    Text("这个代理池还没有节点，请先到设置里的代理池添加或导入。")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                } else if proxyPoolMode == .fixed {
+                                    Picker("固定节点", selection: $proxyFixedNodeID) {
+                                        Text("请选择节点").tag(UUID?.none)
+                                        ForEach(pool.nodes) { node in
+                                            Text(node.addressText)
+                                                .tag(Optional(node.id))
+                                        }
+                                    }
+                                }
+
+                                Text(proxyPoolMode == .rotate
+                                    ? "每次请求按顺序轮换节点；节点连续失败 2 次会冷却 30 秒并换下一个。"
+                                    : "固定节点连续失败 2 次后也会冷却并换到下一个可用节点。")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            } else if proxyPools.pools.isEmpty {
+                                Text("还没有代理池，请先在设置里的代理池创建并添加或导入节点。")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
 
                         if let proxyValidationError {
                             Text(proxyValidationError)
                                 .font(.caption)
                                 .foregroundStyle(.red)
                         }
-
-                        Button {
-                            startProxyTest()
-                        } label: {
-                            HStack {
-                                if isTestingProxy {
-                                    ProgressView()
-                                        .controlSize(.small)
-                                    Text("正在测试连接…")
-                                } else {
-                                    Label("测试连接", systemImage: "network")
-                                }
-                            }
-                        }
-                        .disabled(
-                            isTestingProxy
-                                || proxyDraft.cleanHost.isEmpty
-                                || proxyDraft.resolvedPort == nil
-                        )
-
-                        if let proxyTestResult {
-                            Text(proxyTestResult.message)
-                                .font(.caption)
-                                .foregroundStyle(proxyTestResult.success ? .green : .red)
-                        }
                     }
                 } header: {
                     Text("代理")
                 } footer: {
-                    Text("开启后，这个账号的协议直连请求和账号网页都会走这里设置的代理；其他账号不受影响。地址、端口、账号和密码保存在钥匙串里。")
+                    Text("开启后，这个账号的协议直连请求和账号网页都会走这里设置的代理；其他账号不受影响。单个代理和代理池的设置都保存在钥匙串里。")
                 }
 
                 Section("工作区") {
@@ -252,11 +337,17 @@ struct ProfileEditorView: View {
                 }
             }
             .onChange(of: usesProxy) { _, _ in proxyTestResult = nil }
+            .onChange(of: proxySource) { _, _ in proxyTestResult = nil }
             .onChange(of: proxyKind) { _, _ in proxyTestResult = nil }
             .onChange(of: proxyHost) { _, _ in proxyTestResult = nil }
             .onChange(of: proxyPort) { _, _ in proxyTestResult = nil }
             .onChange(of: proxyUsername) { _, _ in proxyTestResult = nil }
             .onChange(of: proxyPassword) { _, _ in proxyTestResult = nil }
+            .onChange(of: proxyPoolID) { _, _ in
+                proxyFixedNodeID = nil
+                proxyTestResult = nil
+            }
+            .onChange(of: proxyPoolMode) { _, _ in proxyTestResult = nil }
             .navigationTitle(profile == nil ? "添加账号" : "编辑账号")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

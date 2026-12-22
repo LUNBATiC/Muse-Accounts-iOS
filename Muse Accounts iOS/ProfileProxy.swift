@@ -21,18 +21,104 @@ enum ProfileProxyKind: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+/// 一个账号用单个代理，还是用保存好的代理池。
+enum ProfileProxySource: String, Codable, CaseIterable, Identifiable {
+    case single
+    case pool
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .single: return "单个代理"
+        case .pool: return "代理池"
+        }
+    }
+}
+
+/// 代理池给账号使用的方式：固定一个节点，或按顺序轮换。
+enum ProfileProxyPoolMode: String, Codable, CaseIterable, Identifiable {
+    case fixed
+    case rotate
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .fixed: return "固定节点"
+        case .rotate: return "轮换"
+        }
+    }
+}
+
 /// 一个账号的代理设置；地址、端口、账号和密码都随账号保存在钥匙串里。
 struct ProfileProxySettings: Codable, Equatable {
-    var isEnabled: Bool = false
-    var kind: ProfileProxyKind = .http
-    var host: String = ""
-    var port: Int? = nil
-    var username: String = ""
-    var password: String = ""
+    var isEnabled: Bool
+    var kind: ProfileProxyKind
+    var host: String
+    var port: Int?
+    var username: String
+    var password: String
+    var source: ProfileProxySource
+    var poolID: UUID?
+    var poolMode: ProfileProxyPoolMode
+    var fixedNodeID: UUID?
+
+    init(
+        isEnabled: Bool = false,
+        kind: ProfileProxyKind = .http,
+        host: String = "",
+        port: Int? = nil,
+        username: String = "",
+        password: String = "",
+        source: ProfileProxySource = .single,
+        poolID: UUID? = nil,
+        poolMode: ProfileProxyPoolMode = .fixed,
+        fixedNodeID: UUID? = nil
+    ) {
+        self.isEnabled = isEnabled
+        self.kind = kind
+        self.host = host
+        self.port = port
+        self.username = username
+        self.password = password
+        self.source = source
+        self.poolID = poolID
+        self.poolMode = poolMode
+        self.fixedNodeID = fixedNodeID
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case isEnabled
+        case kind
+        case host
+        case port
+        case username
+        case password
+        case source
+        case poolID
+        case poolMode
+        case fixedNodeID
+    }
+
+    /// 旧版本只存了单个代理的字段；缺少的新字段按默认值补上，已有代理不会丢。
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        isEnabled = try container.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? false
+        kind = try container.decodeIfPresent(ProfileProxyKind.self, forKey: .kind) ?? .http
+        host = try container.decodeIfPresent(String.self, forKey: .host) ?? ""
+        port = try container.decodeIfPresent(Int.self, forKey: .port)
+        username = try container.decodeIfPresent(String.self, forKey: .username) ?? ""
+        password = try container.decodeIfPresent(String.self, forKey: .password) ?? ""
+        source = try container.decodeIfPresent(ProfileProxySource.self, forKey: .source) ?? .single
+        poolID = try container.decodeIfPresent(UUID.self, forKey: .poolID)
+        poolMode = try container.decodeIfPresent(ProfileProxyPoolMode.self, forKey: .poolMode) ?? .fixed
+        fixedNodeID = try container.decodeIfPresent(UUID.self, forKey: .fixedNodeID)
+    }
 
     /// 去掉首尾空白、粘贴进来的协议头和路径，只留下主机名或 IP。
-    var cleanHost: String {
-        var text = host.trimmingCharacters(in: .whitespacesAndNewlines)
+    static func normalizedHost(_ raw: String) -> String {
+        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         let lower = text.lowercased()
         for prefix in ["http://", "https://", "socks5://", "socks5h://"]
         where lower.hasPrefix(prefix) {
@@ -48,40 +134,81 @@ struct ProfileProxySettings: Codable, Equatable {
         return text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    var cleanHost: String {
+        Self.normalizedHost(host)
+    }
+
     var resolvedPort: Int? {
         guard let port, (1...65535).contains(port) else { return nil }
         return port
     }
 
+    var usesPool: Bool {
+        isEnabled && source == .pool
+    }
+
+    var assignedPoolID: UUID? {
+        usesPool ? poolID : nil
+    }
+
     var isActive: Bool {
-        isEnabled && !cleanHost.isEmpty && resolvedPort != nil
+        guard isEnabled else { return false }
+        switch source {
+        case .single:
+            return !cleanHost.isEmpty && resolvedPort != nil
+        case .pool:
+            return poolID != nil
+        }
     }
 
     var addressText: String {
-        let hostText = cleanHost.isEmpty ? "未填写地址" : cleanHost
-        let portText = resolvedPort.map(String.init) ?? "未填写端口"
-        return "\(kind.title) \(hostText):\(portText)"
+        switch source {
+        case .single:
+            let hostText = cleanHost.isEmpty ? "未填写地址" : cleanHost
+            let portText = resolvedPort.map(String.init) ?? "未填写端口"
+            return "\(kind.title) \(hostText):\(portText)"
+        case .pool:
+            return "代理池"
+        }
     }
 
     /// 真正参与连接的部分；停用代理后，地址等字段的改动不影响正在用的页面。
     var effective: ProfileProxySettings {
         guard isActive else { return ProfileProxySettings() }
-        return ProfileProxySettings(
-            isEnabled: true,
-            kind: kind,
-            host: cleanHost,
-            port: resolvedPort,
-            username: username.trimmingCharacters(in: .whitespacesAndNewlines),
-            password: password
-        )
+        switch source {
+        case .single:
+            return ProfileProxySettings(
+                isEnabled: true,
+                kind: kind,
+                host: cleanHost,
+                port: resolvedPort,
+                username: username.trimmingCharacters(in: .whitespacesAndNewlines),
+                password: password,
+                source: .single
+            )
+        case .pool:
+            return ProfileProxySettings(
+                isEnabled: true,
+                source: .pool,
+                poolID: poolID,
+                poolMode: poolMode,
+                fixedNodeID: poolMode == .fixed ? fixedNodeID : nil
+            )
+        }
     }
 
     static func == (lhs: ProfileProxySettings, rhs: ProfileProxySettings) -> Bool {
-        lhs.effective.kind == rhs.effective.kind
-            && lhs.effective.host == rhs.effective.host
-            && lhs.effective.port == rhs.effective.port
-            && lhs.effective.username == rhs.effective.username
-            && lhs.effective.password == rhs.effective.password
+        let left = lhs.effective
+        let right = rhs.effective
+        return left.source == right.source
+            && left.kind == right.kind
+            && left.host == right.host
+            && left.port == right.port
+            && left.username == right.username
+            && left.password == right.password
+            && left.poolID == right.poolID
+            && left.poolMode == right.poolMode
+            && left.fixedNodeID == right.fixedNodeID
     }
 }
 
@@ -135,6 +262,10 @@ final class ProfileProxyStore: ObservableObject {
 
     private func shouldStore(_ settings: ProfileProxySettings) -> Bool {
         settings.isEnabled
+            || settings.source != .single
+            || settings.poolID != nil
+            || settings.poolMode != .fixed
+            || settings.fixedNodeID != nil
             || !settings.cleanHost.isEmpty
             || settings.resolvedPort != nil
             || !settings.username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -182,48 +313,173 @@ final class ProfileProxyStore: ObservableObject {
     }
 }
 
-/// 一次代理连接测试的结果；失败时把原因交回编辑页显示。
+/// 一次代理连接测试的结果；失败时把原因交回编辑页或代理池显示。
 struct ProfileProxyTestResult: Equatable {
     let success: Bool
     let message: String
+    let latencyMilliseconds: Int?
+
+    init(success: Bool, message: String, latencyMilliseconds: Int? = nil) {
+        self.success = success
+        self.message = message
+        self.latencyMilliseconds = latencyMilliseconds
+    }
 }
 
-/// 把账号的代理设置接到 URLSession 和账号网页面板上。
+/// 解析一个账号这次该直连、走哪个代理，还是因为代理池不可用而明确失败。
+enum ProfileProxyResolution {
+    case direct
+    case proxy(Network.ProxyConfiguration, nodeID: UUID?)
+    case unavailable(String)
+
+    var nodeID: UUID? {
+        if case .proxy(_, let nodeID) = self { return nodeID }
+        return nil
+    }
+
+    var errorMessage: String? {
+        if case .unavailable(let message) = self { return message }
+        return nil
+    }
+}
+
+/// 把账号的代理设置、代理池和失败冷却接到 URLSession 和账号网页面板上。
 @MainActor
 enum ProfileProxySupport {
+    /// 连续失败多少次后让节点进入冷却。
+    static let consecutiveFailureLimit = 2
+    /// 节点冷却多久；期间换下一个可用节点。
+    static let cooldownDuration: TimeInterval = 30
+
     private struct SessionKey: Hashable {
         let profileID: UUID
         let baseID: ObjectIdentifier
+        let nodeID: UUID?
+        let unavailable: Bool
     }
 
     private static var sessions: [SessionKey: URLSession] = [:]
+    private static var failureCounts: [UUID: Int] = [:]
+    private static var cooldownUntil: [UUID: Date] = [:]
+    private static var rotationIndices: [UUID: Int] = [:]
 
-    /// 账号网页面板：有可用代理时返回一项，停用或没填完整时清空。
-    static func proxyConfigurations(for profileID: UUID) -> [Network.ProxyConfiguration] {
-        guard let proxy = activeProxy(for: profileID) else { return [] }
-        return [proxy]
+    /// 给账号网页面板和健康检查解析这次要用哪一个代理节点。
+    static func resolve(for profileID: UUID) -> ProfileProxyResolution {
+        let settings = ProfileProxyStore.shared.settings(for: profileID)
+        guard settings.isEnabled else { return .direct }
+
+        switch settings.source {
+        case .single:
+            guard let proxy = makeProxyConfiguration(from: settings) else { return .direct }
+            return .proxy(proxy, nodeID: nil)
+        case .pool:
+            guard let poolID = settings.poolID else {
+                return .unavailable("这个账号还没有选择代理池，未直连。")
+            }
+            guard let pool = ProfileProxyPoolStore.shared.pool(with: poolID) else {
+                return .unavailable("指定的代理池不存在，未直连。")
+            }
+            guard !pool.nodes.isEmpty else {
+                return .unavailable("代理池「\(pool.name)」还没有节点，未直连。")
+            }
+            if let error = poolAvailabilityError(settings: settings, pool: pool) {
+                return .unavailable(error)
+            }
+            guard let node = selectNode(from: pool, profileID: profileID, settings: settings),
+                  let proxy = makeProxyConfiguration(from: node) else {
+                return .unavailable("代理池「\(pool.name)」全部节点都在冷却或不可用，未直连。")
+            }
+            return .proxy(proxy, nodeID: node.id)
+        }
     }
 
-    /// 协议直连请求用：没有代理时照旧用共享会话；有代理时按账号建一份带代理的会话并复用。
+    /// WebSocket 客户端在真正建连前先看代理池是不是已经全部冷却，避免误直连。
+    static func poolUnavailableMessage(for profileID: UUID) -> String? {
+        let settings = ProfileProxyStore.shared.settings(for: profileID)
+        guard settings.isEnabled, settings.source == .pool else { return nil }
+        guard let poolID = settings.poolID else {
+            return "这个账号还没有选择代理池，未直连。"
+        }
+        guard let pool = ProfileProxyPoolStore.shared.pool(with: poolID) else {
+            return "指定的代理池不存在，未直连。"
+        }
+        guard !pool.nodes.isEmpty else {
+            return "代理池「\(pool.name)」还没有节点，未直连。"
+        }
+        return poolAvailabilityError(settings: settings, pool: pool)
+    }
+
+    /// 协议直连请求用：没有代理时照旧用共享会话；有代理时按账号和节点建会话并复用。
     static func session(
         for profileID: UUID,
         base: URLSessionConfiguration,
         shared: URLSession
     ) -> URLSession {
-        guard let proxy = activeProxy(for: profileID) else { return shared }
-        let key = SessionKey(profileID: profileID, baseID: ObjectIdentifier(base))
-        if let cached = sessions[key] { return cached }
-        let configuration = (base.copy() as? URLSessionConfiguration) ?? base
-        configuration.proxyConfigurations = [proxy]
-        let session = URLSession(configuration: configuration)
-        sessions[key] = session
-        return session
+        let resolution = resolve(for: profileID)
+        switch resolution {
+        case .direct:
+            return shared
+        case .proxy(let proxy, let nodeID):
+            let key = SessionKey(
+                profileID: profileID,
+                baseID: ObjectIdentifier(base),
+                nodeID: nodeID,
+                unavailable: false
+            )
+            if let cached = sessions[key] { return cached }
+            let configuration = (base.copy() as? URLSessionConfiguration) ?? base
+            configuration.proxyConfigurations = [proxy]
+            let session: URLSession
+            if let nodeID {
+                let observer = ProfileProxySessionObserver(nodeID: nodeID)
+                session = URLSession(
+                    configuration: configuration,
+                    delegate: observer,
+                    delegateQueue: nil
+                )
+            } else {
+                session = URLSession(configuration: configuration)
+            }
+            sessions[key] = session
+            return session
+        case .unavailable(let message):
+            let key = SessionKey(
+                profileID: profileID,
+                baseID: ObjectIdentifier(base),
+                nodeID: nil,
+                unavailable: true
+            )
+            if let cached = sessions[key] { return cached }
+            let configuration = (base.copy() as? URLSessionConfiguration) ?? base
+            configuration.proxyConfigurations = [unavailableProxyConfiguration()]
+            var classes = configuration.protocolClasses ?? []
+            classes.insert(ProfileProxyUnavailableURLProtocol.self, at: 0)
+            configuration.protocolClasses = classes
+            var headers = configuration.httpAdditionalHeaders ?? [:]
+            headers["X-Muse-Proxy-Pool-Error"] = message
+            configuration.httpAdditionalHeaders = headers
+            let session = URLSession(configuration: configuration)
+            sessions[key] = session
+            return session
+        }
     }
 
     /// 给一次性的会话配置挂上代理，例如按账号新建的 WebSocket 会话。
-    static func applyProxy(for profileID: UUID, to configuration: URLSessionConfiguration) {
-        guard let proxy = activeProxy(for: profileID) else { return }
-        configuration.proxyConfigurations = [proxy]
+    @discardableResult
+    static func applyProxy(
+        for profileID: UUID,
+        to configuration: URLSessionConfiguration
+    ) -> ProfileProxyResolution {
+        let resolution = resolve(for: profileID)
+        switch resolution {
+        case .proxy(let proxy, _):
+            configuration.proxyConfigurations = [proxy]
+        case .unavailable:
+            configuration.proxyConfigurations = [unavailableProxyConfiguration()]
+        case .direct:
+            break
+        }
+        return resolution
     }
 
     /// 某个账号的代理变了：让按旧代理建的会话收尾，下一次请求再按新代理重建。
@@ -233,10 +489,86 @@ enum ProfileProxySupport {
             guard let session = sessions.removeValue(forKey: key) else { continue }
             session.finishTasksAndInvalidate()
         }
+        rotationIndices[profileID] = nil
     }
 
-    /// 测试当前填写的代理能否连到账号网站；失败时返回原因，不影响已保存的设置。
+    /// 代理池本身变了：只让正在用这个池的账号会话收尾，其他账号照旧。
+    static func invalidateSessions(usingProxyPool poolID: UUID) {
+        let keys = sessions.keys.filter { key in
+            ProfileProxyStore.shared.settings(for: key.profileID).assignedPoolID == poolID
+        }
+        for key in keys {
+            guard let session = sessions.removeValue(forKey: key) else { continue }
+            session.finishTasksAndInvalidate()
+        }
+        let profileIDs = rotationIndices.keys.filter { profileID in
+            ProfileProxyStore.shared.settings(for: profileID).assignedPoolID == poolID
+        }
+        for profileID in profileIDs {
+            rotationIndices[profileID] = nil
+        }
+    }
+
+    static func recordFailure(for nodeID: UUID?) {
+        guard let nodeID else { return }
+        let count = (failureCounts[nodeID] ?? 0) + 1
+        if count >= consecutiveFailureLimit {
+            failureCounts[nodeID] = nil
+            cooldownUntil[nodeID] = Date().addingTimeInterval(cooldownDuration)
+        } else {
+            failureCounts[nodeID] = count
+        }
+    }
+
+    static func recordSuccess(for nodeID: UUID?) {
+        guard let nodeID else { return }
+        failureCounts[nodeID] = nil
+        cooldownUntil[nodeID] = nil
+    }
+
+    static func resetHealth(for nodeID: UUID) {
+        failureCounts[nodeID] = nil
+        cooldownUntil[nodeID] = nil
+    }
+
+    static func isCoolingDown(_ nodeID: UUID) -> Bool {
+        guard let until = cooldownUntil[nodeID] else { return false }
+        if until > Date() { return true }
+        cooldownUntil[nodeID] = nil
+        return false
+    }
+
+    static func cooldownRemaining(_ nodeID: UUID) -> TimeInterval {
+        guard let until = cooldownUntil[nodeID], until > Date() else { return 0 }
+        return until.timeIntervalSinceNow
+    }
+
+    /// 测试当前填写的单个代理能否连到账号网站；失败时返回原因，不影响已保存的设置。
     static func testConnection(
+        settings: ProfileProxySettings,
+        targetAddress: String?
+    ) async -> ProfileProxyTestResult {
+        await runProxyTest(settings: settings, targetAddress: targetAddress)
+    }
+
+    /// 测试代理池里的一个节点；成功会清掉失败记录，连续失败会进入冷却。
+    static func testNode(
+        _ node: ProfileProxyNode,
+        targetAddress: String? = nil
+    ) async -> ProfileProxyTestResult {
+        let result = await runProxyTest(
+            settings: node.settings,
+            targetAddress: targetAddress ?? "https://muse.ai/"
+        )
+        if result.success {
+            recordSuccess(for: node.id)
+        } else {
+            recordFailure(for: node.id)
+        }
+        return result
+    }
+
+    private static func runProxyTest(
         settings: ProfileProxySettings,
         targetAddress: String?
     ) async -> ProfileProxyTestResult {
@@ -285,10 +617,18 @@ enum ProfileProxySupport {
                 return ProfileProxyTestResult(success: false, message: "代理返回了无效响应。")
             }
             let seconds = String(format: "%.2f", elapsed)
+            let milliseconds = max(0, Int((elapsed * 1000).rounded()))
+            if http.statusCode == 407 {
+                return ProfileProxyTestResult(
+                    success: false,
+                    message: "代理认证失败：HTTP 407 · \(seconds) 秒"
+                )
+            }
             if (200..<500).contains(http.statusCode) {
                 return ProfileProxyTestResult(
                     success: true,
-                    message: "连接成功 · HTTP \(http.statusCode) · \(seconds) 秒"
+                    message: "连接成功 · HTTP \(http.statusCode) · \(seconds) 秒",
+                    latencyMilliseconds: milliseconds
                 )
             }
             return ProfileProxyTestResult(
@@ -317,10 +657,74 @@ enum ProfileProxySupport {
         }
     }
 
-    private static func activeProxy(for profileID: UUID) -> Network.ProxyConfiguration? {
-        let settings = ProfileProxyStore.shared.settings(for: profileID)
-        guard settings.isActive else { return nil }
-        return makeProxyConfiguration(from: settings)
+    private static func poolAvailabilityError(
+        settings: ProfileProxySettings,
+        pool: ProfileProxyPool
+    ) -> String? {
+        if settings.poolMode == .fixed {
+            guard let fixedID = settings.fixedNodeID else {
+                return "这个账号还没有选择固定节点，未直连。"
+            }
+            guard pool.nodes.contains(where: { $0.id == fixedID }) else {
+                return "固定节点已不存在，未直连。"
+            }
+        }
+        guard pool.nodes.contains(where: { isNodeUsable($0) }) else {
+            return "代理池「\(pool.name)」全部节点都在冷却或不可用，未直连。"
+        }
+        return nil
+    }
+
+    private static func selectNode(
+        from pool: ProfileProxyPool,
+        profileID: UUID,
+        settings: ProfileProxySettings
+    ) -> ProfileProxyNode? {
+        switch settings.poolMode {
+        case .fixed:
+            if let fixedID = settings.fixedNodeID,
+               let fixed = pool.nodes.first(where: { $0.id == fixedID }) {
+                if isNodeUsable(fixed) { return fixed }
+                if let fixedIndex = pool.nodes.firstIndex(where: { $0.id == fixedID }) {
+                    for offset in 1..<pool.nodes.count {
+                        let node = pool.nodes[(fixedIndex + offset) % pool.nodes.count]
+                        if isNodeUsable(node) { return node }
+                    }
+                }
+                return nil
+            }
+            return pool.nodes.first(where: { isNodeUsable($0) })
+        case .rotate:
+            let count = pool.nodes.count
+            guard count > 0 else { return nil }
+            let start = rotationIndices[profileID] ?? 0
+            for offset in 0..<count {
+                let index = (start + offset) % count
+                let node = pool.nodes[index]
+                if isNodeUsable(node) {
+                    rotationIndices[profileID] = (index + 1) % count
+                    return node
+                }
+            }
+            return nil
+        }
+    }
+
+    private static func isNodeUsable(_ node: ProfileProxyNode) -> Bool {
+        makeProxyConfiguration(from: node) != nil && !isCoolingDown(node.id)
+    }
+
+    /// 兜底代理指向本机未监听的端口：即使调用方忽略“不可用”结果，WebSocket 也不会偷偷直连。
+    private static func unavailableProxyConfiguration() -> Network.ProxyConfiguration {
+        let port = NWEndpoint.Port(rawValue: 1)!
+        let endpoint = NWEndpoint.hostPort(host: NWEndpoint.Host("127.0.0.1"), port: port)
+        return Network.ProxyConfiguration(httpCONNECTProxy: endpoint)
+    }
+
+    private static func makeProxyConfiguration(
+        from node: ProfileProxyNode
+    ) -> Network.ProxyConfiguration? {
+        makeProxyConfiguration(from: node.settings)
     }
 
     private static func makeProxyConfiguration(
@@ -345,4 +749,67 @@ enum ProfileProxySupport {
         }
         return proxy
     }
+}
+
+/// 会话级观察：一次请求失败记到这个节点头上，成功就清掉连续失败记录。
+private final class ProfileProxySessionObserver: NSObject, URLSessionTaskDelegate {
+    private let nodeID: UUID
+
+    init(nodeID: UUID) {
+        self.nodeID = nodeID
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        didCompleteWithError error: Error?
+    ) {
+        if let urlError = error as? URLError {
+            switch urlError.code {
+            case .cancelled, .notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff:
+                return
+            default:
+                break
+            }
+        }
+        if let error,
+           let nsError = error as? NSError,
+           nsError.domain == NSURLErrorDomain,
+           nsError.code == NSURLErrorCancelled {
+            return
+        }
+        let nodeID = nodeID
+        let failed = error != nil
+        Task { @MainActor in
+            if failed {
+                ProfileProxySupport.recordFailure(for: nodeID)
+            } else {
+                ProfileProxySupport.recordSuccess(for: nodeID)
+            }
+        }
+    }
+}
+
+/// 代理池连一个可用节点都没有时，让请求明确失败而不是偷偷直连。
+private final class ProfileProxyUnavailableURLProtocol: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool {
+        true
+    }
+
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest {
+        request
+    }
+
+    override func startLoading() {
+        let message = request.value(forHTTPHeaderField: "X-Muse-Proxy-Pool-Error")
+            ?? "代理池全部节点暂不可用，未直连。"
+        let error = NSError(
+            domain: "ProfileProxyPool",
+            code: 1,
+            userInfo: [NSLocalizedDescriptionKey: message]
+        )
+        client?.urlProtocol(self, didFailWithError: error)
+    }
+
+    override func stopLoading() {}
 }

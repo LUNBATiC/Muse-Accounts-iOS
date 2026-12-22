@@ -25,6 +25,7 @@ final class SessionHealthChecker: NSObject {
 
     private var activeWebView: WKWebView?
     private var finishContinuation: CheckedContinuation<Void, Never>?
+    private var activeProxyNodeID: UUID?
 
     /// Same rule the live page uses, so the badge and the check agree.
     static func looksLikeSignIn(_ url: URL) -> Bool {
@@ -50,9 +51,30 @@ final class SessionHealthChecker: NSObject {
             )
         }
 
+        let resolution = ProfileProxySupport.resolve(for: profile.id)
+        if case .unavailable(let message) = resolution {
+            return SessionCheckOutcome(
+                profileID: profile.id,
+                name: profile.name,
+                needsReLogin: profile.needsReLogin,
+                loginPageAddress: profile.loginPageAddress,
+                detail: "代理池不可用：\(message)"
+            )
+        }
+
         let configuration = WKWebViewConfiguration()
         let dataStore = WKWebsiteDataStore(forIdentifier: profile.id)
-        dataStore.proxyConfigurations = ProfileProxySupport.proxyConfigurations(for: profile.id)
+        switch resolution {
+        case .direct:
+            dataStore.proxyConfigurations = []
+            activeProxyNodeID = nil
+        case .proxy(let proxy, let nodeID):
+            dataStore.proxyConfigurations = [proxy]
+            activeProxyNodeID = nodeID
+        case .unavailable:
+            dataStore.proxyConfigurations = []
+            activeProxyNodeID = nil
+        }
         configuration.websiteDataStore = dataStore
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.navigationDelegate = self
@@ -66,6 +88,7 @@ final class SessionHealthChecker: NSObject {
         webView.navigationDelegate = nil
         activeWebView = nil
         finishContinuation = nil
+        activeProxyNodeID = nil
         return SessionCheckOutcome(
             profileID: profile.id,
             name: profile.name,
@@ -96,14 +119,17 @@ final class SessionHealthChecker: NSObject {
 
 extension SessionHealthChecker: WKNavigationDelegate {
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        ProfileProxySupport.recordSuccess(for: activeProxyNodeID)
         finish()
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        ProfileProxySupport.recordFailure(for: activeProxyNodeID)
         finish()
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        ProfileProxySupport.recordFailure(for: activeProxyNodeID)
         finish()
     }
 }

@@ -362,6 +362,9 @@ final class CueChatClient {
         guard let url = components.url else {
             throw CueChatError.unavailable("Cue WS 地址无效")
         }
+        if let proxyError = ProfileProxySupport.poolUnavailableMessage(for: profileID) {
+            throw CueChatError.unavailable("\(proxyError)，已回到网页会话")
+        }
         var request = URLRequest(url: url)
         request.timeoutInterval = 15
         request.setValue(cookieHeader, forHTTPHeaderField: "Cookie")

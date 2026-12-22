@@ -16,6 +16,19 @@ final class MuseWebViewControls: ObservableObject {
     /// Where a reload goes when the page has no loaded address yet.
     var fallbackURL = MuseWebView.homeURL
 
+    /// 每次真正加载前调用，用来按当前代理设置或代理池换节点；返回非空表示这次加载要明确失败。
+    var prepareLoad: (() -> String?)?
+
+    func prepareForNavigation() -> Bool {
+        if let message = prepareLoad?() {
+            progress = 0
+            loadError = message
+            return false
+        }
+        loadError = nil
+        return true
+    }
+
     /// Failures that arrive while the page is being torn down or reloaded on purpose
     /// are the OS cancelling a load, not something the user should see.
     var isSuppressingFailures = false
@@ -26,7 +39,7 @@ final class MuseWebViewControls: ObservableObject {
 
     func reload() {
         guard let webView else { return }
-        loadError = nil
+        guard prepareForNavigation() else { return }
         if let url = webView.url {
             webView.load(URLRequest(url: url))
         } else {
@@ -38,7 +51,7 @@ final class MuseWebViewControls: ObservableObject {
     /// has wandered into other pages or sites.
     func goHome() {
         guard let webView else { return }
-        loadError = nil
+        guard prepareForNavigation() else { return }
         progress = 0
         webView.load(URLRequest(url: fallbackURL, cachePolicy: .useProtocolCachePolicy))
     }
@@ -57,7 +70,7 @@ final class MuseWebViewControls: ObservableObject {
     func openAddress(_ address: String) {
         guard let webView, let validAddress = MuseSite.validated(address),
               let url = URL(string: validAddress) else { return }
-        loadError = nil
+        guard prepareForNavigation() else { return }
         progress = 0
         webView.load(URLRequest(url: url, cachePolicy: .useProtocolCachePolicy))
     }
@@ -491,6 +504,7 @@ struct MuseWebView: UIViewRepresentable {
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             webView.scrollView.refreshControl?.endRefreshing()
             controls.recordSuccess()
+            page?.recordProxySuccess()
             // 打开操作要求的用量读取要等页面真的加载完才做，读不到就保留原来的用量。
             page?.pageDidFinishLoading()
             // A finished navigation is a page worth being able to reopen, so its
@@ -611,6 +625,11 @@ struct MuseWebView: UIViewRepresentable {
                 break
             }
             controls.recordFailure(Self.friendlyMessage(for: nsError))
+            if nsError.domain == NSURLErrorDomain,
+               nsError.code != NSURLErrorNotConnectedToInternet,
+               nsError.code != NSURLErrorDataNotAllowed {
+                page?.recordProxyFailure()
+            }
             page?.pageDidFailLoading()
         }
 
