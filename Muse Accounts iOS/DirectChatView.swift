@@ -1908,19 +1908,62 @@ struct DirectChatView: View {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         UIPasteboard.general.string = text
         Haptics.buttonTap()
+        showNotice("已复制回复")
+    }
+
+    private func showNotice(_ message: String) {
         withAnimation(.easeOut(duration: 0.2)) {
-            copyNotice = "已复制回复"
+            copyNotice = message
         }
         copyNoticeTask?.cancel()
         copyNoticeTask = Task { @MainActor in
             try? await Task.sleep(for: .seconds(1.6))
             guard !Task.isCancelled else { return }
             withAnimation(.easeOut(duration: 0.25)) {
-                if copyNotice == "已复制回复" {
+                if copyNotice == message {
                     copyNotice = nil
                 }
             }
         }
+    }
+
+    private func saveNoteButton(for message: DirectChatMessage) -> some View {
+        let hasText = !message.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return Button {
+            saveReplyAsNote(message)
+        } label: {
+            Label("保存到笔记", systemImage: "book.closed")
+                .font(.caption2.weight(.semibold))
+        }
+        .buttonStyle(.borderless)
+        .foregroundStyle(.secondary)
+        .disabled(!hasText)
+        .accessibilityLabel("把这条回复保存为笔记")
+    }
+
+    private func saveReplyAsNote(_ message: DirectChatMessage) {
+        let text = message.text
+        guard message.role == .assistant,
+              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        let question: String
+        if let index = session.messages.firstIndex(where: { $0.id == message.id }),
+           let userIndex = session.messages[..<index].lastIndex(where: { $0.role == .user }) {
+            question = session.messages[userIndex].text
+        } else {
+            question = ""
+        }
+        let cleanQuestion = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = cleanQuestion.isEmpty
+            ? "直连对话回复"
+            : String(cleanQuestion.prefix(40))
+        let note = NotebookNote(
+            title: title,
+            body: text,
+            tags: ["直连对话"]
+        )
+        NotebookStore.shared.insert(note)
+        Haptics.buttonTap()
+        showNotice("已保存到笔记")
     }
 
     private var trimmedSearchText: String {
@@ -2146,6 +2189,7 @@ struct DirectChatView: View {
                         translationButton(for: message.text)
                     }
                     copyButton(for: message)
+                    saveNoteButton(for: message)
                     if session.messages.last?.id == message.id {
                         regenerateButton
                     }
