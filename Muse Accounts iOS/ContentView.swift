@@ -156,6 +156,7 @@ struct ContentView: View {
     @State private var isShowingLocalTransfer = false
     @State private var isShowingBrain = false
     @State private var isShowingMCP = false
+    @State private var isShowingMCPServer = false
     @State private var isShowingWebDAV = false
     @State private var profileForHistory: MuseProfile?
     @State private var profileForCookieImport: MuseProfile?
@@ -995,8 +996,10 @@ struct ContentView: View {
             if phase == .active {
                 LocalNotices.shared.markActive()
                 RoomAutomation.shared.checkNow()
+                MCPServer.shared.refreshForForeground()
             }
             if phase != .active {
+                MCPServer.shared.stopForLeavingForeground()
                 handleLeavingApp()
             } else {
                 handleReturningToApp()
@@ -1148,6 +1151,8 @@ struct ContentView: View {
 
     private func performLaunchTasks() async {
         Haptics.prepare()
+        // 上次开着 MCP 服务时，启动回到前台就按开关继续监听。
+        MCPServer.shared.refreshForForeground()
         Task {
             try? await Task.sleep(for: .milliseconds(700))
             withAnimation(.easeOut(duration: 0.25)) {
@@ -1209,6 +1214,8 @@ struct ContentView: View {
     private func handleLeavingApp() {
         saveToICloud()
         DirectRefreshCenter.shared.deactivate()
+        // 离开 App 前先停掉 MCP 服务；开关保留着，回来再开。
+        MCPServer.shared.stopForLeavingForeground()
         guard isPrivacyLockEnabled, isListUnlocked else { return }
         if autoLockDelay == .immediate {
             isListUnlocked = false
@@ -1478,6 +1485,7 @@ struct ContentView: View {
         actions.openSettings = { isShowingSettings = true }
         actions.openNoteTemplates = { isShowingNoteTemplates = true }
         actions.openMCP = { isShowingMCP = true }
+        actions.openMCPServer = { isShowingMCPServer = true }
         actions.openSiteAdapters = { isShowingSiteAdapters = true }
         actions.openCrashLog = {
             if let log = CrashLogger.previousLog() {
@@ -2122,6 +2130,10 @@ struct ContentView: View {
         }
         .sheet(isPresented: $isShowingMCP) {
             MCPView()
+                .presentationBackground(.ultraThinMaterial)
+        }
+        .sheet(isPresented: $isShowingMCPServer) {
+            MCPServerView()
                 .presentationBackground(.ultraThinMaterial)
         }
         .sheet(isPresented: $isShowingWebDAV) {

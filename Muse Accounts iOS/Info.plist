@@ -131,9 +131,9 @@
 		</dict>
 	</dict>
 	<key>CFBundleShortVersionString</key>
-	<string>1.12.88</string>
+	<string>1.12.89</string>
 	<key>CFBundleVersion</key>
-	<string>448</string>
+	<string>449</string>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
 		<string>com.organizationName.Muse-Accounts-iOS.refresh</string>
@@ -159,7 +159,7 @@
 		<true/>
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>「局域网直传」需要连到同一 Wi-Fi 下的另一台设备，才能把备份直接传过去。</string>
+	<string>「局域网直传」和「MCP 服务」需要连到同一 Wi-Fi 下的设备；直传用来把备份直接传过去，MCP 服务让外部客户端使用账号、群聊与笔记。</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Muse 通话需要访问摄像头；扫描同步二维码也会用到摄像头。</string>
 	<key>NSFaceIDUsageDescription</key>

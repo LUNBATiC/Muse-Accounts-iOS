@@ -8,6 +8,13 @@ enum RoomTurnStatus: String, Equatable {
     case unconfirmed
 }
 
+/// 从外部（MCP 服务）往一条保存的群聊发消息后的结果。
+enum RoomExternalSendOutcome {
+    case sent(threadID: UUID, topic: String, memberCount: Int)
+    case busy
+    case failed(String)
+}
+
 /// 群聊里外部 AI 想点击或输入网页时，先在记录页底部等用户确认。
 struct RoomWebConfirmation: Identifiable, Equatable {
     let id = UUID()
@@ -809,6 +816,41 @@ final class MuseRoomRunner: ObservableObject {
             self.statusLine = "已结束，共 \(self.turns.count) 条发言"
             self.loadSavedThreads()
         }
+    }
+
+    /// 从外部（MCP 服务）往一条保存的群聊发一条主持人消息，请这条群聊自己的成员继续回答。
+    /// 不新建群聊、不改账号资料或清除已保存的内容；正在回答时返回 busy。
+    func sendToSavedThread(
+        _ text: String,
+        threadID: UUID,
+        profiles: [MuseProfile]
+    ) -> RoomExternalSendOutcome {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return .failed("消息不能为空。") }
+        guard let topic = ChatHistoryDatabase.shared.roomThreadTopic(id: threadID) else {
+            return .failed("这条群聊已经不存在了。")
+        }
+        guard phase != .running else { return .busy }
+        openThread(threadID)
+        guard activeThreadID == threadID else {
+            return .failed("没能打开这条群聊。")
+        }
+        // 只按这条群聊自己的成员继续，不复用上一场留下的成员列表。
+        members = []
+        let knownIDs = threadMemberIDs
+        let threadProfiles = profiles.filter { knownIDs.contains($0.id) }
+        let threadAIMembers = knownIDs.compactMap { RoomAIStore.shared.member(id: $0) }
+        let includesChannel = knownIDs.contains(RoomMemberRef.channelID)
+        guard !threadProfiles.isEmpty || !threadAIMembers.isEmpty || includesChannel else {
+            return .failed("这条群聊没有可用的成员。")
+        }
+        lastTopic = topic
+        send(trimmed, participants: threadProfiles, aiMembers: threadAIMembers)
+        guard phase == .running else {
+            return .failed(statusLine.isEmpty ? "没能把消息发到这条群聊。" : statusLine)
+        }
+        let memberCount = threadProfiles.count + threadAIMembers.count + (includesChannel ? 1 : 0)
+        return .sent(threadID: threadID, topic: topic, memberCount: memberCount)
     }
 
     /// 线程里已有的成员，补上这次界面上新勾的外部 AI。

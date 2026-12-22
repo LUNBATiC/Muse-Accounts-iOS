@@ -546,6 +546,7 @@ struct ProfileHubActions {
     var openSettings: () -> Void = {}
     var openNoteTemplates: () -> Void = {}
     var openMCP: () -> Void = {}
+    var openMCPServer: () -> Void = {}
     var openSiteAdapters: () -> Void = {}
     var openCrashLog: () -> Void = {}
     var checkForUpdate: () -> Void = {}
@@ -573,6 +574,7 @@ struct ProfileHubView: View {
     @Binding var usesCompactCards: Bool
     @Binding var startsInGrid: Bool
     let actions: ProfileHubActions
+    @ObservedObject private var mcpServer = MCPServer.shared
 
     var body: some View {
         NavigationStack {
@@ -756,6 +758,8 @@ struct ProfileHubView: View {
             sectionTitle("高级")
             VStack(spacing: 0) {
                 hubRow("MCP 工具", icon: "wrench.and.screwdriver", detail: nil, action: actions.openMCP)
+                hubDivider
+                hubRow("MCP 服务", icon: "antenna.radiowaves.left.and.right", detail: mcpServer.hubDetail, action: actions.openMCPServer)
                 hubDivider
                 hubRow("站点适配规则", icon: "square.grid.2x2", detail: "实验功能", action: actions.openSiteAdapters)
             }
