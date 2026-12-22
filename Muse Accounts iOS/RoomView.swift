@@ -8,6 +8,7 @@ struct RoomView: View {
 
     @Environment(\.dismiss) private var dismiss
     @StateObject private var runner = MuseRoomRunner()
+    @ObservedObject private var skillStore = RoomSkillStore.shared
     @State private var topic = ""
     @State private var selectedIDs: Set<UUID> = []
     @State private var rounds = 3
@@ -21,8 +22,12 @@ struct RoomView: View {
     @State private var mentionText = ""
     /// 选定的指挥官；选了它就走派活流程。
     @State private var dispatcherID: UUID?
-    /// 每位成员的角色（RoomSkill 的 id），没有就是普通发言。
-    @State private var roleIDs: [UUID: String] = [:]
+    /// 这场群聊的共享上下文：跨成员开关、续聊结论、成员角色。
+    @State private var context = RoomContextStorage.loadDraft()
+    /// 正在编辑角色的成员。
+    @State private var editingRole: MuseProfile?
+    @State private var isShowingSkills = false
+    @State private var isShowingContext = false
     @State private var savedNotice: String?
     @State private var photoItem: PhotosPickerItem?
     @State private var attachment: RoomAttachment?
@@ -54,8 +59,33 @@ struct RoomView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     if runner.phase == .running {
                         Button("停止", role: .destructive) { runner.stop() }
+                    } else if runner.activeThreadID != nil {
+                        Button {
+                            isShowingContext = true
+                        } label: {
+                            Image(systemName: "square.stack.3d.down.right")
+                        }
+                        .accessibilityLabel("共享上下文")
                     }
                 }
+            }
+            .sheet(item: $editingRole) { profile in
+                RoomRoleEditor(
+                    profile: profile,
+                    skillStore: skillStore,
+                    initial: context.role(for: profile.id)
+                ) { role in
+                    context.setRole(role, for: profile.id)
+                }
+            }
+            .sheet(isPresented: $isShowingSkills) {
+                RoomSkillLibraryView(store: skillStore)
+            }
+            .sheet(isPresented: $isShowingContext, onDismiss: {
+                // 在 sheet 里改的共享上下文同步回设置页，免得下次开一局又用旧的。
+                context = runner.sharedContext
+            }) {
+                RoomContextView(runner: runner)
             }
             .onAppear {
                 if selectedIDs.isEmpty {
@@ -67,6 +97,9 @@ struct RoomView: View {
                 if runner.activeThreadID != nil {
                     adoptRestoredThread()
                 }
+            }
+            .onChange(of: context) { _, newValue in
+                RoomContextStorage.saveDraft(newValue)
             }
         }
     }
@@ -133,9 +166,10 @@ struct RoomView: View {
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(profile.name)
-                                    if let skill = RoomSkill.skill(with: roleIDs[profile.id]),
-                                       selectedIDs.contains(profile.id) {
-                                        Text(skill.name)
+                                    if selectedIDs.contains(profile.id),
+                                       let role = context.role(for: profile.id),
+                                       !role.isEmpty {
+                                        Text(role.summary)
                                             .font(.caption2)
                                             .foregroundStyle(Color.accentColor)
                                     } else {
@@ -169,6 +203,85 @@ struct RoomView: View {
                 Text("参加群聊的账号（至少两个）")
             } footer: {
                 Text("每个账号都在自己已登录的页面里发言，账号之间不会互相登录。开始前它们各自打开的聊天页会被钉住，中途不会被回收。向左滑一个已选账号可以换它的角色。")
+            }
+
+            Section {
+                if selectedProfiles.isEmpty {
+                    Text("先选参加群聊的账号")
+                        .foregroundStyle(.secondary)
+                        .glassPanelRow()
+                } else {
+                    ForEach(selectedProfiles) { profile in
+                        Button {
+                            Haptics.buttonTap()
+                            editingRole = profile
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(profile.name)
+                                    Text(context.role(for: profile.id)?.summary ?? "普通发言")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.caption2)
+                                    .foregroundStyle(.tertiary)
+                            }
+                        }
+                        .foregroundStyle(.primary)
+                        .glassPanelRow()
+                    }
+                }
+
+                Button {
+                    Haptics.buttonTap()
+                    isShowingSkills = true
+                } label: {
+                    HStack {
+                        Label("共享技能库", systemImage: "sparkles")
+                        Spacer()
+                        Text("\(skillStore.skills.count) 条")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .foregroundStyle(.primary)
+                .glassPanelRow()
+            } header: {
+                Text("角色与技能")
+            } footer: {
+                Text("点一位成员写它自己的角色提示，也可以从技能库套用；Cue 账号还能绑定一个 Cue 角色。这些文字只会拼进发给它的提示里，不改账号资料与会话。")
+            }
+
+            Section {
+                Toggle("跨成员上下文", isOn: Binding(
+                    get: { context.sharesContext },
+                    set: { newValue in
+                        context.sharesContext = newValue
+                        runner.setSharesContext(newValue)
+                    }
+                ))
+                .glassPanelRow()
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("续聊结论")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    TextEditor(text: Binding(
+                        get: { context.conclusions },
+                        set: { newValue in
+                            context.conclusions = newValue
+                            runner.setConclusions(newValue)
+                        }
+                    ))
+                    .frame(minHeight: 70)
+                }
+                .glassPanelRow()
+            } header: {
+                Text("共享上下文")
+            } footer: {
+                Text("关掉跨成员上下文后，每位成员只看得到自己之前的发言。结论会一直带在提示最前面，重启或续聊都不会丢。")
             }
 
             Section {
@@ -284,7 +397,7 @@ struct RoomView: View {
                         dispatcher: selectedProfiles.first { $0.id == dispatcherID },
                         maxAssignments: maxAssignments,
                         maxHops: hops,
-                        skills: skillsForSelection(),
+                        context: context,
                         attachment: attachment
                     )
                     savedNotice = nil
@@ -464,7 +577,7 @@ struct RoomView: View {
                                 dispatcher: selectedProfiles.first { $0.id == dispatcherID },
                                 maxAssignments: maxAssignments,
                                 maxHops: hops,
-                                skills: skillsForSelection(),
+                                context: context,
                                 attachment: attachment,
                                 resume: true
                             )
@@ -486,7 +599,7 @@ struct RoomView: View {
                             dispatcher: selectedProfiles.first { $0.id == dispatcherID },
                             maxAssignments: maxAssignments,
                             maxHops: hops,
-                            skills: skillsForSelection(),
+                            context: context,
                             attachment: attachment
                         )
                         savedNotice = nil
@@ -502,6 +615,8 @@ struct RoomView: View {
                         topic = ""
                         mentionText = ""
                         runner.returnToSetup()
+                        // 结论和被整理掉的发言在新话题里清空，设置页跟着走。
+                        context = runner.sharedContext
                         savedNotice = nil
                     } label: {
                         Label("新话题", systemImage: "square.and.pencil")
@@ -514,7 +629,7 @@ struct RoomView: View {
         }
     }
 
-    /// 打开一条保存的群聊后，把题目和当时的成员找回来。
+    /// 打开一条保存的群聊后，把题目、当时的成员和它们的角色找回来。
     private func adoptRestoredThread() {
         if !runner.lastTopic.isEmpty {
             topic = runner.lastTopic
@@ -524,6 +639,7 @@ struct RoomView: View {
         if members.count >= 2 {
             selectedIDs = members
         }
+        context = runner.sharedContext
     }
 
     /// 没发出去、或者上次被中断的发言可以重试。
@@ -540,32 +656,38 @@ struct RoomView: View {
     private func toggle(_ id: UUID) {
         if selectedIDs.contains(id) {
             selectedIDs.remove(id)
-            roleIDs[id] = nil
+            context.setRole(nil, for: id)
         } else {
             selectedIDs.insert(id)
         }
     }
 
-    /// 依次切换这位成员的角色：无 → 批判者 → 补充者 → 总结者 → 提问者 → 执行者 → 无。
+    /// 依次切换这位成员的角色：无 → 技能库里的第一条 → …… → 无。
+    ///
+    /// 只在本地上下文里换，保存下来的提示文字不写给账号本身。
     private func cycleRole(_ id: UUID) {
-        let order: [String?] = [nil] + RoomSkill.library.map(\.id)
-        let current = roleIDs[id]
-        let index = order.firstIndex { $0 == current } ?? 0
-        let next = order[(index + 1) % order.count]
-        if let next {
-            roleIDs[id] = next
+        let skills = skillStore.skills
+        guard !skills.isEmpty else {
+            context.setRole(nil, for: id)
+            return
+        }
+        let current = context.role(for: id)?.skillID
+        if let current, let position = skills.firstIndex(where: { $0.id == current }) {
+            if position + 1 < skills.count {
+                apply(skills[position + 1], to: id)
+            } else {
+                context.setRole(nil, for: id)
+            }
         } else {
-            roleIDs[id] = nil
+            apply(skills[0], to: id)
         }
     }
 
-    private func skillsForSelection() -> [UUID: RoomSkill] {
-        var result: [UUID: RoomSkill] = [:]
-        for (id, roleID) in roleIDs {
-            guard selectedIDs.contains(id), let skill = RoomSkill.skill(with: roleID) else { continue }
-            result[id] = skill
-        }
-        return result
+    private func apply(_ skill: RoomSkill, to id: UUID) {
+        context.setRole(
+            RoomMemberRole(title: skill.name, prompt: skill.guidance, skillID: skill.id),
+            for: id
+        )
     }
 
     /// 选好的图缩成 JPEG，体积小一点，塞进页面也快。

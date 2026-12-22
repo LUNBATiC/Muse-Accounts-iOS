@@ -277,47 +277,6 @@ enum MusePageSender {
     }
 }
 
-/// 群聊里给某位成员加的角色提示，让同一个模型在不同的位置说不同的话。
-struct RoomSkill: Identifiable, Equatable {
-    let id: String
-    let name: String
-    /// 追加在这位成员发言提示最前面的那段话。
-    let guidance: String
-
-    static let library: [RoomSkill] = [
-        RoomSkill(
-            id: "critic",
-            name: "批判者",
-            guidance: "你的角色是批判者：先指出前面说法里最薄弱的地方，再给出你的判断。不要客套。"
-        ),
-        RoomSkill(
-            id: "builder",
-            name: "补充者",
-            guidance: "你的角色是补充者：只补充别人还没提到的角度和细节，不要重复已经说过的结论。"
-        ),
-        RoomSkill(
-            id: "summarizer",
-            name: "总结者",
-            guidance: "你的角色是总结者：把到目前为止的发言压缩成几条结论，并指出还缺什么。"
-        ),
-        RoomSkill(
-            id: "questioner",
-            name: "提问者",
-            guidance: "你的角色是提问者：只提出关键问题，逼大家把没想清楚的地方说清楚。"
-        ),
-        RoomSkill(
-            id: "practical",
-            name: "执行者",
-            guidance: "你的角色是执行者：直接给出可执行的步骤或代码，不写空话。"
-        )
-    ]
-
-    static func skill(with id: String?) -> RoomSkill? {
-        guard let id else { return nil }
-        return library.first { $0.id == id }
-    }
-}
-
 /// 群聊的协作方式。
 enum RoomMode: String, CaseIterable, Identifiable, Equatable {
     /// 一位接一位地轮流说。
@@ -421,6 +380,8 @@ final class MuseRoomRunner: ObservableObject {
     @Published private(set) var mode: RoomMode = .rounds
     /// 这条线程里出现过的成员，重新打开时用来恢复选中的账号。
     @Published private(set) var threadMemberIDs: Set<UUID> = []
+    /// 这一条群聊共享的上下文：跨成员开关、续聊结论、成员角色、被整理掉的发言。
+    @Published private(set) var sharedContext = RoomSharedContext()
 
     private var task: Task<Void, Never>?
     /// 并行那一轮同时跑的几个成员。
@@ -458,8 +419,7 @@ final class MuseRoomRunner: ObservableObject {
     private var maxAssignments = 6
     /// A2A 接力最多走几跳。
     private var maxHops = 3
-    /// 每位成员的角色，没有就是普通发言。
-    private var skills: [UUID: RoomSkill] = [:]
+    /// 每位成员的角色存在共享上下文里，这里不再单独存一份。
     /// 这一局附的图，只在第一轮送给每个成员。
     private var attachment: RoomAttachment?
 
@@ -477,7 +437,7 @@ final class MuseRoomRunner: ObservableObject {
         dispatcher: MuseProfile? = nil,
         maxAssignments: Int = 6,
         maxHops: Int = 3,
-        skills: [UUID: RoomSkill] = [:],
+        context: RoomSharedContext? = nil,
         attachment: RoomAttachment? = nil,
         resume: Bool = false
     ) {
@@ -513,6 +473,10 @@ final class MuseRoomRunner: ObservableObject {
         }
         lastTopic = trimmedTopic
         threadMemberIDs.formUnion(participants.map(\.id))
+        if let context {
+            sharedContext = context
+        }
+        persistContext()
         self.mode = mode
         self.participants = participants
         loadSavedThreads()
@@ -525,7 +489,6 @@ final class MuseRoomRunner: ObservableObject {
         }
         self.maxAssignments = max(1, min(maxAssignments, 12))
         self.maxHops = max(1, min(maxHops, 12))
-        self.skills = skills
         self.attachment = attachment
         MusePagePool.shared.pin(Set(participants.map(\.id)))
 
@@ -587,6 +550,7 @@ final class MuseRoomRunner: ObservableObject {
         let page = ChatHistoryDatabase.shared.recentRoomTurns(threadID: id)
         activeThreadID = id
         threadMemberIDs = Set(ChatHistoryDatabase.shared.roomThreadProfileIDs(threadID: id))
+        sharedContext = RoomContextStorage.load(threadID: id)
         lastTopic = topic
         turns = page.turns
         oldestLoadedSeq = page.oldestSeq
@@ -633,8 +597,46 @@ final class MuseRoomRunner: ObservableObject {
         isLoadingOlderTurns = false
         statusLine = ""
         phase = .idle
+        // 新话题不再带上一场被整理掉的发言，结论也一起收起来；角色留着继续用。
+        sharedContext.hiddenTurnIDs = []
+        sharedContext.conclusions = ""
+        persistContext()
         UserDefaults.standard.removeObject(forKey: Self.lastThreadKey)
         loadSavedThreads()
+    }
+
+    // MARK: - 共享上下文
+
+    func setSharesContext(_ value: Bool) {
+        guard sharedContext.sharesContext != value else { return }
+        sharedContext.sharesContext = value
+        persistContext()
+    }
+
+    func setConclusions(_ text: String) {
+        guard sharedContext.conclusions != text else { return }
+        sharedContext.conclusions = text
+        persistContext()
+    }
+
+    /// 某条发言要不要参与之后的提示。
+    func setTurnIncluded(_ turnID: UUID, included: Bool) {
+        guard sharedContext.isHidden(turnID) == included else { return }
+        sharedContext.setHidden(!included, for: turnID)
+        persistContext()
+    }
+
+    func includeAllTurns() {
+        guard !sharedContext.hiddenTurnIDs.isEmpty else { return }
+        sharedContext.hiddenTurnIDs = []
+        persistContext()
+    }
+
+    private func persistContext() {
+        if let threadID = activeThreadID {
+            RoomContextStorage.save(sharedContext, threadID: threadID)
+        }
+        RoomContextStorage.saveDraft(sharedContext)
     }
 
     /// 明确停止时把还在等回复的那几条标成「未确认」，下次打开能看到。
@@ -693,7 +695,7 @@ final class MuseRoomRunner: ObservableObject {
         stopTask()
         markSendingTurnsUnconfirmed()
         let roundNumber = baseRound + 1
-        let promptText = hostPrompt(topic: lastTopic, message: trimmed)
+        let prompts = targets.map { ($0, hostPrompt(topic: lastTopic, message: trimmed, speaker: $0)) }
         let useParallel = mode == .parallel
         phase = .running
         statusLine = named.isEmpty
@@ -705,12 +707,12 @@ final class MuseRoomRunner: ObservableObject {
             guard let self else { return }
             if useParallel {
                 await self.runConcurrently(
-                    targets.map { (member: $0, prompt: promptText, round: roundNumber) }
+                    prompts.map { (member: $0.0, prompt: $0.1, round: roundNumber) }
                 )
             } else {
-                for member in targets {
+                for entry in prompts {
                     guard !Task.isCancelled else { return }
-                    await self.speak(participant: member, prompt: promptText, round: roundNumber)
+                    await self.speak(participant: entry.0, prompt: entry.1, round: roundNumber)
                     guard !Task.isCancelled else { return }
                     try? await Task.sleep(for: .seconds(Double.random(in: self.pauseRange)))
                 }
@@ -1021,7 +1023,7 @@ final class MuseRoomRunner: ObservableObject {
             .map { "\($0.name)" }
             .joined(separator: "、")
         let planPrompt = """
-        【派活】议题：\(topic)
+        \(roleGuidance(for: dispatcher))【派活】议题：\(topic)
 
         你可以把工作交给这些成员：\(roster)。
         请把任务拆成最多 \(maxAssignments) 条，每条一行，严格按这个格式写：
@@ -1083,7 +1085,7 @@ final class MuseRoomRunner: ObservableObject {
             guard !Task.isCancelled else { return }
             statusLine = "第 \(index + 1)/\(assignments.count) 个任务：\(assignment.member.name)"
             let taskPrompt = """
-            \(skills[assignment.member.id].map { "\($0.guidance)\n\n" } ?? "")【派活】议题：\(topic)
+            \(roleGuidance(for: assignment.member))【派活】议题：\(topic)
 
             指挥官「\(dispatcher.name)」把这条任务交给你：
             \(assignment.task)
@@ -1104,7 +1106,7 @@ final class MuseRoomRunner: ObservableObject {
         guard !summaries.isEmpty, !Task.isCancelled else { return }
         statusLine = "「\(dispatcher.name)」正在汇总…"
         let summaryPrompt = """
-        【派活】议题：\(topic)
+        \(roleGuidance(for: dispatcher))【派活】议题：\(topic)
 
         成员交回来的结果：
         \(summaries.joined(separator: "\n\n"))
@@ -1223,17 +1225,53 @@ final class MuseRoomRunner: ObservableObject {
 
     // MARK: - 提示词
 
+    /// 这位成员的角色说明：技能／手写角色，加上绑定的 Cue 角色。
+    ///
+    /// 只拼进发给它的提示里，不写回账号，也不改账号里选中的 Agent。
+    private func roleGuidance(for speaker: MuseProfile) -> String {
+        guard let role = sharedContext.role(for: speaker.id) else { return "" }
+        var parts: [String] = []
+        let title = role.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let prompt = role.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !title.isEmpty {
+            parts.append("你的角色是「\(title)」。")
+        }
+        if !prompt.isEmpty {
+            parts.append(prompt)
+        }
+        if let agent = role.cueAgentName?.trimmingCharacters(in: .whitespacesAndNewlines), !agent.isEmpty {
+            var line = "这条回复以 Cue 的「\(agent)」身份作答。"
+            if let agentPrompt = role.cueAgentPrompt?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !agentPrompt.isEmpty {
+                line += "\n\(agentPrompt)"
+            }
+            parts.append(line)
+        }
+        guard !parts.isEmpty else { return "" }
+        return parts.joined(separator: "\n") + "\n\n"
+    }
+
     /// 把一段发言压成提示里能用的两段：最近的给完整说法，更早的只给一句摘要。
-    private func contextBlock(_ context: [RoomTurn]) -> String {
-        let recentTurns = context.suffix(4)
+    ///
+    /// 被整理掉的发言不进来；关掉跨成员上下文时，只留这位成员自己说过的。
+    private func contextBlock(_ context: [RoomTurn], for speaker: MuseProfile? = nil) -> String {
+        var visible = context.filter { !sharedContext.isHidden($0.id) }
+        if !sharedContext.sharesContext, let speaker {
+            visible = visible.filter { $0.profileID == speaker.id }
+        }
+        let recentTurns = visible.suffix(4)
         let recent = recentTurns
             .map { "\($0.name)：\($0.text.prefix(500))" }
             .joined(separator: "\n")
-        let earlier = context.dropLast(recentTurns.count)
+        let earlier = visible.dropLast(recentTurns.count)
             .suffix(12)
             .map { "- \($0.name)：\($0.text.replacingOccurrences(of: "\n", with: " ").prefix(200))" }
             .joined(separator: "\n")
         var parts: [String] = []
+        let conclusions = sharedContext.conclusions.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !conclusions.isEmpty {
+            parts.append("之前的结论（续聊时沿用）：\n\(conclusions)")
+        }
         if !earlier.isEmpty {
             parts.append("更早的发言摘要：\n\(earlier)")
         }
@@ -1255,16 +1293,18 @@ final class MuseRoomRunner: ObservableObject {
         parallel: Bool = false,
         note: String? = nil
     ) -> String {
-        let role = skills[speaker.id].map { "\($0.guidance)\n\n" } ?? ""
+        let role = roleGuidance(for: speaker)
+        let conclusions = sharedContext.conclusions.trimmingCharacters(in: .whitespacesAndNewlines)
+        let carried = conclusions.isEmpty ? "" : "之前的结论（续聊时沿用）：\n\(conclusions)\n\n"
         if context.isEmpty {
             let extra = note.map { "\n\($0)" } ?? ""
             return """
             \(role)【多 AI 群聊】议题：\(topic)
 
-            请你先就这个议题给出自己的看法，尽量具体，可以直接给结论。\(extra)
+            \(carried)请你先就这个议题给出自己的看法，尽量具体，可以直接给结论。\(extra)
             """
         }
-        let block = contextBlock(context)
+        let block = contextBlock(context, for: speaker)
         let instruction: String
         if parallel {
             instruction = """
@@ -1299,8 +1339,8 @@ final class MuseRoomRunner: ObservableObject {
 
     /// 评审流第一段：各自写初稿，故意不参考别人这一轮的说法。
     private func draftPrompt(topic: String, round: Int, speaker: MuseProfile) -> String {
-        let role = skills[speaker.id].map { "\($0.guidance)\n\n" } ?? ""
-        let block = contextBlock(turns)
+        let role = roleGuidance(for: speaker)
+        let block = contextBlock(turns, for: speaker)
         let context = block.isEmpty ? "" : "\(block)\n\n"
         return """
         \(role)【评审流 · 初稿】议题：\(topic)
@@ -1317,7 +1357,7 @@ final class MuseRoomRunner: ObservableObject {
         drafts: [RoomTurn],
         speaker: MuseProfile
     ) -> String {
-        let role = skills[speaker.id].map { "\($0.guidance)\n\n" } ?? ""
+        let role = roleGuidance(for: speaker)
         let body = drafts
             .map { "【\($0.name)的初稿】\n\($0.text.prefix(1200))" }
             .joined(separator: "\n\n")
@@ -1340,7 +1380,7 @@ final class MuseRoomRunner: ObservableObject {
         reviews: [RoomTurn],
         speaker: MuseProfile
     ) -> String {
-        let role = skills[speaker.id].map { "\($0.guidance)\n\n" } ?? ""
+        let role = roleGuidance(for: speaker)
         let own = drafts.first { $0.profileID == speaker.id }?.text ?? "（这一轮没有取到你的初稿）"
         let others = reviews.filter { $0.profileID != speaker.id }
         let feedback = others.isEmpty
@@ -1385,11 +1425,12 @@ final class MuseRoomRunner: ObservableObject {
     }
 
     /// 主持人点名后发给成员的那段话。
-    private func hostPrompt(topic: String, message: String) -> String {
-        let block = contextBlock(turns)
+    private func hostPrompt(topic: String, message: String, speaker: MuseProfile? = nil) -> String {
+        let role = speaker.map { roleGuidance(for: $0) } ?? ""
+        let block = contextBlock(turns, for: speaker)
         let context = block.isEmpty ? "" : "\(block)\n\n"
         return """
-        【多 AI 群聊】议题：\(topic)
+        \(role)【多 AI 群聊】议题：\(topic)
 
         \(context)主持人说：\(message)
 
