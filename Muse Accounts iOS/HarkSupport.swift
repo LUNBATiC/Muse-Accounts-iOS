@@ -66,7 +66,7 @@ enum HarkHTTP {
     static let origin = "https://app.hark.com"
     static let apiBase = "https://app.hark.com/api"
 
-    private static let session: URLSession = {
+    private static let sessionConfiguration: URLSessionConfiguration = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpCookieStorage = nil
         configuration.httpShouldSetCookies = false
@@ -75,8 +75,18 @@ enum HarkHTTP {
         configuration.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         configuration.timeoutIntervalForRequest = 15
         configuration.timeoutIntervalForResource = 180
-        return URLSession(configuration: configuration)
+        return configuration
     }()
+
+    private static let session = URLSession(configuration: sessionConfiguration)
+
+    private static func session(for profileID: UUID) -> URLSession {
+        ProfileProxySupport.session(
+            for: profileID,
+            base: sessionConfiguration,
+            shared: session
+        )
+    }
 
     static func cookieHeader(for profileID: UUID) async -> String {
         let cookies = await cookies(for: profileID)
@@ -155,7 +165,7 @@ enum HarkHTTP {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = try JSONSerialization.data(withJSONObject: jsonBody)
         }
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await session(for: profileID).data(for: request)
         guard let http = response as? HTTPURLResponse else {
             throw HarkHTTPError.message("Hark 返回无效响应")
         }
@@ -164,6 +174,7 @@ enum HarkHTTP {
     }
 
     static func upload(
+        profileID: UUID,
         urlString: String,
         data: Data,
         contentType: String,
@@ -177,14 +188,19 @@ enum HarkHTTP {
         request.timeoutInterval = timeout
         request.setValue(contentType, forHTTPHeaderField: "Content-Type")
         request.httpBody = data
-        let (_, response) = try await session.data(for: request)
+        let (_, response) = try await session(for: profileID).data(for: request)
         guard let http = response as? HTTPURLResponse else {
             throw HarkHTTPError.message("Hark 上传返回无效响应")
         }
         return http
     }
 
-    static func fetchMedia(urlString: String, cookieHeader: String, maxBytes: Int) async -> Data? {
+    static func fetchMedia(
+        profileID: UUID,
+        urlString: String,
+        cookieHeader: String,
+        maxBytes: Int
+    ) async -> Data? {
         guard let url = URL(string: urlString) else { return nil }
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
@@ -193,7 +209,7 @@ enum HarkHTTP {
         if isFirstParty(url), !cookieHeader.isEmpty {
             request.setValue(cookieHeader, forHTTPHeaderField: "Cookie")
         }
-        guard let (data, response) = try? await session.data(for: request),
+        guard let (data, response) = try? await session(for: profileID).data(for: request),
               let http = response as? HTTPURLResponse,
               (200..<300).contains(http.statusCode),
               !data.isEmpty,

@@ -292,7 +292,7 @@ final class DoubaoChatClient {
             timeout: 600
         )
         do {
-            let (bytes, response) = try await DoubaoHTTP.streamSession.bytes(for: request)
+            let (bytes, response) = try await DoubaoHTTP.streamSession(for: profileID).bytes(for: request)
             guard let http = response as? HTTPURLResponse else {
                 return .unavailable("小豆返回无效响应，已回到网页会话")
             }

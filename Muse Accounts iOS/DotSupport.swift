@@ -302,7 +302,7 @@ enum DotOAuth {
         case .failed(let message):
             return .failed(message)
         case .code(let code):
-            switch await exchange(code: code, verifier: verifier) {
+            switch await exchange(code: code, verifier: verifier, profileID: profileID) {
             case .success(let tokens):
                 DotKeychain.saveTokens(tokens, for: profileID)
                 return .success(tokens)
@@ -339,7 +339,11 @@ enum DotOAuth {
         return .code(code)
     }
 
-    static func exchange(code: String, verifier: String) async -> DotTokenOutcome {
+    static func exchange(
+        code: String,
+        verifier: String,
+        profileID: UUID
+    ) async -> DotTokenOutcome {
         let body: [(String, String)] = [
             ("grant_type", "authorization_code"),
             ("client_id", clientID),
@@ -347,10 +351,10 @@ enum DotOAuth {
             ("redirect_uri", redirectURI),
             ("code_verifier", verifier)
         ]
-        return await requestTokens(body: body, label: "Dot 换取令牌")
+        return await requestTokens(body: body, profileID: profileID, label: "Dot 换取令牌")
     }
 
-    static func refresh(_ tokens: DotTokens) async -> DotTokenOutcome {
+    static func refresh(_ tokens: DotTokens, profileID: UUID) async -> DotTokenOutcome {
         guard let refreshToken = tokens.refreshToken?
             .trimmingCharacters(in: .whitespacesAndNewlines), !refreshToken.isEmpty else {
             return .needsAuth("Dot 登录已过期")
@@ -361,7 +365,7 @@ enum DotOAuth {
             ("refresh_token", refreshToken),
             ("scope", scope)
         ]
-        switch await requestTokens(body: body, label: "Dot 刷新令牌") {
+        switch await requestTokens(body: body, profileID: profileID, label: "Dot 刷新令牌") {
         case .success(var updated):
             let keptRefresh = updated.refreshToken?
                 .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -378,6 +382,7 @@ enum DotOAuth {
 
     private static func requestTokens(
         body: [(String, String)],
+        profileID: UUID,
         label: String
     ) async -> DotTokenOutcome {
         guard let url = URL(string: tokenEndpoint) else {
@@ -394,7 +399,7 @@ enum DotOAuth {
         request.setValue(DotHTTP.userAgent, forHTTPHeaderField: "User-Agent")
         request.httpBody = formBody(body)
         do {
-            let (data, response) = try await DotHTTP.session.data(for: request)
+            let (data, response) = try await DotHTTP.session(for: profileID).data(for: request)
             guard let http = response as? HTTPURLResponse else {
                 return .failed("\(label)返回无效响应")
             }
@@ -462,7 +467,7 @@ enum DotHTTP {
     static let userAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) "
         + "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
 
-    static let session: URLSession = {
+    private static let sessionConfiguration: URLSessionConfiguration = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpCookieStorage = nil
         configuration.httpShouldSetCookies = false
@@ -471,10 +476,20 @@ enum DotHTTP {
         configuration.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         configuration.timeoutIntervalForRequest = 20
         configuration.timeoutIntervalForResource = 60
-        return URLSession(configuration: configuration)
+        return configuration
     }()
 
-    static let streamSession: URLSession = {
+    static let session = URLSession(configuration: sessionConfiguration)
+
+    static func session(for profileID: UUID) -> URLSession {
+        ProfileProxySupport.session(
+            for: profileID,
+            base: sessionConfiguration,
+            shared: session
+        )
+    }
+
+    private static let streamConfiguration: URLSessionConfiguration = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpCookieStorage = nil
         configuration.httpShouldSetCookies = false
@@ -483,8 +498,18 @@ enum DotHTTP {
         configuration.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         configuration.timeoutIntervalForRequest = 60
         configuration.timeoutIntervalForResource = 600
-        return URLSession(configuration: configuration)
+        return configuration
     }()
+
+    static let streamSession = URLSession(configuration: streamConfiguration)
+
+    static func streamSession(for profileID: UUID) -> URLSession {
+        ProfileProxySupport.session(
+            for: profileID,
+            base: streamConfiguration,
+            shared: streamSession
+        )
+    }
 
     static func encodePathSegment(_ raw: String) -> String {
         var allowed = CharacterSet.urlPathAllowed
@@ -503,7 +528,7 @@ enum DotHTTP {
         guard !refreshToken.isEmpty else {
             return .needsAuth("Dot 登录已过期")
         }
-        switch await DotOAuth.refresh(stored) {
+        switch await DotOAuth.refresh(stored, profileID: profileID) {
         case .success(let updated):
             DotKeychain.saveTokens(updated, for: profileID)
             return .success(updated)
@@ -524,7 +549,7 @@ enum DotHTTP {
         guard !refreshToken.isEmpty else {
             return .needsAuth("Dot 登录已过期")
         }
-        switch await DotOAuth.refresh(stored) {
+        switch await DotOAuth.refresh(stored, profileID: profileID) {
         case .success(let updated):
             DotKeychain.saveTokens(updated, for: profileID)
             return .success(updated)
@@ -599,7 +624,7 @@ enum DotHTTP {
                 tokens: token
             )
             do {
-                let (data, response) = try await session.data(for: request)
+                let (data, response) = try await session(for: profileID).data(for: request)
                 guard let http = response as? HTTPURLResponse else {
                     return .unavailable("Dot 返回无效响应")
                 }

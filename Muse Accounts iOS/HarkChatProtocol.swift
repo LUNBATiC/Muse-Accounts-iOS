@@ -400,6 +400,7 @@ final class HarkChatClient {
 
             do {
                 let uploadHTTP = try await HarkHTTP.upload(
+                    profileID: profileID,
                     urlString: uploadURL,
                     data: attachment.data,
                     contentType: putContentType,
@@ -1317,6 +1318,7 @@ final class HarkChatClient {
                     )
                 }
             } else if let data = await HarkHTTP.fetchMedia(
+                profileID: profileID,
                 urlString: fullURL,
                 cookieHeader: cookieHeader,
                 maxBytes: maxBytes

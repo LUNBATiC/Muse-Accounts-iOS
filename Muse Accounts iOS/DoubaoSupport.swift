@@ -140,7 +140,7 @@ enum DoubaoHTTP {
     static let userAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) "
         + "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
 
-    static let session: URLSession = {
+    private static let sessionConfiguration: URLSessionConfiguration = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpCookieStorage = nil
         configuration.httpShouldSetCookies = false
@@ -149,10 +149,20 @@ enum DoubaoHTTP {
         configuration.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         configuration.timeoutIntervalForRequest = 20
         configuration.timeoutIntervalForResource = 60
-        return URLSession(configuration: configuration)
+        return configuration
     }()
 
-    static let streamSession: URLSession = {
+    static let session = URLSession(configuration: sessionConfiguration)
+
+    static func session(for profileID: UUID) -> URLSession {
+        ProfileProxySupport.session(
+            for: profileID,
+            base: sessionConfiguration,
+            shared: session
+        )
+    }
+
+    private static let streamConfiguration: URLSessionConfiguration = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpCookieStorage = nil
         configuration.httpShouldSetCookies = false
@@ -161,8 +171,18 @@ enum DoubaoHTTP {
         configuration.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         configuration.timeoutIntervalForRequest = 60
         configuration.timeoutIntervalForResource = 600
-        return URLSession(configuration: configuration)
+        return configuration
     }()
+
+    static let streamSession = URLSession(configuration: streamConfiguration)
+
+    static func streamSession(for profileID: UUID) -> URLSession {
+        ProfileProxySupport.session(
+            for: profileID,
+            base: streamConfiguration,
+            shared: streamSession
+        )
+    }
 
     static func encodePathSegment(_ raw: String) -> String {
         var allowed = CharacterSet.urlPathAllowed
@@ -266,7 +286,7 @@ enum DoubaoHTTP {
             accept: accept,
             timeout: timeout
         )
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await session(for: profileID).data(for: request)
         guard let http = response as? HTTPURLResponse else {
             throw DoubaoHTTPError.message("小豆返回无效响应")
         }

@@ -57,7 +57,8 @@ final class ProfileStore: ObservableObject {
         profiles.first { $0.id == id }
     }
 
-    func add(name: String, note: String, group: String, avatarData: Data? = nil, siteAddress: String = MuseSite.defaultAddress) {
+    @discardableResult
+    func add(name: String, note: String, group: String, avatarData: Data? = nil, siteAddress: String = MuseSite.defaultAddress) -> MuseProfile {
         let profile = MuseProfile(
             name: name.trimmingCharacters(in: .whitespacesAndNewlines),
             note: note.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -67,6 +68,7 @@ final class ProfileStore: ObservableObject {
         )
         profiles.append(profile)
         saveProfiles()
+        return profile
     }
 
     func update(_ id: UUID, name: String, note: String, group: String, avatarData: Data?, siteAddress: String = MuseSite.defaultAddress) {
@@ -822,6 +824,7 @@ final class ProfileStore: ObservableObject {
 
     func delete(_ id: UUID) {
         MusePagePool.shared.evict(id)
+        ProfileProxyStore.shared.remove(for: id)
         VisitedPageStore.shared.clear(profileID: id)
         profiles.removeAll { $0.id == id }
         writtenAvatarData[id] = nil

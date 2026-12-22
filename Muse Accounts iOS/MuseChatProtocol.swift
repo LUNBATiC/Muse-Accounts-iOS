@@ -190,7 +190,7 @@ enum MuseStreamEvent {
 enum MuseWSReadResult {
     case message(Data)
     case timeout
-    case closed
+    case closed(String?)
 }
 
 enum MuseApprovalFetchOutcome {
@@ -207,6 +207,7 @@ final class MuseWSChannel {
     private var waiters: [(id: UUID, continuation: CheckedContinuation<MuseWSReadResult, Never>)] = []
     private var finished = false
     private var receiving = false
+    private var closeReason: String?
 
     init(socket: URLSessionWebSocketTask) {
         self.socket = socket
@@ -221,7 +222,7 @@ final class MuseWSChannel {
         if !buffer.isEmpty {
             return .message(buffer.removeFirst())
         }
-        if finished { return .closed }
+        if finished { return .closed(closeReason) }
 
         let waiterID = UUID()
         return await withCheckedContinuation { continuation in
@@ -238,7 +239,7 @@ final class MuseWSChannel {
         guard !finished else { return }
         finished = true
         socket.cancel(with: .goingAway, reason: nil)
-        resumeWaiters(.closed)
+        resumeWaiters(.closed(nil))
     }
 
     private func startReceive() {
@@ -264,9 +265,10 @@ final class MuseWSChannel {
                 }
             }
             startReceive()
-        case .failure:
+        case .failure(let error):
             finished = true
-            resumeWaiters(.closed)
+            closeReason = error.localizedDescription
+            resumeWaiters(.closed(closeReason))
         }
     }
 
@@ -339,8 +341,8 @@ final class MuseNoiseConnection {
             switch await channel.next(timeout: remaining) {
             case .timeout:
                 return nil
-            case .closed:
-                throw MuseNoiseError.closed
+            case .closed(let reason):
+                throw MuseNoiseError.closed(reason)
             case .message(let raw):
                 let plain = try transport.decrypt(raw)
                 if let event = decodeEvent(plain) {
@@ -679,7 +681,7 @@ final class MuseChatClient {
     private static let credentialsTTL: TimeInterval = 240
     private static var credentialsCache: [UUID: (credentials: MuseGatewayCredentials, expiresAt: Date)] = [:]
 
-    private static let httpSession: URLSession = {
+    private static let httpSessionConfiguration: URLSessionConfiguration = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpCookieStorage = nil
         configuration.httpShouldSetCookies = false
@@ -688,8 +690,18 @@ final class MuseChatClient {
         configuration.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         configuration.timeoutIntervalForRequest = 15
         configuration.timeoutIntervalForResource = 60
-        return URLSession(configuration: configuration)
+        return configuration
     }()
+
+    private static let sharedHTTPSession = URLSession(configuration: httpSessionConfiguration)
+
+    private static func httpSession(for profileID: UUID) -> URLSession {
+        ProfileProxySupport.session(
+            for: profileID,
+            base: httpSessionConfiguration,
+            shared: sharedHTTPSession
+        )
+    }
 
     init(profileID: UUID) {
         self.profileID = profileID
@@ -1096,7 +1108,9 @@ final class MuseChatClient {
                 continue
             }
 
-            let session = URLSession(configuration: Self.webSocketConfiguration())
+            let configuration = Self.webSocketConfiguration()
+            ProfileProxySupport.applyProxy(for: profileID, to: configuration)
+            let session = URLSession(configuration: configuration)
             var request = URLRequest(url: wsURL)
             request.timeoutInterval = 12
             let socket = session.webSocketTask(with: request)
@@ -1121,11 +1135,15 @@ final class MuseChatClient {
                     lastError = "Muse Noise WS 连接超时"
                     if cancelled || Task.isCancelled { return .stopped }
                     continue
-                case .closed:
+                case .closed(let reason):
                     activeChannel = nil
                     channel.close()
                     session.invalidateAndCancel()
-                    lastError = "Muse Noise WS 连接失败"
+                    let detail = reason?
+                        .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    lastError = detail.isEmpty
+                        ? "Muse Noise WS 连接失败"
+                        : "Muse Noise WS 连接失败：\(detail)"
                     if cancelled || Task.isCancelled { return .stopped }
                     continue
                 }
@@ -1372,7 +1390,8 @@ final class MuseChatClient {
         guard !candidates.isEmpty else { return [] }
         return await connection.resolveMuseMediaCandidates(
             candidates,
-            cookieHeader: cookieHeader
+            cookieHeader: cookieHeader,
+            profileID: profileID
         )
     }
 
@@ -1634,7 +1653,7 @@ final class MuseChatClient {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = bodyData
 
-        let (data, response) = try await Self.httpSession.data(for: request)
+        let (data, response) = try await Self.httpSession(for: profileID).data(for: request)
         await Self.storeCookies(from: response, for: profileID)
         guard let http = response as? HTTPURLResponse else {
             throw MuseNoiseError.handshake("Muse 返回无效")

@@ -320,7 +320,7 @@ final class DotChatClient {
                 tokens: tokens
             )
             do {
-                let (bytes, response) = try await DotHTTP.streamSession.bytes(for: request)
+                let (bytes, response) = try await DotHTTP.streamSession(for: profileID).bytes(for: request)
                 guard let http = response as? HTTPURLResponse else {
                     return .failed("Dot 返回无效响应")
                 }

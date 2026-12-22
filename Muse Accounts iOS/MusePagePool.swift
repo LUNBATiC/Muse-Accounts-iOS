@@ -86,7 +86,9 @@ final class MusePage {
         configuration.userContentController = userContentController
 
         if #available(iOS 17.0, *) {
-            configuration.websiteDataStore = WKWebsiteDataStore(forIdentifier: profileID)
+            let store = WKWebsiteDataStore(forIdentifier: profileID)
+            store.proxyConfigurations = ProfileProxySupport.proxyConfigurations(for: profileID)
+            configuration.websiteDataStore = store
         } else {
             configuration.websiteDataStore = .nonPersistent()
         }

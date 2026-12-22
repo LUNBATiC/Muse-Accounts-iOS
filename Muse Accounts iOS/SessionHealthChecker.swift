@@ -51,7 +51,9 @@ final class SessionHealthChecker: NSObject {
         }
 
         let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = WKWebsiteDataStore(forIdentifier: profile.id)
+        let dataStore = WKWebsiteDataStore(forIdentifier: profile.id)
+        dataStore.proxyConfigurations = ProfileProxySupport.proxyConfigurations(for: profile.id)
+        configuration.websiteDataStore = dataStore
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.navigationDelegate = self
         activeWebView = webView

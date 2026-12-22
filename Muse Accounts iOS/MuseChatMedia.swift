@@ -1226,8 +1226,9 @@ enum MuseMediaFileStore {
 
 // MARK: - 拉取图片 / 文件
 
+@MainActor
 enum MuseMediaHTTP {
-    private static let session: URLSession = {
+    private static let sessionConfiguration: URLSessionConfiguration = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpCookieStorage = nil
         configuration.httpShouldSetCookies = false
@@ -1236,25 +1237,60 @@ enum MuseMediaHTTP {
         configuration.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         configuration.timeoutIntervalForRequest = 20
         configuration.timeoutIntervalForResource = 60
-        return URLSession(configuration: configuration)
+        return configuration
     }()
 
-    static func fetch(urlString: String, cookieHeader: String, maxBytes: Int) async -> Data? {
+    private static let session = URLSession(configuration: sessionConfiguration)
+
+    private static func session(for profileID: UUID) -> URLSession {
+        ProfileProxySupport.session(
+            for: profileID,
+            base: sessionConfiguration,
+            shared: session
+        )
+    }
+
+    static func fetch(
+        profileID: UUID,
+        urlString: String,
+        cookieHeader: String,
+        maxBytes: Int
+    ) async -> Data? {
         guard let url = URL(string: urlString) else { return nil }
         if urlString.contains("media_grant=") {
-            if let data = await fetchOnce(url: url, cookieHeader: nil, maxBytes: maxBytes) {
+            if let data = await fetchOnce(
+                profileID: profileID,
+                url: url,
+                cookieHeader: nil,
+                maxBytes: maxBytes
+            ) {
                 return data
             }
             if !cookieHeader.isEmpty && isFirstParty(url) {
-                return await fetchOnce(url: url, cookieHeader: cookieHeader, maxBytes: maxBytes)
+                return await fetchOnce(
+                    profileID: profileID,
+                    url: url,
+                    cookieHeader: cookieHeader,
+                    maxBytes: maxBytes
+                )
             }
             return nil
         }
         let cookie = isFirstParty(url) ? cookieHeader : ""
-        return await fetchOnce(url: url, cookieHeader: cookie, maxBytes: maxBytes)
+        return await fetchOnce(
+            profileID: profileID,
+            url: url,
+            cookieHeader: cookie,
+            maxBytes: maxBytes
+        )
     }
 
-    private static func fetchOnce(url: URL, cookieHeader: String?, maxBytes: Int) async -> Data? {
+    private static func fetchOnce(
+        profileID: UUID,
+        url: URL,
+        cookieHeader: String?,
+        maxBytes: Int
+    ) async -> Data? {
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
         request.setValue("image/avif,image/webp,image/*,*/*;q=0.8", forHTTPHeaderField: "Accept")
@@ -1263,7 +1299,7 @@ enum MuseMediaHTTP {
         if let cookieHeader, !cookieHeader.isEmpty {
             request.setValue(cookieHeader, forHTTPHeaderField: "Cookie")
         }
-        guard let (data, response) = try? await session.data(for: request),
+        guard let (data, response) = try? await session(for: profileID).data(for: request),
               let http = response as? HTTPURLResponse,
               (200..<300).contains(http.statusCode),
               !data.isEmpty,
@@ -1585,7 +1621,8 @@ extension MuseNoiseConnection {
 
     func resolveMuseMediaCandidates(
         _ candidates: [MuseMediaCandidate],
-        cookieHeader: String
+        cookieHeader: String,
+        profileID: UUID
     ) async -> [MuseChatMediaItem] {
         var items: [MuseChatMediaItem] = []
         var seenKeys: Set<String> = []
@@ -1676,6 +1713,7 @@ extension MuseNoiseConnection {
                     }
                 } else if let fallback = candidate.fallbackHTTPURL, !fallback.isEmpty {
                     if let data = await MuseMediaHTTP.fetch(
+                        profileID: profileID,
                         urlString: fallback,
                         cookieHeader: cookieHeader,
                         maxBytes: maxBytes
@@ -1735,6 +1773,7 @@ extension MuseNoiseConnection {
             case .httpURL(let rawURL):
                 guard let url = URL(string: rawURL) else { continue }
                 if let data = await MuseMediaHTTP.fetch(
+                    profileID: profileID,
                     urlString: rawURL,
                     cookieHeader: cookieHeader,
                     maxBytes: maxBytes

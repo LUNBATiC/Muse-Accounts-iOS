@@ -3,9 +3,10 @@ import PhotosUI
 import SwiftUI
 import UIKit
 
+@MainActor
 struct ProfileEditorView: View {
     let profile: MuseProfile?
-    let onSave: (String, String, String, Data?, String) -> Void
+    let onSave: (String, String, String, Data?, String, ProfileProxySettings) -> Void
 
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var templates = NoteTemplateStore.shared
@@ -16,17 +17,35 @@ struct ProfileEditorView: View {
     @State private var siteAddress: String
     @State private var usesCustomSite: Bool
     @State private var selectedPhoto: PhotosPickerItem?
+    @State private var usesProxy: Bool
+    @State private var proxyKind: ProfileProxyKind
+    @State private var proxyHost: String
+    @State private var proxyPort: String
+    @State private var proxyUsername: String
+    @State private var proxyPassword: String
+    @State private var isTestingProxy = false
+    @State private var proxyTestResult: ProfileProxyTestResult?
 
-    init(profile: MuseProfile?, onSave: @escaping (String, String, String, Data?, String) -> Void) {
+    init(
+        profile: MuseProfile?,
+        onSave: @escaping (String, String, String, Data?, String, ProfileProxySettings) -> Void
+    ) {
         self.profile = profile
         self.onSave = onSave
         let site = profile?.siteAddress ?? ""
+        let proxy = ProfileProxyStore.shared.settings(for: profile?.id)
         _name = State(initialValue: profile?.name ?? "")
         _note = State(initialValue: profile?.note ?? (profile == nil ? (DefaultNoteTemplate.current?.text ?? "") : ""))
         _group = State(initialValue: profile?.group ?? "")
         _avatarData = State(initialValue: profile?.avatarData)
         _siteAddress = State(initialValue: site)
         _usesCustomSite = State(initialValue: profile.map { !MuseSite.isMuse($0.siteAddress) } ?? false)
+        _usesProxy = State(initialValue: proxy.isEnabled)
+        _proxyKind = State(initialValue: proxy.kind)
+        _proxyHost = State(initialValue: proxy.host)
+        _proxyPort = State(initialValue: proxy.port.map(String.init) ?? "")
+        _proxyUsername = State(initialValue: proxy.username)
+        _proxyPassword = State(initialValue: proxy.password)
     }
 
     private var trimmedName: String {
@@ -42,6 +61,28 @@ struct ProfileEditorView: View {
     private var siteAddressError: String? {
         guard usesCustomSite, resolvedSiteAddress == nil else { return nil }
         return "请填写以 https:// 开头的有效地址。"
+    }
+
+    private var proxyDraft: ProfileProxySettings {
+        ProfileProxySettings(
+            isEnabled: usesProxy,
+            kind: proxyKind,
+            host: proxyHost,
+            port: Int(proxyPort.trimmingCharacters(in: .whitespacesAndNewlines)),
+            username: proxyUsername,
+            password: proxyPassword
+        )
+    }
+
+    private var proxyValidationError: String? {
+        guard usesProxy else { return nil }
+        if proxyDraft.cleanHost.isEmpty {
+            return "请填写代理地址。"
+        }
+        if proxyDraft.resolvedPort == nil {
+            return "请填写 1–65535 的端口。"
+        }
+        return nil
     }
 
     var body: some View {
@@ -113,6 +154,69 @@ struct ProfileEditorView: View {
                     Text("这个账号会在自己独立的网页会话里打开这里选的网站；Muse 以外不会抓取消息预览。")
                 }
 
+                Section {
+                    Toggle("使用代理", isOn: $usesProxy)
+
+                    if usesProxy {
+                        Picker("代理类型", selection: $proxyKind) {
+                            ForEach(ProfileProxyKind.allCases) { kind in
+                                Text(kind.title).tag(kind)
+                            }
+                        }
+
+                        TextField("代理地址（主机名或 IP）", text: $proxyHost)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .keyboardType(.URL)
+
+                        TextField("端口", text: $proxyPort)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .keyboardType(.numberPad)
+
+                        TextField("用户名（可选）", text: $proxyUsername)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+
+                        SecureField("密码（可选）", text: $proxyPassword)
+
+                        if let proxyValidationError {
+                            Text(proxyValidationError)
+                                .font(.caption)
+                                .foregroundStyle(.red)
+                        }
+
+                        Button {
+                            startProxyTest()
+                        } label: {
+                            HStack {
+                                if isTestingProxy {
+                                    ProgressView()
+                                        .controlSize(.small)
+                                    Text("正在测试连接…")
+                                } else {
+                                    Label("测试连接", systemImage: "network")
+                                }
+                            }
+                        }
+                        .disabled(
+                            isTestingProxy
+                                || proxyDraft.cleanHost.isEmpty
+                                || proxyDraft.resolvedPort == nil
+                        )
+
+                        if let proxyTestResult {
+                            Text(proxyTestResult.message)
+                                .font(.caption)
+                                .foregroundStyle(proxyTestResult.success ? .green : .red)
+                        }
+                    }
+                } header: {
+                    Text("代理")
+                } footer: {
+                    Text("开启后，这个账号的协议直连请求和账号网页都会走这里设置的代理；其他账号不受影响。地址、端口、账号和密码保存在钥匙串里。")
+                }
+
                 Section("工作区") {
                     TextField("可选，例如：个人或团队", text: $group)
                         .textInputAutocapitalization(.words)
@@ -147,6 +251,12 @@ struct ProfileEditorView: View {
                     avatarData = processedData
                 }
             }
+            .onChange(of: usesProxy) { _, _ in proxyTestResult = nil }
+            .onChange(of: proxyKind) { _, _ in proxyTestResult = nil }
+            .onChange(of: proxyHost) { _, _ in proxyTestResult = nil }
+            .onChange(of: proxyPort) { _, _ in proxyTestResult = nil }
+            .onChange(of: proxyUsername) { _, _ in proxyTestResult = nil }
+            .onChange(of: proxyPassword) { _, _ in proxyTestResult = nil }
             .navigationTitle(profile == nil ? "添加账号" : "编辑账号")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -155,13 +265,29 @@ struct ProfileEditorView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("保存") {
-                        guard let resolvedSiteAddress else { return }
-                        onSave(trimmedName, note, group, avatarData, resolvedSiteAddress)
+                        guard let resolvedSiteAddress, proxyValidationError == nil else { return }
+                        onSave(trimmedName, note, group, avatarData, resolvedSiteAddress, proxyDraft)
                         dismiss()
                     }
-                    .disabled(trimmedName.isEmpty || resolvedSiteAddress == nil)
+                    .disabled(trimmedName.isEmpty || resolvedSiteAddress == nil || proxyValidationError != nil)
                 }
             }
+        }
+    }
+
+    private func startProxyTest() {
+        guard !proxyDraft.cleanHost.isEmpty, proxyDraft.resolvedPort != nil else { return }
+        let settings = proxyDraft
+        let target = resolvedSiteAddress
+        proxyTestResult = nil
+        isTestingProxy = true
+        Task { @MainActor in
+            let result = await ProfileProxySupport.testConnection(
+                settings: settings,
+                targetAddress: target
+            )
+            proxyTestResult = result
+            isTestingProxy = false
         }
     }
 

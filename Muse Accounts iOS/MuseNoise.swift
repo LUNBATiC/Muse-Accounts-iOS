@@ -8,7 +8,7 @@ enum MuseNoiseError: LocalizedError {
     case crypto(String)
     case timeout(String)
     case reset(UInt64, String, String)
-    case closed
+    case closed(String?)
     case cvm
 
     var errorDescription: String? {
@@ -25,8 +25,12 @@ enum MuseNoiseError: LocalizedError {
             return reason.isEmpty
                 ? "Muse Noise \(path) 重置（\(code)）"
                 : "Muse Noise \(path) 重置（\(code)）：\(reason)"
-        case .closed:
-            return "Muse Noise 连接已关闭"
+        case .closed(let reason):
+            let detail = reason?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return detail.isEmpty
+                ? "Muse Noise 连接已关闭"
+                : "Muse Noise 连接已关闭：\(detail)"
         case .cvm:
             return "Muse 机密实例需要网页端"
         }

@@ -76,7 +76,7 @@ enum CueHTTP {
     static let userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
         + "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
-    private static let session: URLSession = {
+    private static let sessionConfiguration: URLSessionConfiguration = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpCookieStorage = nil
         configuration.httpShouldSetCookies = false
@@ -85,8 +85,18 @@ enum CueHTTP {
         configuration.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         configuration.timeoutIntervalForRequest = 15
         configuration.timeoutIntervalForResource = 180
-        return URLSession(configuration: configuration)
+        return configuration
     }()
+
+    private static let session = URLSession(configuration: sessionConfiguration)
+
+    private static func session(for profileID: UUID) -> URLSession {
+        ProfileProxySupport.session(
+            for: profileID,
+            base: sessionConfiguration,
+            shared: session
+        )
+    }
 
     static func cookieHeader(for profileID: UUID) async -> String {
         let cookies = await cookies(for: profileID)
@@ -197,7 +207,7 @@ enum CueHTTP {
             request.setValue(value, forHTTPHeaderField: key)
         }
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await session(for: profileID).data(for: request)
         guard let http = response as? HTTPURLResponse else {
             throw CueHTTPError.message("Cue RPC 返回无效响应")
         }
@@ -226,7 +236,7 @@ enum CueHTTP {
         for (key, value) in headers(cookieHeader: cookieHeader, token: token) {
             request.setValue(value, forHTTPHeaderField: key)
         }
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await session(for: profileID).data(for: request)
         guard let http = response as? HTTPURLResponse else {
             throw CueHTTPError.message("Cue 返回无效响应")
         }
@@ -234,7 +244,12 @@ enum CueHTTP {
         return (data, http)
     }
 
-    static func fetchMedia(urlString: String, cookieHeader: String, maxBytes: Int) async -> Data? {
+    static func fetchMedia(
+        profileID: UUID,
+        urlString: String,
+        cookieHeader: String,
+        maxBytes: Int
+    ) async -> Data? {
         guard let url = URL(string: urlString) else { return nil }
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
@@ -246,7 +261,7 @@ enum CueHTTP {
         if isFirstParty(url), !cookieHeader.isEmpty {
             request.setValue(cookieHeader, forHTTPHeaderField: "Cookie")
         }
-        guard let (data, response) = try? await session.data(for: request),
+        guard let (data, response) = try? await session(for: profileID).data(for: request),
               let http = response as? HTTPURLResponse,
               (200..<300).contains(http.statusCode),
               !data.isEmpty,

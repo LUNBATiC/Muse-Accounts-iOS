@@ -1949,7 +1949,7 @@ struct ContentView: View {
     private var accountListSheets: some View {
         AnyView(accountListNavigation)
             .sheet(isPresented: $isShowingEditor) {
-            ProfileEditorView(profile: editorProfile) { name, note, group, avatarData, siteAddress in
+            ProfileEditorView(profile: editorProfile) { name, note, group, avatarData, siteAddress, proxy in
                 if let editorProfile {
                     store.update(
                         editorProfile.id,
@@ -1959,14 +1959,18 @@ struct ContentView: View {
                         avatarData: avatarData,
                         siteAddress: siteAddress
                     )
+                    if ProfileProxyStore.shared.save(proxy, for: editorProfile.id) {
+                        MusePagePool.shared.evict(editorProfile.id)
+                    }
                 } else {
-                    store.add(
+                    let profile = store.add(
                         name: name,
                         note: note,
                         group: group,
                         avatarData: avatarData,
                         siteAddress: siteAddress
                     )
+                    ProfileProxyStore.shared.save(proxy, for: profile.id)
                 }
             }
         }

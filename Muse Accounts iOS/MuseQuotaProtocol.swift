@@ -22,7 +22,7 @@ enum MuseQuotaProtocol {
     private static let discoveryCooldown: TimeInterval = 300
 
     /// 自己的会话：不读也不写系统共享的 Cookie，每次请求只带该账号自己那份。
-    private static let session: URLSession = {
+    private static let sessionConfiguration: URLSessionConfiguration = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpCookieStorage = nil
         configuration.httpShouldSetCookies = false
@@ -31,8 +31,18 @@ enum MuseQuotaProtocol {
         configuration.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         configuration.timeoutIntervalForRequest = 15
         configuration.timeoutIntervalForResource = 45
-        return URLSession(configuration: configuration)
+        return configuration
     }()
+
+    private static let session = URLSession(configuration: sessionConfiguration)
+
+    private static func session(for profileID: UUID) -> URLSession {
+        ProfileProxySupport.session(
+            for: profileID,
+            base: sessionConfiguration,
+            shared: session
+        )
+    }
 
     private static var cachedActionID: String?
     private static var lastDiscoveryAttemptAt: Date?
@@ -100,7 +110,7 @@ enum MuseQuotaProtocol {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = Data("{}".utf8)
 
-        guard let (data, response) = try? await session.data(for: request) else { return .fallback }
+        guard let (data, response) = try? await session(for: profileID).data(for: request) else { return .fallback }
         await storeCookies(from: response, for: profileID)
 
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
@@ -125,7 +135,7 @@ enum MuseQuotaProtocol {
         request.setValue(actionID, forHTTPHeaderField: "Next-Action")
         request.httpBody = Data("[{\"includeAgreement\":true}]".utf8)
 
-        guard let (data, response) = try? await session.data(for: request) else { return .fallback }
+        guard let (data, response) = try? await session(for: profileID).data(for: request) else { return .fallback }
         await storeCookies(from: response, for: profileID)
 
         guard let http = response as? HTTPURLResponse else { return .fallback }
@@ -214,7 +224,7 @@ enum MuseQuotaProtocol {
         guard let homeURL = URL(string: "\(origin)/") else { return nil }
         var homeRequest = URLRequest(url: homeURL)
         addHeaders(to: &homeRequest, cookieHeader: cookieHeader, accept: "application/json")
-        guard let (homeData, homeResponse) = try? await session.data(for: homeRequest) else { return nil }
+        guard let (homeData, homeResponse) = try? await session(for: profileID).data(for: homeRequest) else { return nil }
         await storeCookies(from: homeResponse, for: profileID)
         guard let html = String(data: homeData, encoding: .utf8) else { return nil }
 
@@ -222,7 +232,7 @@ enum MuseQuotaProtocol {
             guard let scriptURL = URL(string: origin + path) else { continue }
             var request = URLRequest(url: scriptURL)
             addHeaders(to: &request, cookieHeader: cookieHeader, accept: "application/json")
-            guard let (data, response) = try? await session.data(for: request) else { continue }
+            guard let (data, response) = try? await session(for: profileID).data(for: request) else { continue }
             await storeCookies(from: response, for: profileID)
             guard let script = String(data: data, encoding: .utf8) else { continue }
             if let id = extractActionID(from: script) {

@@ -15,7 +15,7 @@ enum CueChatError: LocalizedError {
 enum CueWSReadResult {
     case message(String)
     case timeout
-    case closed
+    case closed(String?)
 }
 
 /// 一条 Socket.IO WebSocket 连接：一次只允许一个 receive 挂起，超时只是不占用等待者。
@@ -26,6 +26,7 @@ final class CueWSChannel {
     private var waiters: [(id: UUID, continuation: CheckedContinuation<CueWSReadResult, Never>)] = []
     private var finished = false
     private var receiving = false
+    private var closeReason: String?
 
     init(socket: URLSessionWebSocketTask) {
         self.socket = socket
@@ -40,7 +41,7 @@ final class CueWSChannel {
         if !buffer.isEmpty {
             return .message(buffer.removeFirst())
         }
-        if finished { return .closed }
+        if finished { return .closed(closeReason) }
         let waiterID = UUID()
         return await withCheckedContinuation { continuation in
             waiters.append((id: waiterID, continuation: continuation))
@@ -56,7 +57,7 @@ final class CueWSChannel {
         guard !finished else { return }
         finished = true
         socket.cancel(with: .goingAway, reason: nil)
-        resumeWaiters(.closed)
+        resumeWaiters(.closed(nil))
     }
 
     private func startReceive() {
@@ -91,9 +92,10 @@ final class CueWSChannel {
                 }
             }
             startReceive()
-        case .failure:
+        case .failure(let error):
             finished = true
-            resumeWaiters(.closed)
+            closeReason = error.localizedDescription
+            resumeWaiters(.closed(closeReason))
         }
     }
 
@@ -121,7 +123,7 @@ final class CueChatClient {
     private var cancelled = false
     private var activeChannel: CueWSChannel?
 
-    private static let webSocketSession: URLSession = {
+    private static let webSocketConfiguration: URLSessionConfiguration = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpCookieStorage = nil
         configuration.httpShouldSetCookies = false
@@ -130,8 +132,18 @@ final class CueChatClient {
         configuration.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         configuration.timeoutIntervalForRequest = 15
         configuration.timeoutIntervalForResource = 600
-        return URLSession(configuration: configuration)
+        return configuration
     }()
+
+    private static let sharedWebSocketSession = URLSession(configuration: webSocketConfiguration)
+
+    private static func webSocketSession(for profileID: UUID) -> URLSession {
+        ProfileProxySupport.session(
+            for: profileID,
+            base: webSocketConfiguration,
+            shared: sharedWebSocketSession
+        )
+    }
 
     init(profileID: UUID, agent: CueAgentProfile? = nil) {
         self.profileID = profileID
@@ -278,7 +290,7 @@ final class CueChatClient {
             case .timeout:
                 if settleGraceDeadline != nil { break sendLoop }
                 if Date().timeIntervalSince(lastActivity) >= 90 { break sendLoop }
-            case .closed:
+            case .closed(_):
                 break sendLoop
             }
         }
@@ -355,7 +367,7 @@ final class CueChatClient {
         request.setValue(cookieHeader, forHTTPHeaderField: "Cookie")
         request.setValue(CueHTTP.webOrigin, forHTTPHeaderField: "Origin")
         request.setValue(CueHTTP.userAgent, forHTTPHeaderField: "User-Agent")
-        let socket = Self.webSocketSession.webSocketTask(with: request)
+        let socket = Self.webSocketSession(for: profileID).webSocketTask(with: request)
         socket.maximumMessageSize = 16 * 1024 * 1024
         socket.resume()
         let channel = CueWSChannel(socket: socket)
@@ -374,9 +386,15 @@ final class CueChatClient {
             case .timeout:
                 channel.close()
                 throw CueChatError.unavailable("Cue Engine.IO open 超时")
-            case .closed:
+            case .closed(let reason):
                 channel.close()
-                throw CueChatError.unavailable("Cue Engine.IO open 读取失败")
+                let detail = reason?
+                    .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                throw CueChatError.unavailable(
+                    detail.isEmpty
+                        ? "Cue Engine.IO open 读取失败"
+                        : "Cue Engine.IO open 读取失败：\(detail)"
+                )
             }
         }
 
@@ -415,9 +433,15 @@ final class CueChatClient {
             case .timeout:
                 channel.close()
                 throw CueChatError.unavailable("Cue Socket.IO CONNECT 确认超时")
-            case .closed:
+            case .closed(let reason):
                 channel.close()
-                throw CueChatError.unavailable("Cue Socket.IO CONNECT Ack 失败")
+                let detail = reason?
+                    .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                throw CueChatError.unavailable(
+                    detail.isEmpty
+                        ? "Cue Socket.IO CONNECT 确认失败"
+                        : "Cue Socket.IO CONNECT 确认失败：\(detail)"
+                )
             }
         }
 
@@ -692,6 +716,7 @@ final class CueChatClient {
             var remoteURL: URL?
             if kind == .image,
                let data = await CueHTTP.fetchMedia(
+                profileID: profileID,
                 urlString: attachment.url,
                 cookieHeader: cookieHeader,
                 maxBytes: MuseMediaLimits.imageFetchMax
@@ -744,6 +769,7 @@ final class CueChatClient {
             var remoteURL: URL?
             if kind == .image,
                let data = await CueHTTP.fetchMedia(
+                profileID: profileID,
                 urlString: urlString,
                 cookieHeader: cookieHeader,
                 maxBytes: MuseMediaLimits.imageFetchMax
