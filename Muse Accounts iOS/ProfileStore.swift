@@ -37,6 +37,22 @@ final class ProfileStore: ObservableObject {
         expireStaleMessagePreviews()
     }
 
+    /// 只读地读一次这台手机上保存的账号列表，供内置大脑的工具使用；不改任何文件。
+    static func readSavedProfiles() -> [MuseProfile] {
+        let url = FileManager.default
+            .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("muse-accounts-profiles-v1.json")
+        if let data = try? Data(contentsOf: url),
+           let profiles = try? JSONDecoder().decode([MuseProfile].self, from: data) {
+            return profiles
+        }
+        guard let legacy = UserDefaults.standard.data(forKey: "muse-accounts:profiles:v1"),
+              let profiles = try? JSONDecoder().decode([MuseProfile].self, from: legacy) else {
+            return []
+        }
+        return profiles
+    }
+
     func profile(with id: UUID) -> MuseProfile? {
         profiles.first { $0.id == id }
     }

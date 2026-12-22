@@ -11,6 +11,8 @@ final class MCPClient: ObservableObject {
         let name: String
         let description: String
         let inputSchema: String
+        /// MCP 工具自己标的只读提示；标了只读就不用再问，没标就当作写入先问。
+        let readOnlyHint: Bool?
         var id: String { name }
     }
 
@@ -354,10 +356,13 @@ final class MCPClient: ObservableObject {
             let schema = item["inputSchema"] as? [String: Any] ?? [:]
             let schemaText = (try? JSONSerialization.data(withJSONObject: schema, options: [.prettyPrinted, .sortedKeys]))
                 .flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+            let annotations = item["annotations"] as? [String: Any]
+            let readOnlyHint = annotations?["readOnlyHint"] as? Bool
             return Tool(
                 name: name,
                 description: item["description"] as? String ?? "",
-                inputSchema: schemaText
+                inputSchema: schemaText,
+                readOnlyHint: readOnlyHint
             )
         }
     }

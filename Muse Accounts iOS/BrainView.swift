@@ -44,6 +44,15 @@ struct BrainView: View {
                             .padding(.bottom, 6)
                     }
 
+                    if client.isSending, !client.statusLine.isEmpty {
+                        Text(client.statusLine)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 20)
+                            .padding(.bottom, 6)
+                    }
+
                     composer
                 }
             }
@@ -150,7 +159,7 @@ struct BrainView: View {
                 .font(.system(size: AppDesignTokens.bodySize, weight: .semibold))
 
             Text(BrainClient.hasKey
-                ? "用的是你自己的 API key，直接连你填的接口，不经过这台手机以外的服务器。"
+                ? "用的是你自己的 API key，直接连你填的接口。可以用已连接的 MCP 工具，以及本机的账号、额度、群聊和笔记工具；只读的直接执行，会写入的会先问你。"
                 : "内置大脑用的是你自己的 API key，支持任何兼容 OpenAI 的接口。")
                 .font(.system(size: AppDesignTokens.captionSize))
                 .foregroundStyle(.secondary)
@@ -206,10 +215,7 @@ struct BrainView: View {
                 .padding(.vertical, 12)
             }
             .scrollIndicators(.hidden)
-            .onChange(of: client.messages.last?.text) { _, _ in
-                proxy.scrollTo("brain-bottom", anchor: .bottom)
-            }
-            .onChange(of: client.messages.count) { _, _ in
+            .onChange(of: client.messages) { _, _ in
                 proxy.scrollTo("brain-bottom", anchor: .bottom)
             }
         }
@@ -217,7 +223,7 @@ struct BrainView: View {
 
     private func bubble(_ message: BrainClient.Message) -> some View {
         let isUser = message.role == .user
-        return VStack(alignment: .leading, spacing: 4) {
+        return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 5) {
                 Text(isUser ? "我" : BrainClient.model)
                     .font(.system(size: AppDesignTokens.timestampSize, weight: .semibold))
@@ -225,21 +231,157 @@ struct BrainView: View {
                     .lineLimit(1)
                 Spacer(minLength: 0)
             }
-            Text(message.text.isEmpty ? "…" : message.text)
-                .font(.system(size: AppDesignTokens.previewSize))
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
+            if !message.text.isEmpty || message.steps.isEmpty {
+                Text(message.text.isEmpty ? "…" : message.text)
+                    .font(.system(size: AppDesignTokens.previewSize))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                    .background(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .fill(isUser
+                                ? AnyShapeStyle(AppTint.activeColor.opacity(0.20))
+                                : AnyShapeStyle(Color.white.opacity(0.08)))
+                    )
+            }
+            if !message.steps.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(message.steps) { step in
+                        stepRow(step)
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
                 .background(
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .fill(isUser
-                            ? AnyShapeStyle(AppTint.activeColor.opacity(0.20))
-                            : AnyShapeStyle(Color.white.opacity(0.08)))
+                        .fill(Color.white.opacity(0.05))
                 )
+            }
         }
         .padding(.leading, isUser ? 36 : 0)
         .padding(.trailing, isUser ? 0 : 12)
+    }
+
+    // MARK: 每一步工具调用
+
+    private func stepRow(_ step: BrainClient.ToolStep) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 6) {
+                Image(systemName: stepIcon(step.status))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(stepTint(step.status))
+                Text(step.title)
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(2)
+                if !step.readOnly {
+                    Text("写入")
+                        .font(.caption2.weight(.semibold))
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(Capsule().fill(Color.orange.opacity(0.22)))
+                        .foregroundStyle(.orange)
+                }
+                Spacer(minLength: 0)
+                Text(stepStatusText(step.status))
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            if !step.detail.isEmpty {
+                Text(step.detail)
+                    .font(.system(.caption2, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(4)
+                    .textSelection(.enabled)
+            }
+            if let result = step.result, !result.isEmpty {
+                Text(result)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(3)
+            }
+            if step.status == .waitingApproval {
+                Text("这会写入本机，点「允许」才会执行。")
+                    .font(.caption2)
+                    .foregroundStyle(.orange)
+                HStack(spacing: 8) {
+                    Button {
+                        Haptics.buttonTap()
+                        client.respondToPendingStep(approved: true)
+                    } label: {
+                        Label("允许", systemImage: "checkmark")
+                            .font(.footnote.weight(.semibold))
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(AppTint.activeColor)
+                    Button {
+                        Haptics.buttonTap()
+                        client.respondToPendingStep(approved: false)
+                    } label: {
+                        Label("拒绝", systemImage: "xmark")
+                            .font(.footnote.weight(.semibold))
+                    }
+                    .buttonStyle(.bordered)
+                }
+            }
+        }
+        .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(Color.white.opacity(0.04))
+        )
+    }
+
+    private func stepStatusText(_ status: BrainClient.ToolStep.Status) -> String {
+        switch status {
+        case .running:
+            return "进行中"
+        case .waitingApproval:
+            return "等你确认"
+        case .done:
+            return "已完成"
+        case .declined:
+            return "已拒绝"
+        case .stopped:
+            return "已停止"
+        case .failed:
+            return "失败"
+        }
+    }
+
+    private func stepIcon(_ status: BrainClient.ToolStep.Status) -> String {
+        switch status {
+        case .running:
+            return "gearshape"
+        case .waitingApproval:
+            return "hand.raised"
+        case .done:
+            return "checkmark.circle"
+        case .declined:
+            return "xmark.circle"
+        case .stopped:
+            return "stop.circle"
+        case .failed:
+            return "exclamationmark.triangle"
+        }
+    }
+
+    private func stepTint(_ status: BrainClient.ToolStep.Status) -> Color {
+        switch status {
+        case .running:
+            return AppTint.activeColor
+        case .waitingApproval:
+            return .orange
+        case .done:
+            return .green
+        case .declined:
+            return Color.secondary
+        case .stopped:
+            return Color.secondary
+        case .failed:
+            return .red
+        }
     }
 
     // MARK: 输入
