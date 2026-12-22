@@ -35,6 +35,14 @@ struct RoomView: View {
     @State private var editingRole: MuseProfile?
     @State private var isShowingSkills = false
     @State private var isShowingContext = false
+    /// 任务卡、接力模板与自动化。
+    @ObservedObject private var taskStore = RoomTaskStore.shared
+    @ObservedObject private var automation = RoomAutomation.shared
+    @ObservedObject private var relayTemplateStore = RoomRelayTemplateStore.shared
+    @State private var isShowingTasks = false
+    @State private var isShowingRelayTemplates = false
+    @State private var isShowingAutomation = false
+    @State private var isShowingReport = false
     @State private var savedNotice: String?
     @State private var photoItem: PhotosPickerItem?
     @State private var attachment: RoomAttachment?
@@ -50,6 +58,44 @@ struct RoomView: View {
     /// 这一局的成员数：账号、外部 AI，加上渠道。
     private var memberCount: Int {
         selectedProfiles.count + selectedAIs.count + (includeChannel ? 1 : 0)
+    }
+
+    /// 任务卡能派给谁：当前成员；还没开始时就是选中的账号与外部 AI。
+    private var boardMembers: [RoomMemberRef] {
+        var refs = MuseRoomRunner.memberRefs(
+            accounts: selectedProfiles,
+            aiMembers: selectedAIs,
+            includeChannel: includeChannel
+        )
+        if refs.isEmpty {
+            refs = MuseRoomRunner.memberRefs(
+                accounts: profiles,
+                aiMembers: aiStore.members,
+                includeChannel: false
+            )
+        }
+        return refs
+    }
+
+    /// 设置页里那一行任务卡的概要。
+    private var taskSummary: String {
+        let scoped = taskStore.tasks(threadID: runner.activeThreadID)
+        guard !scoped.isEmpty else { return "还没有" }
+        let stuck = scoped.filter {
+            $0.isStuck(now: Date(), after: automation.settings.stuckAfterMinutes)
+        }.count
+        let doing = scoped.filter { $0.status == .doing }.count
+        var parts = ["\(scoped.count) 张"]
+        if doing > 0 { parts.append("进行中 \(doing)") }
+        if stuck > 0 { parts.append("卡住 \(stuck)") }
+        return parts.joined(separator: " · ")
+    }
+
+    private var automationSummary: String {
+        var parts: [String] = []
+        if automation.settings.stuckReminderEnabled { parts.append("卡住提醒") }
+        if automation.settings.dailyReportEnabled { parts.append("每日汇报") }
+        return parts.isEmpty ? "未开启" : parts.joined(separator: " · ")
     }
 
     var body: some View {
@@ -75,13 +121,36 @@ struct RoomView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     if runner.phase == .running {
                         Button("停止", role: .destructive) { runner.stop() }
-                    } else if runner.activeThreadID != nil {
-                        Button {
-                            isShowingContext = true
+                    } else {
+                        Menu {
+                            Button {
+                                isShowingTasks = true
+                            } label: {
+                                Label("任务卡", systemImage: "checklist")
+                            }
+                            Button {
+                                Haptics.buttonTap()
+                                isShowingReport = true
+                            } label: {
+                                Label("今日汇报", systemImage: "doc.text.magnifyingglass")
+                            }
+                            Button {
+                                isShowingAutomation = true
+                            } label: {
+                                Label("自动化", systemImage: "gearshape")
+                            }
+                            if runner.activeThreadID != nil {
+                                Divider()
+                                Button {
+                                    isShowingContext = true
+                                } label: {
+                                    Label("共享上下文", systemImage: "square.stack.3d.down.right")
+                                }
+                            }
                         } label: {
-                            Image(systemName: "square.stack.3d.down.right")
+                            Image(systemName: "ellipsis.circle")
                         }
-                        .accessibilityLabel("共享上下文")
+                        .accessibilityLabel("更多")
                     }
                 }
             }
@@ -96,6 +165,29 @@ struct RoomView: View {
             }
             .sheet(isPresented: $isShowingSkills) {
                 RoomSkillLibraryView(store: skillStore)
+            }
+            .sheet(isPresented: $isShowingTasks) {
+                RoomTaskBoardView(
+                    threadID: runner.activeThreadID,
+                    threadTitle: runner.lastTopic,
+                    members: boardMembers
+                )
+            }
+            .sheet(isPresented: $isShowingRelayTemplates) {
+                RoomRelayTemplatesView { template in
+                    if !template.prompt.isEmpty {
+                        topic = template.prompt
+                    }
+                    hops = template.hops
+                    mode = .relay
+                    savedNotice = "已套用「\(template.name)」"
+                }
+            }
+            .sheet(isPresented: $isShowingAutomation) {
+                RoomAutomationView()
+            }
+            .sheet(isPresented: $isShowingReport) {
+                RoomReportView(automation: automation)
             }
             .sheet(isPresented: $isAddingAI) {
                 RoomAIEditor(member: nil, store: aiStore) { added in
@@ -425,6 +517,20 @@ struct RoomView: View {
                 case .relay:
                     Stepper("最多走 \(hops) 跳", value: $hops, in: 1...8)
                         .glassPanelRow()
+                    Button {
+                        Haptics.buttonTap()
+                        isShowingRelayTemplates = true
+                    } label: {
+                        HStack {
+                            Label("接力模板", systemImage: "text.badge.checkmark")
+                            Spacer()
+                            Text("\(relayTemplateStore.templates.count) 条")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .foregroundStyle(.primary)
+                    .glassPanelRow()
                 case .dispatch:
                     Stepper("最多派 \(maxAssignments) 个任务", value: $maxAssignments, in: 1...12)
                         .glassPanelRow()
@@ -434,7 +540,53 @@ struct RoomView: View {
             } header: {
                 Text("协作方式")
             } footer: {
-                Text(mode.detail)
+                Text(mode == .relay
+                    ? mode.detail + " 接力模板可以把常用的开场指令和跳数存下来，下次一键套用。"
+                    : mode.detail)
+            }
+
+            Section {
+                Button {
+                    Haptics.buttonTap()
+                    isShowingTasks = true
+                } label: {
+                    HStack {
+                        Label("任务卡", systemImage: "checklist")
+                        Spacer()
+                        Text(taskSummary)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .foregroundStyle(.primary)
+                .glassPanelRow()
+
+                Button {
+                    Haptics.buttonTap()
+                    isShowingReport = true
+                } label: {
+                    Label("今日汇报", systemImage: "doc.text.magnifyingglass")
+                }
+                .foregroundStyle(.primary)
+                .glassPanelRow()
+
+                Button {
+                    isShowingAutomation = true
+                } label: {
+                    HStack {
+                        Label("自动化", systemImage: "gearshape")
+                        Spacer()
+                        Text(automationSummary)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .foregroundStyle(.primary)
+                .glassPanelRow()
+            } header: {
+                Text("任务与汇报")
+            } footer: {
+                Text("任务卡记在这台手机上；卡住提醒与每日汇报走系统本地通知，只在 App 运行时发出，不做服务器推送。")
             }
 
             if mode == .dispatch {
@@ -702,6 +854,27 @@ struct RoomView: View {
                     }
                     .buttonStyle(.bordered)
                     .disabled(runner.turns.isEmpty)
+
+                    HStack(spacing: 8) {
+                        Button {
+                            Haptics.buttonTap()
+                            isShowingTasks = true
+                        } label: {
+                            Label("任务卡", systemImage: "checklist")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+
+                        Button {
+                            Haptics.buttonTap()
+                            isShowingReport = true
+                        } label: {
+                            Label("汇报", systemImage: "doc.text.magnifyingglass")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                    .font(.callout)
 
                     if runner.activeThreadID != nil {
                         Button {

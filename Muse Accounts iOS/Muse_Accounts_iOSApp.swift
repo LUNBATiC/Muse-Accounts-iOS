@@ -13,6 +13,10 @@ struct Muse_Accounts_iOSApp: App {
         CrashLogger.install()
         DirectRefreshBackground.register()
         _previousCrash = State(initialValue: CrashLogger.previousLog())
+        Task { @MainActor in
+            // 群聊的卡住提醒与每日汇报只在 App 运行时检查。
+            RoomAutomation.shared.start()
+        }
     }
 
     var body: some Scene {

@@ -994,6 +994,7 @@ struct ContentView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 LocalNotices.shared.markActive()
+                RoomAutomation.shared.checkNow()
             }
             if phase != .active {
                 handleLeavingApp()
