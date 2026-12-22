@@ -157,6 +157,7 @@ struct ContentView: View {
     @State private var isShowingBrain = false
     @State private var isShowingMCP = false
     @State private var isShowingMCPServer = false
+    @State private var isShowingRemoteChat = false
     @State private var isShowingSharedPageInbox = false
     @State private var isShowingWebDAV = false
     @State private var profileForHistory: MuseProfile?
@@ -998,9 +999,11 @@ struct ContentView: View {
                 LocalNotices.shared.markActive()
                 RoomAutomation.shared.checkNow()
                 MCPServer.shared.refreshForForeground()
+                RemoteChatBridge.shared.refreshForForeground()
             }
             if phase != .active {
                 MCPServer.shared.stopForLeavingForeground()
+                RemoteChatBridge.shared.stopForLeavingForeground()
                 handleLeavingApp()
             } else {
                 handleReturningToApp()
@@ -1169,6 +1172,7 @@ struct ContentView: View {
         Haptics.prepare()
         // 上次开着 MCP 服务时，启动回到前台就按开关继续监听。
         MCPServer.shared.refreshForForeground()
+        RemoteChatBridge.shared.refreshForForeground()
         Task {
             try? await Task.sleep(for: .milliseconds(700))
             withAnimation(.easeOut(duration: 0.25)) {
@@ -1243,6 +1247,7 @@ struct ContentView: View {
         DirectRefreshCenter.shared.deactivate()
         // 离开 App 前先停掉 MCP 服务；开关保留着，回来再开。
         MCPServer.shared.stopForLeavingForeground()
+        RemoteChatBridge.shared.stopForLeavingForeground()
         guard isPrivacyLockEnabled, isListUnlocked else { return }
         if autoLockDelay == .immediate {
             isListUnlocked = false
@@ -1513,6 +1518,7 @@ struct ContentView: View {
         actions.openNoteTemplates = { isShowingNoteTemplates = true }
         actions.openMCP = { isShowingMCP = true }
         actions.openMCPServer = { isShowingMCPServer = true }
+        actions.openRemoteChat = { isShowingRemoteChat = true }
         actions.openSiteAdapters = { isShowingSiteAdapters = true }
         actions.openCrashLog = {
             if let log = CrashLogger.previousLog() {
@@ -2161,6 +2167,10 @@ struct ContentView: View {
         }
         .sheet(isPresented: $isShowingMCPServer) {
             MCPServerView()
+                .presentationBackground(.ultraThinMaterial)
+        }
+        .sheet(isPresented: $isShowingRemoteChat) {
+            RemoteChatView()
                 .presentationBackground(.ultraThinMaterial)
         }
         .sheet(isPresented: $isShowingWebDAV) {

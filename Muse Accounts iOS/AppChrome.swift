@@ -530,6 +530,7 @@ struct ProfileHubActions {
     var openSessionCheck: () -> Void = {}
     var openMessages: () -> Void = {}
     var openRooms: () -> Void = {}
+    var openRemoteChat: () -> Void = {}
     var openNotebook: () -> Void = {}
     var openEncryptedBackup: () -> Void = {}
     var openICloudBackup: () -> Void = {}
@@ -575,6 +576,7 @@ struct ProfileHubView: View {
     @Binding var startsInGrid: Bool
     let actions: ProfileHubActions
     @ObservedObject private var mcpServer = MCPServer.shared
+    @ObservedObject private var remoteChat = RemoteChatBridge.shared
 
     var body: some View {
         NavigationStack {
@@ -592,6 +594,8 @@ struct ProfileHubView: View {
                             hubRow("消息", icon: "text.bubble", detail: previewCount > 0 ? "\(previewCount) 条已缓存" : "暂无消息", action: actions.openMessages)
                             hubDivider
                             hubRow("AI 群聊", icon: "person.3", detail: "选几个账号轮流发言", action: actions.openRooms)
+                            hubDivider
+                            hubRow("微信与 QQ 远程", icon: "message.badge", detail: remoteChat.hubDetail, action: actions.openRemoteChat)
                             hubDivider
                             hubRow("笔记本", icon: "book.closed", detail: "只保存在这台手机上", action: actions.openNotebook)
                         }
