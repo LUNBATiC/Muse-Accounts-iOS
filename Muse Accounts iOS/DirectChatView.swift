@@ -1685,6 +1685,26 @@ final class MuseDirectChatStore {
     }
 }
 
+/// 搜索结果里按发送方筛选：全部、我，或者对方。
+private enum DirectChatSearchSender: String, CaseIterable, Identifiable {
+    case all
+    case mine
+    case other
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .all:
+            return "全部"
+        case .mine:
+            return "我"
+        case .other:
+            return "对方"
+        }
+    }
+}
+
 /// 直连对话页：不打开账号网页，直接通过各账号自己的协议接口收发文字。
 struct DirectChatView: View {
     let profileID: UUID
@@ -1712,6 +1732,7 @@ struct DirectChatView: View {
     @State private var isShowingClearHistoryConfirmation = false
     @State private var clearHistoryCount = 0
     @State private var searchText = ""
+    @State private var searchSender: DirectChatSearchSender = .all
     @FocusState private var isComposerFocused: Bool
     @FocusState private var isSearchFocused: Bool
 
@@ -1855,6 +1876,12 @@ struct DirectChatView: View {
             }
             .onDisappear {
                 session.setFallbackHandler(nil)
+            }
+            .onChange(of: searchText) { _, newValue in
+                // 搜索文字清空后筛选跟着收起，下次搜索从「全部」开始。
+                if newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    searchSender = .all
+                }
             }
             .photosPicker(
                 isPresented: $isShowingPhotosPicker,
@@ -2121,6 +2148,30 @@ struct DirectChatView: View {
         return session.messages.filter { $0.text.localizedCaseInsensitiveContains(query) }
     }
 
+    /// 搜索结果里只留下所选发送方的消息；这个筛选只影响显示。
+    private func senderFilteredResults(_ matches: [DirectChatMessage]) -> [DirectChatMessage] {
+        switch searchSender {
+        case .all:
+            return matches
+        case .mine:
+            return matches.filter { $0.role == .user }
+        case .other:
+            return matches.filter { $0.role == .assistant }
+        }
+    }
+
+    /// 只筛到某一位发送方、没有匹配结果时的说明。
+    private var searchSenderEmptyText: String {
+        switch searchSender {
+        case .all:
+            return "当前账号的本地对话里没有包含「\(trimmedSearchText)」的消息。"
+        case .mine:
+            return "当前账号的本地对话里没有我发的包含「\(trimmedSearchText)」的消息，换到「全部」或「对方」看看。"
+        case .other:
+            return "当前账号的本地对话里没有对方发的包含「\(trimmedSearchText)」的消息，换到「全部」或「我」看看。"
+        }
+    }
+
     private func chatSearchBar(proxy: ScrollViewProxy) -> some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
@@ -2174,18 +2225,37 @@ struct DirectChatView: View {
             .padding(.top, 48)
             .accessibilityElement(children: .combine)
         } else {
-            Text("\(matches.count) 条匹配")
+            Picker("按发送方筛选", selection: $searchSender) {
+                ForEach(DirectChatSearchSender.allCases) { sender in
+                    Text(sender.title).tag(sender)
+                }
+            }
+            .pickerStyle(.segmented)
+            .accessibilityLabel("按发送方筛选搜索结果")
+            let results = senderFilteredResults(matches)
+            Text("\(results.count) 条匹配")
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 2)
-                .accessibilityLabel("找到 \(matches.count) 条匹配消息")
-            ForEach(matches) { message in
-                Button {
-                    jumpToSearchResult(message.id, proxy: proxy)
-                } label: {
-                    searchResultRow(message)
+                .accessibilityLabel("找到 \(results.count) 条匹配消息")
+            if results.isEmpty {
+                Text(searchSenderEmptyText)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 24)
+                    .padding(.horizontal, 8)
+                    .accessibilityElement(children: .combine)
+            } else {
+                ForEach(results) { message in
+                    Button {
+                        jumpToSearchResult(message.id, proxy: proxy)
+                    } label: {
+                        searchResultRow(message)
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             }
         }
     }
