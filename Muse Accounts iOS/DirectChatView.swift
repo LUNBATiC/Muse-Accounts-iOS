@@ -480,6 +480,42 @@ final class DirectChatSession: ObservableObject {
         hasOlderMessages = page.hasOlder
     }
 
+    /// 这个账号当前会话在本机保存的消息条数：既算已经载入内存的，也算更早没载入的。
+    var localMessageCount: Int {
+        let stored = ChatHistoryDatabase.shared.directMessageCount(
+            profileID: profileID,
+            threadKey: loadedThreadKey
+        )
+        return max(stored, messages.count)
+    }
+
+    /// 只清掉这个账号当前会话在本机的聊天记录，返回删掉的条数；
+    /// 其他账号、已保存的附件文件、账号资料和 Muse 会话都不动。
+    @discardableResult
+    func clearLocalHistory() -> Int {
+        let loaded = messages.count
+        if isSending {
+            // 还在回复时先停掉这一条，免得清空后还有回调往列表里写。
+            stop()
+        }
+        persistDebounceTask?.cancel()
+        persistDebounceTask = nil
+        pendingPersist.removeAll()
+        let key = loadedThreadKey
+        let removed = ChatHistoryDatabase.shared.clearDirectMessages(
+            profileID: profileID,
+            threadKey: key
+        )
+        pendingPersistThreadKey = key
+        oldestLoadedSeq = nil
+        hasOlderMessages = false
+        isLoadingOlderMessages = false
+        isRestoringHistory = true
+        messages = []
+        isRestoringHistory = false
+        return max(removed, loaded)
+    }
+
     private func resetConversationState() {
         pendingApproval = nil
         pendingApprovalMessageID = nil
@@ -1673,6 +1709,8 @@ struct DirectChatView: View {
     @State private var copyNoticeTask: Task<Void, Never>?
     @State private var markdownExportDocument = DirectChatMarkdownDocument()
     @State private var isExportingMarkdown = false
+    @State private var isShowingClearHistoryConfirmation = false
+    @State private var clearHistoryCount = 0
     @State private var searchText = ""
     @FocusState private var isComposerFocused: Bool
     @FocusState private var isSearchFocused: Bool
@@ -1788,6 +1826,15 @@ struct DirectChatView: View {
                     .disabled(exportableMessages.isEmpty)
                     .accessibilityLabel("导出会话为 Markdown")
                 }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(role: .destructive) {
+                        requestClearLocalHistory()
+                    } label: {
+                        Image(systemName: "eraser")
+                    }
+                    .disabled(localHistoryCount == 0)
+                    .accessibilityLabel("清空本地聊天记录")
+                }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     if profile?.isCueSite == true {
                         cueAgentMenu
@@ -1867,6 +1914,18 @@ struct DirectChatView: View {
                 contentType: DirectChatMarkdownDocument.markdownType,
                 defaultFilename: markdownExportFilename
             ) { _ in }
+            .confirmationDialog(
+                "清空这 \(clearHistoryCount) 条本地聊天记录？",
+                isPresented: $isShowingClearHistoryConfirmation,
+                titleVisibility: .visible
+            ) {
+                Button("清空记录", role: .destructive) {
+                    clearLocalHistory()
+                }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("只删除这个账号当前会话在这台手机上保存的聊天记录；其他账号、已保存的附件文件、账号资料和 Muse 会话都会保留。")
+            }
         }
     }
 
@@ -2006,6 +2065,25 @@ struct DirectChatView: View {
             text: directChatMarkdown(messages)
         )
         isExportingMarkdown = true
+    }
+
+    /// 这个账号当前会话保存在本机的消息条数；没有记录时清空操作禁用。
+    private var localHistoryCount: Int {
+        session.localMessageCount
+    }
+
+    private func requestClearLocalHistory() {
+        let count = session.localMessageCount
+        guard count > 0 else { return }
+        Haptics.buttonTap()
+        clearHistoryCount = count
+        isShowingClearHistoryConfirmation = true
+    }
+
+    private func clearLocalHistory() {
+        let removed = session.clearLocalHistory()
+        Haptics.buttonTap()
+        showNotice(removed > 0 ? "已清空 \(removed) 条本地记录" : "已清空本地记录")
     }
 
     private func directChatMarkdown(_ messages: [DirectChatMessage]) -> String {

@@ -291,6 +291,39 @@ final class ChatHistoryDatabase {
         return DirectHistoryState(oldestSeq: oldestSeq, hasOlder: hasOlder)
     }
 
+    /// 这个账号这一条会话在本机保存的消息条数，清空前用来提示会删掉多少条。
+    func directMessageCount(profileID: UUID, threadKey: String) -> Int {
+        guard db != nil else { return 0 }
+        var count = 0
+        prepare("""
+        SELECT COUNT(*) FROM direct_messages
+        WHERE profile_id = ? AND thread_key = ?
+        """) { statement in
+            bindText(statement, 1, profileID.uuidString)
+            bindText(statement, 2, threadKey)
+            if step(statement) {
+                count = Int(sqlite3_column_int64(statement, 0))
+            }
+        }
+        return count
+    }
+
+    /// 只删掉这个账号这一条会话在本机保存的消息，返回删掉的条数；
+    /// 其他账号、其他会话和已经保存的附件文件都不动。
+    @discardableResult
+    func clearDirectMessages(profileID: UUID, threadKey: String) -> Int {
+        guard db != nil else { return 0 }
+        prepare("""
+        DELETE FROM direct_messages
+        WHERE profile_id = ? AND thread_key = ?
+        """) { statement in
+            bindText(statement, 1, profileID.uuidString)
+            bindText(statement, 2, threadKey)
+            step(statement)
+        }
+        return Int(sqlite3_changes(db))
+    }
+
     /// 只写变了的那几条：内容和状态都没变时 SQLite 不会真的更新这一行。
     func upsertDirectMessages(
         _ messages: [DirectChatMessage],
