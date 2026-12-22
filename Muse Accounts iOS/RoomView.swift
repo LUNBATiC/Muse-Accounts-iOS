@@ -11,6 +11,14 @@ struct RoomView: View {
     @State private var topic = ""
     @State private var selectedIDs: Set<UUID> = []
     @State private var rounds = 3
+    /// 这一局用哪种协作方式。
+    @State private var mode: RoomMode = .rounds
+    /// A2A 接力最多走几跳。
+    @State private var hops = 3
+    /// 指挥官一次最多派几个任务。
+    @State private var maxAssignments = 6
+    /// 点名继续对话时输入的那句话。
+    @State private var mentionText = ""
     /// 选定的指挥官；选了它就走派活流程。
     @State private var dispatcherID: UUID?
     /// 每位成员的角色（RoomSkill 的 id），没有就是普通发言。
@@ -54,6 +62,11 @@ struct RoomView: View {
                     selectedIDs = Set(profiles.prefix(2).map(\.id))
                 }
                 runner.loadSavedThreads()
+                // 上次没走完的群聊还绑着，重新打开就直接回到它。
+                runner.restoreLastThread()
+                if runner.activeThreadID != nil {
+                    adoptRestoredThread()
+                }
             }
         }
     }
@@ -78,6 +91,7 @@ struct RoomView: View {
                         Button {
                             Haptics.buttonTap()
                             runner.openThread(thread.id)
+                            adoptRestoredThread()
                         } label: {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(thread.displayTitle)
@@ -158,10 +172,46 @@ struct RoomView: View {
             }
 
             Section {
-                Stepper("轮数：\(rounds)", value: $rounds, in: 1...10)
-                    .glassPanelRow()
+                Picker("协作方式", selection: $mode) {
+                    ForEach(RoomMode.allCases) { option in
+                        Label(option.title, systemImage: option.glyph).tag(option)
+                    }
+                }
+                .glassPanelRow()
+
+                switch mode {
+                case .rounds, .parallel:
+                    Stepper("轮数：\(rounds)", value: $rounds, in: 1...10)
+                        .glassPanelRow()
+                case .relay:
+                    Stepper("最多走 \(hops) 跳", value: $hops, in: 1...8)
+                        .glassPanelRow()
+                case .dispatch:
+                    Stepper("最多派 \(maxAssignments) 个任务", value: $maxAssignments, in: 1...12)
+                        .glassPanelRow()
+                case .review:
+                    EmptyView()
+                }
+            } header: {
+                Text("协作方式")
             } footer: {
-                Text("每一轮由每个账号各说一次，后说的人能看到前面这一轮和上一轮的发言。")
+                Text(mode.detail)
+            }
+
+            if mode == .dispatch {
+                Section {
+                    Picker("指挥官", selection: $dispatcherID) {
+                        Text("不指定，轮流发言").tag(UUID?.none)
+                        ForEach(selectedProfiles) { profile in
+                            Text(profile.name).tag(UUID?.some(profile.id))
+                        }
+                    }
+                    .glassPanelRow()
+                } header: {
+                    Text("指挥官")
+                } footer: {
+                    Text("选一位指挥官时，它先把题目拆成任务交给其他成员，各成员做完后再由它汇总；不选就是每个人轮流发表看法。")
+                }
             }
 
             Section {
@@ -229,8 +279,11 @@ struct RoomView: View {
                     runner.start(
                         participants: selectedProfiles,
                         topic: topic,
+                        mode: mode,
                         maxRounds: rounds,
                         dispatcher: selectedProfiles.first { $0.id == dispatcherID },
+                        maxAssignments: maxAssignments,
+                        maxHops: hops,
                         skills: skillsForSelection(),
                         attachment: attachment
                     )
@@ -242,7 +295,7 @@ struct RoomView: View {
                     || topic.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .glassPanelRow()
             } footer: {
-                Text("只能在没有被网站挡住的情况下自动发言：需要验证码、二次确认或者页面结构变了时，会在记录里标出来，不会假装成功。")
+                Text("只能在没有被网站挡住的情况下自动发言：需要验证码、二次确认或者页面结构变了时，会在记录里标出来，不会假装成功。在题目里写 @账号名 可以让某位成员先开口。")
             }
         }
         .listStyle(.plain)
@@ -308,6 +361,18 @@ struct RoomView: View {
                                             .foregroundStyle(.orange)
                                     }
                                     Spacer(minLength: 0)
+                                    if canRetry(turn) {
+                                        Button {
+                                            Haptics.buttonTap()
+                                            runner.retry(turn.id, participants: profiles)
+                                        } label: {
+                                            Label("重试", systemImage: "arrow.clockwise")
+                                                .font(.caption2)
+                                                .labelStyle(.titleAndIcon)
+                                        }
+                                        .buttonStyle(.borderless)
+                                        .disabled(runner.phase == .running)
+                                    }
                                 }
                                 if turn.text.isEmpty && turn.status == .sending {
                                     Text("正在回复…")
@@ -357,6 +422,29 @@ struct RoomView: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
+
+                    HStack(spacing: 8) {
+                        TextField("对成员说点什么，写 @账号名 点名", text: $mentionText, axis: .vertical)
+                            .lineLimit(1...4)
+                            .textFieldStyle(.plain)
+                            .font(.callout)
+                        Button {
+                            Haptics.buttonTap()
+                            let text = mentionText
+                            mentionText = ""
+                            savedNotice = nil
+                            runner.send(text, participants: profiles)
+                        } label: {
+                            Image(systemName: "paperplane.fill")
+                        }
+                        .buttonStyle(.borderless)
+                        .disabled(mentionText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .accessibilityLabel("发送")
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .flatCardBackground(cornerRadius: 16)
+
                     Button {
                         saveToNotebook()
                     } label: {
@@ -366,12 +454,38 @@ struct RoomView: View {
                     .buttonStyle(.bordered)
                     .disabled(runner.turns.isEmpty)
 
+                    if runner.activeThreadID != nil {
+                        Button {
+                            runner.start(
+                                participants: selectedProfiles,
+                                topic: topic,
+                                mode: mode,
+                                maxRounds: rounds,
+                                dispatcher: selectedProfiles.first { $0.id == dispatcherID },
+                                maxAssignments: maxAssignments,
+                                maxHops: hops,
+                                skills: skillsForSelection(),
+                                attachment: attachment,
+                                resume: true
+                            )
+                            savedNotice = nil
+                        } label: {
+                            Label("继续这个话题", systemImage: "arrow.turn.down.right")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(selectedProfiles.count < 2)
+                    }
+
                     Button {
                         runner.start(
                             participants: selectedProfiles,
                             topic: topic,
+                            mode: mode,
                             maxRounds: rounds,
                             dispatcher: selectedProfiles.first { $0.id == dispatcherID },
+                            maxAssignments: maxAssignments,
+                            maxHops: hops,
                             skills: skillsForSelection(),
                             attachment: attachment
                         )
@@ -386,6 +500,7 @@ struct RoomView: View {
                     Button {
                         Haptics.buttonTap()
                         topic = ""
+                        mentionText = ""
                         runner.returnToSetup()
                         savedNotice = nil
                     } label: {
@@ -397,6 +512,29 @@ struct RoomView: View {
                 .padding(16)
             }
         }
+    }
+
+    /// 打开一条保存的群聊后，把题目和当时的成员找回来。
+    private func adoptRestoredThread() {
+        if !runner.lastTopic.isEmpty {
+            topic = runner.lastTopic
+        }
+        let known = Set(profiles.map(\.id))
+        let members = runner.threadMemberIDs.intersection(known)
+        if members.count >= 2 {
+            selectedIDs = members
+        }
+    }
+
+    /// 没发出去、或者上次被中断的发言可以重试。
+    private func canRetry(_ turn: RoomTurn) -> Bool {
+        guard runner.activeThreadID != nil else { return false }
+        if turn.status == .unconfirmed { return true }
+        guard turn.status == .done else { return false }
+        return turn.text.hasPrefix("（等不到回复")
+            || turn.text.hasPrefix("（消息没能发出去")
+            || turn.text.hasPrefix("（没能找到这个页面的输入框")
+            || turn.text.hasPrefix("（没能把任务发出去")
     }
 
     private func toggle(_ id: UUID) {

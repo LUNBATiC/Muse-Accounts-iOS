@@ -473,6 +473,24 @@ final class ChatHistoryDatabase {
         return topic
     }
 
+    /// 这条群聊里出现过的成员，用来在重新打开时恢复选中的账号。
+    func roomThreadProfileIDs(threadID: UUID) -> [UUID] {
+        guard db != nil else { return [] }
+        var result: [UUID] = []
+        prepare("""
+        SELECT DISTINCT profile_id FROM room_messages
+        WHERE thread_id = ?
+        """) { statement in
+            bindText(statement, 1, threadID.uuidString)
+            while step(statement) {
+                guard let text = columnText(statement, 0),
+                      let id = UUID(uuidString: text) else { continue }
+                result.append(id)
+            }
+        }
+        return result
+    }
+
     /// 保存过的群聊话题：按最近更新排，至少有一条发言才列出来。
     func roomThreadSummaries(limit: Int = 20) -> [RoomThreadSummary] {
         guard db != nil else { return [] }
