@@ -1671,6 +1671,8 @@ struct DirectChatView: View {
     @State private var isShowingTranslation = false
     @State private var copyNotice: String?
     @State private var copyNoticeTask: Task<Void, Never>?
+    @State private var markdownExportDocument = DirectChatMarkdownDocument()
+    @State private var isExportingMarkdown = false
     @State private var searchText = ""
     @FocusState private var isComposerFocused: Bool
     @FocusState private var isSearchFocused: Bool
@@ -1777,6 +1779,15 @@ struct DirectChatView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("完成") { dismiss() }
                 }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        exportMarkdown()
+                    } label: {
+                        Image(systemName: "square.and.arrow.up")
+                    }
+                    .disabled(exportableMessages.isEmpty)
+                    .accessibilityLabel("导出会话为 Markdown")
+                }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     if profile?.isCueSite == true {
                         cueAgentMenu
@@ -1850,6 +1861,12 @@ struct DirectChatView: View {
                 isPresented: $isShowingTranslation,
                 text: translationText
             )
+            .fileExporter(
+                isPresented: $isExportingMarkdown,
+                document: markdownExportDocument,
+                contentType: DirectChatMarkdownDocument.markdownType,
+                defaultFilename: markdownExportFilename
+            ) { _ in }
         }
     }
 
@@ -1964,6 +1981,52 @@ struct DirectChatView: View {
         NotebookStore.shared.insert(note)
         Haptics.buttonTap()
         showNotice("已保存到笔记")
+    }
+
+    /// 有文字、能写进导出文件的消息；空回复和只有附件的不算。
+    private var exportableMessages: [DirectChatMessage] {
+        session.messages.filter {
+            !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+    }
+
+    private var markdownExportFilename: String {
+        let cleaned = (profile?.name ?? "")
+            .replacingOccurrences(of: "/", with: "-")
+            .replacingOccurrences(of: ":", with: "-")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return "\(cleaned.isEmpty ? "直连对话" : cleaned)-直连对话.md"
+    }
+
+    private func exportMarkdown() {
+        let messages = exportableMessages
+        guard !messages.isEmpty else { return }
+        Haptics.buttonTap()
+        markdownExportDocument = DirectChatMarkdownDocument(
+            text: directChatMarkdown(messages)
+        )
+        isExportingMarkdown = true
+    }
+
+    private func directChatMarkdown(_ messages: [DirectChatMessage]) -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd HH:mm"
+        var lines: [String] = []
+        let name = (profile?.name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        lines.append("# 直连对话\(name.isEmpty ? "" : "：\(name)")")
+        lines.append("")
+        lines.append("_导出时间：\(formatter.string(from: Date())) · \(messages.count) 条消息_")
+        lines.append("")
+        for message in messages {
+            guard !message.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                continue
+            }
+            lines.append("### \(message.role == .user ? "我" : "对方")")
+            lines.append("")
+            lines.append(message.text)
+            lines.append("")
+        }
+        return lines.joined(separator: "\n")
     }
 
     private var trimmedSearchText: String {
@@ -3194,6 +3257,26 @@ private struct CueCustomRoleSheet: View {
                 }
             }
         }
+    }
+}
+
+private struct DirectChatMarkdownDocument: FileDocument {
+    static let markdownType: UTType = UTType(filenameExtension: "md") ?? .plainText
+    static var readableContentTypes: [UTType] { [markdownType] }
+
+    var text: String
+
+    init(text: String = "") {
+        self.text = text
+    }
+
+    init(configuration: ReadConfiguration) throws {
+        let data = configuration.file.regularFileContents ?? Data()
+        text = String(data: data, encoding: .utf8) ?? ""
+    }
+
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: Data(text.utf8))
     }
 }
 
