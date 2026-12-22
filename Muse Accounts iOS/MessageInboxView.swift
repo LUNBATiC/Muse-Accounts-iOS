@@ -26,6 +26,8 @@ struct MessageInboxView: View {
     @AppStorage(WorkspaceOrdering.storageKey) private var storedGroupOrder = "[]"
     /// 置顶的账号只记在这台手机上，按账号 uuid 保存。
     @AppStorage("muse-accounts:ios:inbox-pinned-profiles:v1") private var storedPinnedProfiles = "[]"
+    /// 单个账号标为已读的时间只记在这台手机上，按账号 uuid 保存。
+    @AppStorage("muse-accounts:ios:inbox-read-profiles:v1") private var storedReadProfiles = "{}"
 
     /// 允许进入消息列表的编组；空集合表示全部编组都进来。
     private var inboxGroups: Set<String> {
@@ -57,7 +59,25 @@ struct MessageInboxView: View {
 
     private func isUnread(_ entry: (profile: MuseProfile, text: String, updatedAt: Date?)) -> Bool {
         guard let updatedAt = entry.updatedAt else { return false }
-        return updatedAt > Date(timeIntervalSince1970: inboxSeenTimestamp)
+        let readAt = max(inboxSeenTimestamp, readProfileTimestamps[entry.profile.id.uuidString] ?? 0)
+        return updatedAt > Date(timeIntervalSince1970: readAt)
+    }
+
+    /// 每个账号自己标为已读的时间，按账号 uuid 保存。
+    private var readProfileTimestamps: [String: Double] {
+        guard let data = storedReadProfiles.data(using: .utf8),
+              let decoded = try? JSONDecoder().decode([String: Double].self, from: data) else {
+            return [:]
+        }
+        return decoded
+    }
+
+    private func markRead(_ profileID: UUID) {
+        var timestamps = readProfileTimestamps
+        timestamps[profileID.uuidString] = Date().timeIntervalSince1970
+        guard let data = try? JSONEncoder().encode(timestamps),
+              let text = String(data: data, encoding: .utf8) else { return }
+        storedReadProfiles = text
     }
 
     private var unreadCount: Int {
@@ -210,6 +230,18 @@ struct MessageInboxView: View {
                                         Label(pinned ? "取消置顶" : "置顶", systemImage: pinned ? "pin.slash" : "pin")
                                     }
                                     .tint(.orange)
+                                }
+                                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                    let unread = isUnread(entry)
+                                    Button {
+                                        guard unread else { return }
+                                        Haptics.buttonTap()
+                                        markRead(entry.profile.id)
+                                    } label: {
+                                        Label("标为已读", systemImage: "envelope.open")
+                                    }
+                                    .tint(AppTint.activeColor)
+                                    .disabled(!unread)
                                 }
                             }
                         } footer: {
