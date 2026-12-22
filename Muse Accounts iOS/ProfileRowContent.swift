@@ -13,6 +13,7 @@ struct ProfileRowContent: View {
     var isCompact: Bool = false
     let onTogglePreviewExpansion: () -> Void
     let onToggleNoteExpansion: () -> Void
+    @ObservedObject private var directRefresh = DirectRefreshCenter.shared
 
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
@@ -80,6 +81,14 @@ struct ProfileRowContent: View {
                         .accessibilityLabel("停在登录页：\(loginHost)")
                 }
 
+                if directRefresh.showsFailureMark(profile.id) {
+                    Label("刷新失败", systemImage: "exclamationmark.triangle")
+                        .font(.system(size: AppDesignTokens.captionSize))
+                        .foregroundStyle(.orange)
+                        .lineLimit(1)
+                        .accessibilityLabel(refreshFailureLabel)
+                }
+
                 if let quotaText = profile.quotaText, !isCompact {
                     quotaBar(quotaText)
                 }
@@ -116,6 +125,13 @@ struct ProfileRowContent: View {
     }
 
     // MARK: 副标题
+
+    private var refreshFailureLabel: String {
+        if let message = directRefresh.failureMessage(for: profile.id), !message.isEmpty {
+            return "刷新失败：\(message)"
+        }
+        return "刷新失败"
+    }
 
     /// 有备注显示备注，没有备注时显示域名（自定义网站才显示），都没有就不占这一行。
     private var subtitleText: String? {

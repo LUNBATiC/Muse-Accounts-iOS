@@ -49,11 +49,19 @@ final class LocalNotices: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    /// 一个账号的页面读到了新的消息预览。
-    func notify(profileID: UUID, name: String, preview: String?) {
+    /// 一个账号的页面或后台刷新读到了新的消息预览；
+    /// 后台刷新时不在屏幕上，不受刚回前台和正在查看的账号限制。
+    func notify(
+        profileID: UUID,
+        name: String,
+        preview: String?,
+        fromBackground: Bool = false
+    ) {
         guard Self.isEnabled else { return }
-        guard profileID != activeProfileID else { return }
-        guard Date().timeIntervalSince(settledAt) > 45 else { return }
+        if !fromBackground {
+            guard profileID != activeProfileID else { return }
+            guard Date().timeIntervalSince(settledAt) > 45 else { return }
+        }
         if let last = lastNoticeAt[profileID], Date().timeIntervalSince(last) < minimumInterval {
             return
         }

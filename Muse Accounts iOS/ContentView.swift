@@ -1187,6 +1187,7 @@ struct ContentView: View {
         }
         await automaticSyncOnLaunch()
         MuseQuotaRefresher.shared.refreshIfNeeded(profiles: store.profiles, store: store)
+        DirectRefreshCenter.shared.activate(store: store)
     }
 
     private var autoLockDelay: PrivacyAutoLockDelay {
@@ -1206,6 +1207,7 @@ struct ContentView: View {
     /// the list unlocked until its time has passed.
     private func handleLeavingApp() {
         saveToICloud()
+        DirectRefreshCenter.shared.deactivate()
         guard isPrivacyLockEnabled, isListUnlocked else { return }
         if autoLockDelay == .immediate {
             isListUnlocked = false
@@ -1224,6 +1226,7 @@ struct ContentView: View {
         store.expireStaleMessagePreviews()
         normalizeSelectedGroup()
         MuseQuotaRefresher.shared.refreshIfNeeded(profiles: store.profiles, store: store)
+        DirectRefreshCenter.shared.activate(store: store)
         authenticateForLockIfNeeded()
     }
 

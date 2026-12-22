@@ -975,6 +975,62 @@ final class MuseChatClient {
         return .success(MuseMediaCollector.stripSandboxPlaceholders(from: result.text))
     }
 
+    /// 定时刷新时：只用账号自己的登录 Cookie 走一次加密通道，读一次 /chat/history
+    /// 里最后一条助手回复；不发消息，也不改账号资料。
+    func fetchLatestAssistantReply() async -> DirectReplyOutcome {
+        if cancelled || Task.isCancelled { return .unavailable("已停止") }
+        let cookieHeader = await Self.cookieHeader(for: profileID)
+        guard !cookieHeader.isEmpty else {
+            return .needsAuth("缺少 Muse 登录 Cookie")
+        }
+        if cancelled || Task.isCancelled { return .unavailable("已停止") }
+
+        let connection: MuseNoiseConnection
+        switch await connect(cookieHeader: cookieHeader) {
+        case .ok(let value):
+            connection = value
+        case .needsAuth:
+            return .needsAuth("Muse 登录已过期")
+        case .unavailable(let reason):
+            return .unavailable(reason)
+        case .stopped:
+            return .unavailable("已停止")
+        }
+        self.connection = connection
+        defer {
+            connection.close()
+            self.connection = nil
+        }
+        if cancelled || Task.isCancelled { return .unavailable("已停止") }
+
+        do {
+            let result = try await connection.unary(
+                service: 0,
+                verb: "GET",
+                path: "/chat/history?limit=15",
+                body: Data(),
+                timeout: 8
+            )
+            let status = Int(result.status)
+            if status == 401 || status == 403 {
+                return .needsAuth("Muse 登录已过期")
+            }
+            guard (200..<300).contains(status) else {
+                return .unavailable("Muse 历史返回 HTTP \(status)")
+            }
+            guard !result.data.isEmpty else { return .success("") }
+            let json = try JSONSerialization.jsonObject(
+                with: result.data,
+                options: [.fragmentsAllowed]
+            )
+            let text = Self.lastAssistantHistoryText(json, sentNodeID: "")
+            return .success(text ?? "")
+        } catch {
+            if cancelled || Task.isCancelled { return .unavailable("已停止") }
+            return .unavailable("Muse 读取最新回复失败：\(error.localizedDescription)")
+        }
+    }
+
     // MARK: - 连接
 
     private enum CredentialsOutcome {

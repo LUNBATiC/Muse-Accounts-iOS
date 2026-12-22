@@ -11,6 +11,7 @@ struct Muse_Accounts_iOSApp: App {
 
     init() {
         CrashLogger.install()
+        DirectRefreshBackground.register()
         _previousCrash = State(initialValue: CrashLogger.previousLog())
     }
 

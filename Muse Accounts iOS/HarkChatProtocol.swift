@@ -1407,3 +1407,52 @@ final class HarkChatClient {
         return raw.addingPercentEncoding(withAllowedCharacters: allowed) ?? raw
     }
 }
+
+extension HarkChatClient {
+    /// 定时刷新时：只读一次主会话里最新的一条助手回复；不改任何消息、审批或账号资料。
+    func fetchLatestAssistantReply() async -> DirectReplyOutcome {
+        if cancelled || Task.isCancelled { return .unavailable("已停止") }
+        let cookieHeader = await HarkHTTP.cookieHeader(for: profileID)
+        guard !cookieHeader.isEmpty else {
+            return .needsAuth("缺少 Hark 登录 Cookie")
+        }
+        let cid: String
+        do {
+            cid = try await fetchMainConversation(cookieHeader: cookieHeader)
+        } catch let error as HarkChatError {
+            switch error {
+            case .needsAuth(let message):
+                return .needsAuth(message)
+            case .unavailable(let message):
+                return .unavailable(message)
+            }
+        } catch {
+            return .unavailable("Hark 读取最新回复失败：\(error.localizedDescription)")
+        }
+        if cancelled || Task.isCancelled { return .unavailable("已停止") }
+
+        var messages: [String: HarkMsgState] = [:]
+        switch await fetchPollFrames(
+            cid: cid,
+            manager: Self.newIdentifier(),
+            cookieHeader: cookieHeader
+        ) {
+        case .frames(let frames):
+            for frame in frames {
+                applyFrame(frame, cid: cid, ignoredApprovalIDs: [], messages: &messages)
+            }
+        case .needsAuth:
+            return .needsAuth("Hark 登录已过期")
+        case .failed:
+            return .unavailable("Hark 同步失败")
+        }
+        let assistant = messages.values.filter { message in
+            message.role.lowercased() == "assistant"
+                && !message.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        if let best = bestPayload(in: Array(assistant)) {
+            return .success(best.content)
+        }
+        return .success("")
+    }
+}

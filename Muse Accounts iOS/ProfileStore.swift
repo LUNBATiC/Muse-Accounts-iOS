@@ -622,6 +622,15 @@ final class ProfileStore: ObservableObject {
         }
     }
 
+    /// 后台刷新跑完、App 可能马上被系统挂起时，把还在等待的预览更新立刻写进文件。
+    func flushPendingPreviewSave() {
+        guard let pending = pendingPreviewSave else { return }
+        pendingPreviewSave = nil
+        guard !pending.isCancelled else { return }
+        pending.cancel()
+        saveProfiles(countsAsContentChange: false)
+    }
+
     func toggleMessagePreviewHidden(_ id: UUID) {
         guard let index = profiles.firstIndex(where: { $0.id == id }) else { return }
         profiles[index].isMessagePreviewHidden.toggle()

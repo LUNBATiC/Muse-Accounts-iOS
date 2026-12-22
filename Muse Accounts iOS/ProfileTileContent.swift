@@ -21,6 +21,7 @@ struct ProfileTileContent<MenuContent: View>: View {
     let onToggleNoteExpansion: () -> Void
     let onTogglePreviewExpansion: () -> Void
     let menuContent: () -> MenuContent
+    @ObservedObject private var directRefresh = DirectRefreshCenter.shared
 
     init(
         profile: MuseProfile,
@@ -56,6 +57,13 @@ struct ProfileTileContent<MenuContent: View>: View {
         self.onToggleNoteExpansion = onToggleNoteExpansion
         self.onTogglePreviewExpansion = onTogglePreviewExpansion
         self.menuContent = menuContent
+    }
+
+    private var refreshFailureLabel: String {
+        if let message = directRefresh.failureMessage(for: profile.id), !message.isEmpty {
+            return "刷新失败：\(message)"
+        }
+        return "刷新失败"
     }
 
     var body: some View {
@@ -155,6 +163,15 @@ struct ProfileTileContent<MenuContent: View>: View {
                             .truncationMode(.tail)
                             .multilineTextAlignment(.center)
                             .accessibilityLabel("停在登录页：\(loginHost)")
+                    }
+
+                    if directRefresh.showsFailureMark(profile.id) {
+                        Label("刷新失败", systemImage: "exclamationmark.triangle")
+                            .font(.caption2)
+                            .foregroundStyle(.orange)
+                            .lineLimit(1)
+                            .multilineTextAlignment(.center)
+                            .accessibilityLabel(refreshFailureLabel)
                     }
 
                     if !profile.isMuseSite && !profile.isHarkSite && !profile.isCueSite
