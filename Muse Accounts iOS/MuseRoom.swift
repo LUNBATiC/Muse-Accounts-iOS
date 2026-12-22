@@ -330,18 +330,18 @@ enum RoomMode: String, CaseIterable, Identifiable, Equatable {
 
 /// 群聊里的 @ 点名：从一段文字里认出被点到的成员，按出现顺序。
 enum RoomMention {
-    static func members(in text: String, from participants: [MuseProfile]) -> [MuseProfile] {
+    static func members(in text: String, from members: [RoomMemberRef]) -> [RoomMemberRef] {
         guard !text.isEmpty else { return [] }
-        let names = participants
+        let candidates = members
             .filter { !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
             .sorted { $0.name.count > $1.name.count }
-        guard !names.isEmpty else { return [] }
-        var found: [MuseProfile] = []
+        guard !candidates.isEmpty else { return [] }
+        var found: [RoomMemberRef] = []
         var index = text.startIndex
         while index < text.endIndex {
             guard let at = text[index...].firstIndex(of: "@") else { break }
             let after = text.index(after: at)
-            if let match = names.first(where: { text[after...].hasPrefix($0.name) }) {
+            if let match = candidates.first(where: { text[after...].hasPrefix($0.name) }) {
                 if !found.contains(where: { $0.id == match.id }) {
                     found.append(match)
                 }
@@ -387,8 +387,8 @@ final class MuseRoomRunner: ObservableObject {
     /// 并行那一轮同时跑的几个成员。
     private var parallelTasks: [Task<Void, Never>] = []
     private var oldestLoadedSeq: Int?
-    /// 发起这一局用的成员，点名继续和重试时要用。
-    private var participants: [MuseProfile] = []
+    /// 发起这一局用的成员（账号、外部 AI、渠道），点名继续和重试时要用。
+    private var members: [RoomMemberRef] = []
 
     /// 整场讨论的 Markdown，可以整段存进笔记本。
     var transcriptMarkdown: String {
@@ -429,8 +429,12 @@ final class MuseRoomRunner: ObservableObject {
     private let pauseRange: ClosedRange<Double> = 2.0...5.0
 
     /// 开一局。`resume` 为真时接着当前绑定的线程往下说，不再新建一条记录。
+    ///
+    /// 成员可以是网址账号、走协议直连的账号、外部 AI，或者「渠道」。
     func start(
         participants: [MuseProfile],
+        aiMembers: [RoomExternalAI] = [],
+        includeChannel: Bool = false,
         topic: String,
         mode: RoomMode = .rounds,
         maxRounds: Int,
@@ -441,8 +445,13 @@ final class MuseRoomRunner: ObservableObject {
         attachment: RoomAttachment? = nil,
         resume: Bool = false
     ) {
-        guard participants.count >= 2 else {
-            statusLine = "至少选两个账号"
+        let refs = Self.memberRefs(
+            accounts: participants,
+            aiMembers: aiMembers,
+            includeChannel: includeChannel
+        )
+        guard refs.count >= 2 else {
+            statusLine = "至少选两位成员"
             return
         }
         var trimmedTopic = topic.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -472,13 +481,13 @@ final class MuseRoomRunner: ObservableObject {
             UserDefaults.standard.set(threadID.uuidString, forKey: Self.lastThreadKey)
         }
         lastTopic = trimmedTopic
-        threadMemberIDs.formUnion(participants.map(\.id))
+        threadMemberIDs.formUnion(refs.map(\.id))
         if let context {
             sharedContext = context
         }
         persistContext()
         self.mode = mode
-        self.participants = participants
+        self.members = refs
         loadSavedThreads()
         phase = .running
         statusLine = "正在准备页面…"
@@ -495,12 +504,26 @@ final class MuseRoomRunner: ObservableObject {
         task = Task { [weak self] in
             guard let self else { return }
             await self.runPipeline(
-                participants: participants,
+                members: refs,
                 topic: trimmedTopic,
                 rounds: rounds,
                 baseRound: baseRound
             )
         }
+    }
+
+    /// 把三种成员排成一条列表；渠道排在最后。
+    static func memberRefs(
+        accounts: [MuseProfile],
+        aiMembers: [RoomExternalAI],
+        includeChannel: Bool
+    ) -> [RoomMemberRef] {
+        var refs = accounts.map(RoomMemberRef.account)
+        refs.append(contentsOf: aiMembers.map(RoomMemberRef.ai))
+        if includeChannel {
+            refs.append(.channel)
+        }
+        return refs
     }
 
     func stop() {
@@ -657,21 +680,28 @@ final class MuseRoomRunner: ObservableObject {
     }
 
     /// 主持人点名：@ 到谁就只发给谁，没写 @ 就发给这条线程里的成员。
-    func send(_ text: String, participants: [MuseProfile]) {
+    func send(_ text: String, participants: [MuseProfile], aiMembers: [RoomExternalAI] = []) {
         guard phase != .running else { return }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        guard !participants.isEmpty else {
-            statusLine = "还没有可用的账号"
+        let allMembers = members.isEmpty
+            ? Self.memberRefs(
+                accounts: participants,
+                aiMembers: roomAIMembers(fallback: aiMembers),
+                includeChannel: threadMemberIDs.contains(RoomMemberRef.channelID)
+            )
+            : roomAIMembersMerged(into: members, extra: aiMembers)
+        guard !allMembers.isEmpty else {
+            statusLine = "还没有可用的成员"
             return
         }
-        self.participants = participants
-        let threadPool = participants.filter {
+        self.members = allMembers
+        let threadPool = allMembers.filter {
             threadMemberIDs.isEmpty || threadMemberIDs.contains($0.id)
         }
-        let named = RoomMention.members(in: trimmed, from: participants)
+        let named = RoomMention.members(in: trimmed, from: allMembers)
         let targets = named.isEmpty
-            ? (threadPool.isEmpty ? participants : threadPool)
+            ? (threadPool.isEmpty ? allMembers : threadPool)
             : named
         guard !targets.isEmpty else {
             statusLine = "点名的人都不在这条群聊里"
@@ -686,7 +716,7 @@ final class MuseRoomRunner: ObservableObject {
             let threadID = UUID()
             baseRound = 0
             activeThreadID = threadID
-            threadMemberIDs = Set(participants.map(\.id))
+            threadMemberIDs = Set(allMembers.map(\.id))
             lastTopic = trimmed
             ChatHistoryDatabase.shared.createRoomThread(id: threadID, topic: trimmed)
             UserDefaults.standard.set(threadID.uuidString, forKey: Self.lastThreadKey)
@@ -701,7 +731,7 @@ final class MuseRoomRunner: ObservableObject {
         statusLine = named.isEmpty
             ? "正在请每位成员回答…"
             : "正在请「\(targets.map(\.name).joined(separator: "、"))」回答…"
-        MusePagePool.shared.pin(Set(targets.map(\.id)))
+        MusePagePool.shared.pin(Set(targets.compactMap { $0.account?.id }))
 
         task = Task { [weak self] in
             guard let self else { return }
@@ -712,7 +742,7 @@ final class MuseRoomRunner: ObservableObject {
             } else {
                 for entry in prompts {
                     guard !Task.isCancelled else { return }
-                    await self.speak(participant: entry.0, prompt: entry.1, round: roundNumber)
+                    await self.speak(member: entry.0, prompt: entry.1, round: roundNumber)
                     guard !Task.isCancelled else { return }
                     try? await Task.sleep(for: .seconds(Double.random(in: self.pauseRange)))
                 }
@@ -725,20 +755,45 @@ final class MuseRoomRunner: ObservableObject {
         }
     }
 
+    /// 线程里已有的成员，补上这次界面上新勾的外部 AI。
+    private func roomAIMembersMerged(
+        into current: [RoomMemberRef],
+        extra: [RoomExternalAI]
+    ) -> [RoomMemberRef] {
+        var refs = current
+        for ai in extra where !refs.contains(where: { $0.id == ai.id }) {
+            refs.append(.ai(ai))
+        }
+        return refs
+    }
+
+    /// 还没有成员时，把界面上能用的外部 AI 找出来。
+    private func roomAIMembers(fallback: [RoomExternalAI]) -> [RoomExternalAI] {
+        guard !threadMemberIDs.isEmpty else { return fallback }
+        let store = RoomAIStore.shared
+        return threadMemberIDs.compactMap { store.member(id: $0) }
+    }
+
     /// 重试一条没发出去、或者上次被中断的发言：用它在记录里原来的位置重来一次。
-    func retry(_ turnID: UUID, participants: [MuseProfile]) {
+    func retry(_ turnID: UUID, participants: [MuseProfile], aiMembers: [RoomExternalAI] = []) {
         guard phase != .running,
               let threadID = activeThreadID,
               let index = turns.firstIndex(where: { $0.id == turnID }) else {
             return
         }
-        let pool = participants.isEmpty ? self.participants : participants
+        let pool = members.isEmpty
+            ? Self.memberRefs(
+                accounts: participants,
+                aiMembers: aiMembers,
+                includeChannel: threadMemberIDs.contains(RoomMemberRef.channelID)
+            )
+            : members
         let turn = turns[index]
         guard let member = pool.first(where: { $0.id == turn.profileID }) else {
             statusLine = "这个成员现在不在了，没法重试"
             return
         }
-        self.participants = pool
+        self.members = pool
         let context = Array(turns.prefix(index))
         var pending = turn
         pending.text = ""
@@ -749,7 +804,9 @@ final class MuseRoomRunner: ObservableObject {
         stopTask()
         phase = .running
         statusLine = "正在重试「\(turn.name)」…"
-        MusePagePool.shared.pin([member.id])
+        if let account = member.account {
+            MusePagePool.shared.pin([account.id])
+        }
         let promptText = continuationPrompt(
             topic: lastTopic,
             round: turn.round,
@@ -759,7 +816,7 @@ final class MuseRoomRunner: ObservableObject {
         task = Task { [weak self] in
             guard let self else { return }
             await self.speak(
-                participant: member,
+                member: member,
                 prompt: promptText,
                 round: turn.round,
                 replacing: turnID
@@ -775,16 +832,17 @@ final class MuseRoomRunner: ObservableObject {
     // MARK: - 跑一场群聊
 
     private func runPipeline(
-        participants: [MuseProfile],
+        members: [RoomMemberRef],
         topic: String,
         rounds: Int,
         baseRound: Int
     ) async {
-        // 每个成员的页面先各自加载好，后面每一轮都复用同一个页面，聊天记录才连得上。
-        for participant in participants {
+        // 要网页的成员先把页面各自加载好，后面每一轮都复用同一个页面，聊天记录才连得上。
+        for member in members {
             guard !Task.isCancelled else { return }
-            statusLine = "正在打开「\(participant.name)」…"
-            let page = MusePagePool.shared.page(for: participant)
+            guard let profile = member.account else { continue }
+            statusLine = "正在打开「\(profile.name)」…"
+            let page = MusePagePool.shared.page(for: profile)
             await waitUntilLoaded(page, timeout: 25)
         }
         guard !Task.isCancelled else { return }
@@ -792,33 +850,33 @@ final class MuseRoomRunner: ObservableObject {
         switch mode {
         case .rounds:
             await runRounds(
-                participants: participants,
+                members: members,
                 topic: topic,
                 rounds: rounds,
                 baseRound: baseRound
             )
         case .parallel:
             await runParallelRounds(
-                participants: participants,
+                members: members,
                 topic: topic,
                 rounds: rounds,
                 baseRound: baseRound
             )
         case .review:
-            await runReview(participants: participants, topic: topic, baseRound: baseRound)
+            await runReview(members: members, topic: topic, baseRound: baseRound)
         case .relay:
-            await runRelay(participants: participants, topic: topic, baseRound: baseRound)
+            await runRelay(members: members, topic: topic, baseRound: baseRound)
         case .dispatch:
             if let dispatcher {
                 await runDispatch(
-                    participants: participants,
+                    members: members,
                     topic: topic,
                     dispatcher: dispatcher,
                     baseRound: baseRound
                 )
             } else {
                 await runRounds(
-                    participants: participants,
+                    members: members,
                     topic: topic,
                     rounds: rounds,
                     baseRound: baseRound
@@ -835,19 +893,19 @@ final class MuseRoomRunner: ObservableObject {
 
     /// 轮流发言：一位接一位，后说的人能看到前面的记录。
     private func runRounds(
-        participants: [MuseProfile],
+        members: [RoomMemberRef],
         topic: String,
         rounds: Int,
         baseRound: Int
     ) async {
         for round in 1...rounds {
             let roundNumber = baseRound + round
-            for participant in participants {
+            for member in members {
                 guard !Task.isCancelled else { return }
-                statusLine = "第 \(roundNumber) 轮 · 等「\(participant.name)」开口…"
+                statusLine = "第 \(roundNumber) 轮 · 等「\(member.name)」开口…"
                 await speak(
-                    participant: participant,
-                    prompt: prompt(topic: topic, round: roundNumber, speaker: participant),
+                    member: member,
+                    prompt: prompt(topic: topic, round: roundNumber, speaker: member),
                     round: roundNumber
                 )
                 guard !Task.isCancelled else { return }
@@ -858,7 +916,7 @@ final class MuseRoomRunner: ObservableObject {
 
     /// 并行讨论：同一轮的成员同时回答，提示都按这一轮开始前的记录来写。
     private func runParallelRounds(
-        participants: [MuseProfile],
+        members: [RoomMemberRef],
         topic: String,
         rounds: Int,
         baseRound: Int
@@ -866,14 +924,14 @@ final class MuseRoomRunner: ObservableObject {
         for round in 1...rounds {
             let roundNumber = baseRound + round
             guard !Task.isCancelled else { return }
-            statusLine = "第 \(roundNumber) 轮 · \(participants.count) 位同时回答…"
-            let jobs = participants.map { participant in
+            statusLine = "第 \(roundNumber) 轮 · \(members.count) 位同时回答…"
+            let jobs = members.map { member in
                 (
-                    member: participant,
+                    member: member,
                     prompt: prompt(
                         topic: topic,
                         round: roundNumber,
-                        speaker: participant,
+                        speaker: member,
                         parallel: true
                     ),
                     round: roundNumber
@@ -887,16 +945,16 @@ final class MuseRoomRunner: ObservableObject {
 
     /// 评审流：各自写初稿 → 互相评审 → 按意见修订，每一段都同时进行。
     private func runReview(
-        participants: [MuseProfile],
+        members: [RoomMemberRef],
         topic: String,
         baseRound: Int
     ) async {
         let draftRound = baseRound + 1
         statusLine = "第 \(draftRound) 轮 · 各自写初稿…"
-        await runConcurrently(participants.map { participant in
+        await runConcurrently(members.map { member in
             (
-                member: participant,
-                prompt: draftPrompt(topic: topic, round: draftRound, speaker: participant),
+                member: member,
+                prompt: draftPrompt(topic: topic, round: draftRound, speaker: member),
                 round: draftRound
             )
         })
@@ -912,14 +970,14 @@ final class MuseRoomRunner: ObservableObject {
 
         let reviewRound = draftRound + 1
         statusLine = "第 \(reviewRound) 轮 · 互相评审…"
-        await runConcurrently(participants.map { participant in
+        await runConcurrently(members.map { member in
             (
-                member: participant,
+                member: member,
                 prompt: reviewPrompt(
                     topic: topic,
                     round: reviewRound,
                     drafts: drafts,
-                    speaker: participant
+                    speaker: member
                 ),
                 round: reviewRound
             )
@@ -931,15 +989,15 @@ final class MuseRoomRunner: ObservableObject {
         }
         let revisionRound = reviewRound + 1
         statusLine = "第 \(revisionRound) 轮 · 按评审意见修订…"
-        await runConcurrently(participants.map { participant in
+        await runConcurrently(members.map { member in
             (
-                member: participant,
+                member: member,
                 prompt: revisionPrompt(
                     topic: topic,
                     round: revisionRound,
                     drafts: drafts,
                     reviews: reviews,
-                    speaker: participant
+                    speaker: member
                 ),
                 round: revisionRound
             )
@@ -948,13 +1006,13 @@ final class MuseRoomRunner: ObservableObject {
 
     /// A2A 接力：说完的人用 @成员 把话交给下一位，最多走 maxHops + 1 跳。
     private func runRelay(
-        participants: [MuseProfile],
+        members: [RoomMemberRef],
         topic: String,
         baseRound: Int
     ) async {
-        guard !participants.isEmpty else { return }
-        let named = RoomMention.members(in: topic, from: participants)
-        var speaker = named.first ?? participants[0]
+        guard !members.isEmpty else { return }
+        let named = RoomMention.members(in: topic, from: members)
+        var speaker = named.first ?? members[0]
         let limit = maxHops + 1
 
         for hop in 1...limit {
@@ -962,18 +1020,18 @@ final class MuseRoomRunner: ObservableObject {
             let roundNumber = baseRound + hop
             statusLine = "第 \(hop)/\(limit) 跳 · 等「\(speaker.name)」…"
             let reply = await speak(
-                participant: speaker,
+                member: speaker,
                 prompt: relayPrompt(
                     topic: topic,
                     round: roundNumber,
                     speaker: speaker,
-                    participants: participants
+                    members: members
                 ),
                 round: roundNumber
             )
             guard !Task.isCancelled else { return }
             guard let reply else { break }
-            guard let next = RoomMention.members(in: reply, from: participants)
+            guard let next = RoomMention.members(in: reply, from: members)
                 .first(where: { $0.id != speaker.id }) else {
                 statusLine = "接力在「\(speaker.name)」这里结束"
                 return
@@ -985,9 +1043,9 @@ final class MuseRoomRunner: ObservableObject {
         statusLine = "接力走完 \(limit) 跳"
     }
 
-    /// 让几位成员同时说话：每个成员各自在自己的页面里发，互不等待。
+    /// 让几位成员同时说话：各自走自己的通道，互不等待。
     private func runConcurrently(
-        _ jobs: [(member: MuseProfile, prompt: String, round: Int)]
+        _ jobs: [(member: RoomMemberRef, prompt: String, round: Int)]
     ) async {
         guard !jobs.isEmpty else { return }
         var started: [Task<Void, Never>] = []
@@ -995,7 +1053,7 @@ final class MuseRoomRunner: ObservableObject {
             guard !Task.isCancelled else { break }
             let child = Task { @MainActor in
                 _ = await self.speak(
-                    participant: job.member,
+                    member: job.member,
                     prompt: job.prompt,
                     round: job.round
                 )
@@ -1012,18 +1070,18 @@ final class MuseRoomRunner: ObservableObject {
     /// 指挥官派活：先让指挥官把题目拆成任务交出去，再把每个任务发给对应成员，
     /// 最后请指挥官汇总。指挥官只负责分派，分派结果在记录里标成「派活」。
     private func runDispatch(
-        participants: [MuseProfile],
+        members: [RoomMemberRef],
         topic: String,
         dispatcher: MuseProfile,
         baseRound: Int
     ) async {
         statusLine = "「\(dispatcher.name)」正在分派任务…"
-        let roster = participants
+        let roster = members
             .filter { $0.id != dispatcher.id }
             .map { "\($0.name)" }
             .joined(separator: "、")
         let planPrompt = """
-        \(roleGuidance(for: dispatcher))【派活】议题：\(topic)
+        \(roleGuidance(for: dispatcher.id))【派活】议题：\(topic)
 
         你可以把工作交给这些成员：\(roster)。
         请把任务拆成最多 \(maxAssignments) 条，每条一行，严格按这个格式写：
@@ -1037,14 +1095,14 @@ final class MuseRoomRunner: ObservableObject {
         guard !Task.isCancelled else { return }
         guard sent.didSend else {
             appendTurn(
-                participant: dispatcher,
+                member: .account(dispatcher),
                 text: "（没能把任务发出去：这个页面找不到输入框）",
                 round: baseRound
             )
             return
         }
         let planTurnID = appendTurn(
-            participant: dispatcher,
+            member: .account(dispatcher),
             text: "",
             round: baseRound,
             status: .sending
@@ -1058,21 +1116,21 @@ final class MuseRoomRunner: ObservableObject {
         guard !Task.isCancelled else { return }
         updateTurn(planTurnID, text: plan, status: .done)
 
-        let assignments = parseAssignments(plan, participants: participants, dispatcher: dispatcher)
+        let assignments = parseAssignments(plan, members: members, dispatcher: dispatcher)
         guard !assignments.isEmpty else {
             appendTurn(
-                participant: dispatcher,
+                member: .account(dispatcher),
                 text: "（没有从分派结果里认出任务，改成普通轮流发言）",
                 round: baseRound
             )
-            for participant in participants where participant.id != dispatcher.id {
+            for member in members where member.id != dispatcher.id {
                 guard !Task.isCancelled else { return }
                 await speak(
-                    participant: participant,
+                    member: member,
                     prompt: prompt(
                         topic: topic,
                         round: baseRound + 1,
-                        speaker: participant
+                        speaker: member
                     ),
                     round: baseRound + 1
                 )
@@ -1085,7 +1143,7 @@ final class MuseRoomRunner: ObservableObject {
             guard !Task.isCancelled else { return }
             statusLine = "第 \(index + 1)/\(assignments.count) 个任务：\(assignment.member.name)"
             let taskPrompt = """
-            \(roleGuidance(for: assignment.member))【派活】议题：\(topic)
+            \(roleGuidance(for: assignment.member.id))【派活】议题：\(topic)
 
             指挥官「\(dispatcher.name)」把这条任务交给你：
             \(assignment.task)
@@ -1093,7 +1151,7 @@ final class MuseRoomRunner: ObservableObject {
             请直接完成它，给出可以用的结果，不要只复述任务。
             """
             if let reply = await speak(
-                participant: assignment.member,
+                member: assignment.member,
                 prompt: taskPrompt,
                 round: baseRound + index + 1
             ) {
@@ -1106,7 +1164,7 @@ final class MuseRoomRunner: ObservableObject {
         guard !summaries.isEmpty, !Task.isCancelled else { return }
         statusLine = "「\(dispatcher.name)」正在汇总…"
         let summaryPrompt = """
-        \(roleGuidance(for: dispatcher))【派活】议题：\(topic)
+        \(roleGuidance(for: dispatcher.id))【派活】议题：\(topic)
 
         成员交回来的结果：
         \(summaries.joined(separator: "\n\n"))
@@ -1114,7 +1172,7 @@ final class MuseRoomRunner: ObservableObject {
         请汇总成一份结论：哪些做完了、关键结论是什么、还有什么没解决。不要重复每个成员的原话。
         """
         _ = await speak(
-            participant: dispatcher,
+            member: .account(dispatcher),
             prompt: summaryPrompt,
             round: baseRound + assignments.count + 1
         )
@@ -1123,12 +1181,12 @@ final class MuseRoomRunner: ObservableObject {
     /// 从指挥官的回复里认出「任务／交给」的配对，认不出的成员按顺序补位。
     private func parseAssignments(
         _ plan: String,
-        participants: [MuseProfile],
+        members: [RoomMemberRef],
         dispatcher: MuseProfile
-    ) -> [(task: String, member: MuseProfile)] {
-        let candidates = participants.filter { $0.id != dispatcher.id }
+    ) -> [(task: String, member: RoomMemberRef)] {
+        let candidates = members.filter { $0.id != dispatcher.id }
         guard !candidates.isEmpty else { return [] }
-        var result: [(task: String, member: MuseProfile)] = []
+        var result: [(task: String, member: RoomMemberRef)] = []
         var pendingTask: String?
         for line in plan.split(whereSeparator: \.isNewline) {
             let text = line.trimmingCharacters(in: .whitespaces)
@@ -1169,16 +1227,273 @@ final class MuseRoomRunner: ObservableObject {
 
     /// 让一位成员说一次，成功时返回它的回复。
     ///
+    /// 账号可以先试直连协议（用不上就回到网页会话）；外部 AI 走它自己的兼容接口；
+    /// 渠道每次都挑额度剩得最多的可用账号，失败就冷却换下一个。
+    ///
     /// 给了 `replacing` 时，这次的说法写回记录里原来那条（重试用），不再新加一条。
     @discardableResult
     private func speak(
-        participant: MuseProfile,
+        member: RoomMemberRef,
         prompt: String,
         round: Int,
         replacing existingTurnID: UUID? = nil
     ) async -> String? {
-        statusLine = "等「\(participant.name)」开口…"
-        let page = MusePagePool.shared.page(for: participant)
+        switch member {
+        case .channel:
+            return await speakViaChannel(prompt: prompt, round: round, replacing: existingTurnID)
+        case .ai(let ai):
+            return await speakExternalAI(
+                ai,
+                prompt: prompt,
+                round: round,
+                replacing: existingTurnID
+            )
+        case .account(let profile):
+            if shouldUseDirect(member), !(round <= 1 && attachment != nil) {
+                switch await speakDirect(
+                    profile,
+                    prompt: prompt,
+                    round: round,
+                    replacing: existingTurnID
+                ) {
+                case .replied(let text):
+                    return text
+                case .stopped:
+                    return nil
+                case .fallback:
+                    guard !Task.isCancelled else { return nil }
+                }
+            }
+            return await speakOnPage(
+                profile,
+                prompt: prompt,
+                round: round,
+                replacing: existingTurnID
+            )
+        }
+    }
+
+    /// 直连那一次的结果：说了、该回到网页会话、或者被停掉。
+    private enum DirectAttempt {
+        case replied(String)
+        case fallback
+        case stopped
+    }
+
+    /// 这位账号成员要不要先走协议直连。
+    private func shouldUseDirect(_ member: RoomMemberRef) -> Bool {
+        guard let profile = member.account,
+              RoomProtocolSpeaker.supportsProtocol(profile),
+              sharedContext.usesDirect(member.id) else {
+            return false
+        }
+        return true
+    }
+
+    /// 走协议直连；协议用不上时交给调用方回到网页会话。
+    private func speakDirect(
+        _ profile: MuseProfile,
+        prompt: String,
+        round: Int,
+        replacing existingTurnID: UUID?
+    ) async -> DirectAttempt {
+        statusLine = "等「\(profile.name)」直连回答…"
+        let member = RoomMemberRef.account(profile)
+        let pendingID: UUID
+        if let existingTurnID, turns.contains(where: { $0.id == existingTurnID }) {
+            pendingID = existingTurnID
+            updateTurn(existingTurnID, text: "", status: .sending)
+        } else {
+            pendingID = appendTurn(member: member, text: "", round: round, status: .sending)
+        }
+        let outcome = await RoomProtocolSpeaker.speak(profile: profile, prompt: prompt)
+        switch outcome {
+        case .success(let text):
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else {
+                discardTurn(pendingID)
+                return .fallback
+            }
+            guard !isRepeat(trimmed, from: member) else {
+                updateTurn(pendingID, text: "（直接回复和上一条重复，已跳过）", status: .done)
+                return .replied(trimmed)
+            }
+            updateTurn(pendingID, text: trimmed, status: .done)
+            return .replied(trimmed)
+        case .stopped:
+            return .stopped
+        case .needsAuth(let reason), .unavailable(let reason), .failed(let reason):
+            // 协议这条路不通：把刚占的位子收回，改用网页会话，其他成员不受影响。
+            discardTurn(pendingID)
+            statusLine = "「\(profile.name)」直连用不上（\(reason)），改用网页会话"
+            return .fallback
+        case .awaitingApproval:
+            discardTurn(pendingID)
+            statusLine = "「\(profile.name)」的直连停在审批上，改用网页会话"
+            return .fallback
+        }
+    }
+
+    /// 收掉一条还没真正发出去的占位发言。
+    private func discardTurn(_ id: UUID) {
+        turns.removeAll { $0.id == id }
+        if let threadID = activeThreadID {
+            ChatHistoryDatabase.shared.deleteRoomTurn(id: id, threadID: threadID)
+        }
+    }
+
+    /// 外部 AI：调用它自己的 OpenAI 兼容接口；失败只在记录里标出来。
+    private func speakExternalAI(
+        _ ai: RoomExternalAI,
+        prompt: String,
+        round: Int,
+        replacing existingTurnID: UUID?
+    ) async -> String? {
+        statusLine = "等「\(ai.name)」回答…"
+        let member = RoomMemberRef.ai(ai)
+        let pendingID: UUID
+        if let existingTurnID, turns.contains(where: { $0.id == existingTurnID }) {
+            pendingID = existingTurnID
+            updateTurn(existingTurnID, text: "", status: .sending)
+        } else {
+            pendingID = appendTurn(member: member, text: "", round: round, status: .sending)
+        }
+        guard let key = RoomAIStore.shared.apiKey(for: ai.id) else {
+            updateTurn(pendingID, text: "（还没有填写这条外部 AI 的密钥）", status: .done)
+            return nil
+        }
+        let image = round <= 1 ? attachment : nil
+        do {
+            let reply = try await RoomAIClient.reply(
+                member: ai,
+                prompt: prompt,
+                image: image,
+                key: key
+            )
+            guard !Task.isCancelled else {
+                updateTurn(pendingID, text: "（已停止）", status: .done)
+                return nil
+            }
+            updateTurn(pendingID, text: reply, status: .done)
+            return reply
+        } catch {
+            guard !Task.isCancelled else {
+                updateTurn(pendingID, text: "（已停止）", status: .done)
+                return nil
+            }
+            updateTurn(pendingID, text: "（外部 AI 没有回答：\(error.localizedDescription)）", status: .done)
+            return nil
+        }
+    }
+
+    /// 渠道：按剩余额度挑一个可用账号，失败就冷却换下一个。
+    private func speakViaChannel(
+        prompt: String,
+        round: Int,
+        replacing existingTurnID: UUID?
+    ) async -> String? {
+        let pool = members.compactMap(\.account)
+        var candidates = RoomChannelRouter.candidates(from: pool)
+        guard !candidates.isEmpty else {
+            let text = pool.isEmpty
+                ? "（渠道没有可用账号）"
+                : "（渠道里的账号都在冷却或需要重新登录）"
+            if let existingTurnID {
+                updateTurn(existingTurnID, text: text, status: .done)
+            } else {
+                appendTurn(member: .channel, text: text, round: round)
+            }
+            return nil
+        }
+        var pendingID: UUID?
+        while !candidates.isEmpty {
+            guard !Task.isCancelled else { return nil }
+            let account = candidates.removeFirst()
+            let member = RoomMemberRef.account(account)
+            if let remaining = RoomChannelRouter.remainingPercent(account) {
+                statusLine = "渠道选用「\(account.name)」（额度还剩 \(remaining)%）"
+            } else {
+                statusLine = "渠道选用「\(account.name)」"
+            }
+            if let existingTurnID, turns.contains(where: { $0.id == existingTurnID }) {
+                pendingID = existingTurnID
+                updateTurn(existingTurnID, text: "", status: .sending)
+            } else {
+                pendingID = appendTurn(member: member, text: "", round: round, status: .sending)
+            }
+            var reply: String?
+            var stopped = false
+            if sharedContext.usesDirect(account.id), !(round <= 1 && attachment != nil) {
+                let outcome = await RoomProtocolSpeaker.speak(profile: account, prompt: prompt)
+                switch outcome {
+                case .success(let text):
+                    reply = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                case .stopped:
+                    stopped = Task.isCancelled
+                case .needsAuth, .unavailable, .failed, .awaitingApproval:
+                    reply = nil
+                }
+                if stopped { return nil }
+                if reply == nil || reply?.isEmpty == true, !Task.isCancelled {
+                    // 协议不通，回到这个账号的网页会话再试一次。
+                    statusLine = "「\(account.name)」直连用不上，回到网页会话"
+                    reply = await speakOnPage(
+                        account,
+                        prompt: prompt,
+                        round: round,
+                        replacing: pendingID,
+                        silent: true
+                    )
+                }
+            } else {
+                reply = await speakOnPage(
+                    account,
+                    prompt: prompt,
+                    round: round,
+                    replacing: pendingID,
+                    silent: true
+                )
+            }
+            if let reply, !reply.isEmpty, !isRepeat(reply, from: member) {
+                if let pendingID {
+                    updateTurn(pendingID, text: reply, status: .done)
+                }
+                return reply
+            }
+            // 网页那条路已经在记录里写了具体原因时，就不要再换账号重来。
+            if let pendingID,
+               turns.first(where: { $0.id == pendingID })?.text.isEmpty == false {
+                return nil
+            }
+            // 这个账号没答上来：收掉占位、冷却它，换下一个。
+            if let pendingID {
+                discardTurn(pendingID)
+            }
+            pendingID = nil
+            RoomChannelRouter.coolDown(account.id)
+            statusLine = "「\(account.name)」没答上来，换下一个账号"
+        }
+        let text = "（渠道里的账号都没答上来，先冷却一会儿）"
+        if let existingTurnID {
+            updateTurn(existingTurnID, text: text, status: .done)
+        } else {
+            appendTurn(member: .channel, text: text, round: round)
+        }
+        return nil
+    }
+
+    /// 在成员自己的网页会话里说一次。
+    @discardableResult
+    private func speakOnPage(
+        _ profile: MuseProfile,
+        prompt: String,
+        round: Int,
+        replacing existingTurnID: UUID?,
+        silent: Bool = false
+    ) async -> String? {
+        let member = RoomMemberRef.account(profile)
+        statusLine = "等「\(profile.name)」开口…"
+        let page = MusePagePool.shared.page(for: profile)
         var text = prompt
         if round <= 1, let attachment {
             // 图先放进页面，等它上传完再打字，免得被当成两条消息。
@@ -1188,17 +1503,18 @@ final class MuseRoomRunner: ObservableObject {
                 try? await Task.sleep(for: .milliseconds(1500))
                 text = "（这条消息附了一张图，请看图回答）\n\n" + prompt
             } else {
-                appendTurn(participant: participant, text: "（这个页面上没有文件输入框，这次只发了文字）", round: round)
+                appendTurn(member: member, text: "（这个页面上没有文件输入框，这次只发了文字）", round: round)
             }
         }
         let sent = await MusePageSender.send(text, in: page)
         guard !Task.isCancelled else { return nil }
         guard sent.didSend else {
+            if silent { return nil }
             let notice = sent.status == "no-input" ? "（没能找到这个页面的输入框）" : "（消息没能发出去）"
             if let existingTurnID {
                 updateTurn(existingTurnID, text: notice, status: .done)
             } else {
-                appendTurn(participant: participant, text: notice, round: round)
+                appendTurn(member: member, text: notice, round: round)
             }
             return nil
         }
@@ -1206,8 +1522,10 @@ final class MuseRoomRunner: ObservableObject {
         if let existingTurnID, turns.contains(where: { $0.id == existingTurnID }) {
             pendingID = existingTurnID
             updateTurn(existingTurnID, text: "", status: .sending)
+        } else if silent, let last = turns.last, last.profileID == member.id, last.status == .sending {
+            pendingID = last.id
         } else {
-            pendingID = appendTurn(participant: participant, text: "", round: round, status: .sending)
+            pendingID = appendTurn(member: member, text: "", round: round, status: .sending)
         }
         let reply = await MusePageSender.waitForReply(in: page, baseline: sent.baseline, timeout: replyTimeout)
         guard !Task.isCancelled else { return nil }
@@ -1215,7 +1533,7 @@ final class MuseRoomRunner: ObservableObject {
             updateTurn(pendingID, text: "（等不到回复）", status: .done)
             return nil
         }
-        guard !isRepeat(reply, from: participant) else {
+        guard !isRepeat(reply, from: member) else {
             updateTurn(pendingID, text: "（这条回复和上一条重复，已跳过）", status: .done)
             return nil
         }
@@ -1228,8 +1546,8 @@ final class MuseRoomRunner: ObservableObject {
     /// 这位成员的角色说明：技能／手写角色，加上绑定的 Cue 角色。
     ///
     /// 只拼进发给它的提示里，不写回账号，也不改账号里选中的 Agent。
-    private func roleGuidance(for speaker: MuseProfile) -> String {
-        guard let role = sharedContext.role(for: speaker.id) else { return "" }
+    private func roleGuidance(for speakerID: UUID) -> String {
+        guard let role = sharedContext.role(for: speakerID) else { return "" }
         var parts: [String] = []
         let title = role.title.trimmingCharacters(in: .whitespacesAndNewlines)
         let prompt = role.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1254,10 +1572,10 @@ final class MuseRoomRunner: ObservableObject {
     /// 把一段发言压成提示里能用的两段：最近的给完整说法，更早的只给一句摘要。
     ///
     /// 被整理掉的发言不进来；关掉跨成员上下文时，只留这位成员自己说过的。
-    private func contextBlock(_ context: [RoomTurn], for speaker: MuseProfile? = nil) -> String {
+    private func contextBlock(_ context: [RoomTurn], for speaker: UUID? = nil) -> String {
         var visible = context.filter { !sharedContext.isHidden($0.id) }
         if !sharedContext.sharesContext, let speaker {
-            visible = visible.filter { $0.profileID == speaker.id }
+            visible = visible.filter { $0.profileID == speaker }
         }
         let recentTurns = visible.suffix(4)
         let recent = recentTurns
@@ -1288,12 +1606,12 @@ final class MuseRoomRunner: ObservableObject {
     private func continuationPrompt(
         topic: String,
         round: Int,
-        speaker: MuseProfile,
+        speaker: RoomMemberRef,
         context: [RoomTurn],
         parallel: Bool = false,
         note: String? = nil
     ) -> String {
-        let role = roleGuidance(for: speaker)
+        let role = roleGuidance(for: speaker.id)
         let conclusions = sharedContext.conclusions.trimmingCharacters(in: .whitespacesAndNewlines)
         let carried = conclusions.isEmpty ? "" : "之前的结论（续聊时沿用）：\n\(conclusions)\n\n"
         if context.isEmpty {
@@ -1304,7 +1622,7 @@ final class MuseRoomRunner: ObservableObject {
             \(carried)请你先就这个议题给出自己的看法，尽量具体，可以直接给结论。\(extra)
             """
         }
-        let block = contextBlock(context, for: speaker)
+        let block = contextBlock(context, for: speaker.id)
         let instruction: String
         if parallel {
             instruction = """
@@ -1327,7 +1645,7 @@ final class MuseRoomRunner: ObservableObject {
         """
     }
 
-    private func prompt(topic: String, round: Int, speaker: MuseProfile, parallel: Bool = false) -> String {
+    private func prompt(topic: String, round: Int, speaker: RoomMemberRef, parallel: Bool = false) -> String {
         continuationPrompt(
             topic: topic,
             round: round,
@@ -1338,9 +1656,9 @@ final class MuseRoomRunner: ObservableObject {
     }
 
     /// 评审流第一段：各自写初稿，故意不参考别人这一轮的说法。
-    private func draftPrompt(topic: String, round: Int, speaker: MuseProfile) -> String {
-        let role = roleGuidance(for: speaker)
-        let block = contextBlock(turns, for: speaker)
+    private func draftPrompt(topic: String, round: Int, speaker: RoomMemberRef) -> String {
+        let role = roleGuidance(for: speaker.id)
+        let block = contextBlock(turns, for: speaker.id)
         let context = block.isEmpty ? "" : "\(block)\n\n"
         return """
         \(role)【评审流 · 初稿】议题：\(topic)
@@ -1355,9 +1673,9 @@ final class MuseRoomRunner: ObservableObject {
         topic: String,
         round: Int,
         drafts: [RoomTurn],
-        speaker: MuseProfile
+        speaker: RoomMemberRef
     ) -> String {
-        let role = roleGuidance(for: speaker)
+        let role = roleGuidance(for: speaker.id)
         let body = drafts
             .map { "【\($0.name)的初稿】\n\($0.text.prefix(1200))" }
             .joined(separator: "\n\n")
@@ -1378,9 +1696,9 @@ final class MuseRoomRunner: ObservableObject {
         round: Int,
         drafts: [RoomTurn],
         reviews: [RoomTurn],
-        speaker: MuseProfile
+        speaker: RoomMemberRef
     ) -> String {
-        let role = roleGuidance(for: speaker)
+        let role = roleGuidance(for: speaker.id)
         let own = drafts.first { $0.profileID == speaker.id }?.text ?? "（这一轮没有取到你的初稿）"
         let others = reviews.filter { $0.profileID != speaker.id }
         let feedback = others.isEmpty
@@ -1406,10 +1724,10 @@ final class MuseRoomRunner: ObservableObject {
     private func relayPrompt(
         topic: String,
         round: Int,
-        speaker: MuseProfile,
-        participants: [MuseProfile]
+        speaker: RoomMemberRef,
+        members: [RoomMemberRef]
     ) -> String {
-        let roster = participants.map { $0.name }.joined(separator: "、")
+        let roster = members.map { $0.name }.joined(separator: "、")
         let base = continuationPrompt(
             topic: topic,
             round: round,
@@ -1425,9 +1743,9 @@ final class MuseRoomRunner: ObservableObject {
     }
 
     /// 主持人点名后发给成员的那段话。
-    private func hostPrompt(topic: String, message: String, speaker: MuseProfile? = nil) -> String {
-        let role = speaker.map { roleGuidance(for: $0) } ?? ""
-        let block = contextBlock(turns, for: speaker)
+    private func hostPrompt(topic: String, message: String, speaker: RoomMemberRef? = nil) -> String {
+        let role = speaker.map { roleGuidance(for: $0.id) } ?? ""
+        let block = contextBlock(turns, for: speaker?.id)
         let context = block.isEmpty ? "" : "\(block)\n\n"
         return """
         \(role)【多 AI 群聊】议题：\(topic)
@@ -1439,20 +1757,20 @@ final class MuseRoomRunner: ObservableObject {
     }
 
     /// 同一个人连续两次说同样的话没有意义，直接跳过。
-    private func isRepeat(_ text: String, from participant: MuseProfile) -> Bool {
-        turns.contains { $0.profileID == participant.id && $0.text == text }
+    private func isRepeat(_ text: String, from member: RoomMemberRef) -> Bool {
+        turns.contains { $0.profileID == member.id && $0.text == text }
     }
 
     @discardableResult
     private func appendTurn(
-        participant: MuseProfile,
+        member: RoomMemberRef,
         text: String,
         round: Int,
         status: RoomTurnStatus = .done
     ) -> UUID {
         let turn = RoomTurn(
-            profileID: participant.id,
-            name: participant.name,
+            profileID: member.id,
+            name: member.name,
             text: text,
             round: round,
             at: Date(),

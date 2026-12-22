@@ -140,6 +140,8 @@ struct RoomSharedContext: Codable, Equatable {
     var roles: [String: RoomMemberRole] = [:]
     /// 不参与上下文的发言，key 是发言 ID。
     var hiddenTurnIDs: [String] = []
+    /// 走协议直连的成员 ID：发言时先试直连，协议用不上再回到网页会话。
+    var directMemberIDs: [String] = []
 
     init() {}
 
@@ -148,6 +150,7 @@ struct RoomSharedContext: Codable, Equatable {
         case conclusions
         case roles
         case hiddenTurnIDs
+        case directMemberIDs
     }
 
     init(from decoder: Decoder) throws {
@@ -156,6 +159,20 @@ struct RoomSharedContext: Codable, Equatable {
         conclusions = try container.decodeIfPresent(String.self, forKey: .conclusions) ?? ""
         roles = try container.decodeIfPresent([String: RoomMemberRole].self, forKey: .roles) ?? [:]
         hiddenTurnIDs = try container.decodeIfPresent([String].self, forKey: .hiddenTurnIDs) ?? []
+        directMemberIDs = try container.decodeIfPresent([String].self, forKey: .directMemberIDs) ?? []
+    }
+
+    func usesDirect(_ memberID: UUID) -> Bool {
+        directMemberIDs.contains(memberID.uuidString)
+    }
+
+    mutating func setDirect(_ enabled: Bool, for memberID: UUID) {
+        let key = memberID.uuidString
+        if enabled {
+            if !directMemberIDs.contains(key) { directMemberIDs.append(key) }
+        } else {
+            directMemberIDs.removeAll { $0 == key }
+        }
     }
 
     func role(for profileID: UUID) -> RoomMemberRole? {

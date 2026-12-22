@@ -674,6 +674,16 @@ final class ChatHistoryDatabase {
         }
     }
 
+    /// 收掉一条还没真正发出去的占位发言（协议用不上、改走网页时）。
+    func deleteRoomTurn(id: UUID, threadID: UUID) {
+        guard db != nil else { return }
+        prepare("DELETE FROM room_messages WHERE id = ? AND thread_id = ?") { statement in
+            bindText(statement, 1, id.uuidString)
+            bindText(statement, 2, threadID.uuidString)
+            step(statement)
+        }
+    }
+
     private func roomTurn(from statement: OpaquePointer) -> (turn: RoomTurn, seq: Int)? {
         guard let idText = columnText(statement, 0),
               let id = UUID(uuidString: idText),

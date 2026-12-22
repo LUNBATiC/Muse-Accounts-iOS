@@ -9,8 +9,15 @@ struct RoomView: View {
     @Environment(\.dismiss) private var dismiss
     @StateObject private var runner = MuseRoomRunner()
     @ObservedObject private var skillStore = RoomSkillStore.shared
+    @ObservedObject private var aiStore = RoomAIStore.shared
     @State private var topic = ""
     @State private var selectedIDs: Set<UUID> = []
+    /// 这一局选中的外部 AI 成员。
+    @State private var selectedAIIDs: Set<UUID> = []
+    /// 要不要带上「渠道」这位成员。
+    @State private var includeChannel = false
+    @State private var editingAI: RoomExternalAI?
+    @State private var isAddingAI = false
     @State private var rounds = 3
     /// 这一局用哪种协作方式。
     @State private var mode: RoomMode = .rounds
@@ -34,6 +41,15 @@ struct RoomView: View {
 
     private var selectedProfiles: [MuseProfile] {
         profiles.filter { selectedIDs.contains($0.id) }
+    }
+
+    private var selectedAIs: [RoomExternalAI] {
+        aiStore.members.filter { selectedAIIDs.contains($0.id) }
+    }
+
+    /// 这一局的成员数：账号、外部 AI，加上渠道。
+    private var memberCount: Int {
+        selectedProfiles.count + selectedAIs.count + (includeChannel ? 1 : 0)
     }
 
     var body: some View {
@@ -80,6 +96,14 @@ struct RoomView: View {
             }
             .sheet(isPresented: $isShowingSkills) {
                 RoomSkillLibraryView(store: skillStore)
+            }
+            .sheet(isPresented: $isAddingAI) {
+                RoomAIEditor(member: nil, store: aiStore) { added in
+                    if let added { selectedAIIDs.insert(added.id) }
+                }
+            }
+            .sheet(item: $editingAI) { ai in
+                RoomAIEditor(member: ai, store: aiStore) { _ in }
             }
             .sheet(isPresented: $isShowingContext, onDismiss: {
                 // 在 sheet 里改的共享上下文同步回设置页，免得下次开一局又用旧的。
@@ -199,10 +223,112 @@ struct RoomView: View {
                         .glassPanelRow()
                     }
                 }
+
+                Button {
+                    Haptics.buttonTap()
+                    includeChannel.toggle()
+                } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("渠道")
+                            Text("按剩余额度自动选一个可用账号，失败就冷却换下一个")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        if includeChannel {
+                            Image(systemName: "checkmark")
+                                .foregroundStyle(.tint)
+                        }
+                    }
+                }
+                .foregroundStyle(.primary)
+                .glassPanelRow()
             } header: {
-                Text("参加群聊的账号（至少两个）")
+                Text("参加群聊的账号（至少两位成员）")
             } footer: {
-                Text("每个账号都在自己已登录的页面里发言，账号之间不会互相登录。开始前它们各自打开的聊天页会被钉住，中途不会被回收。向左滑一个已选账号可以换它的角色。")
+                Text("每个账号都在自己已登录的页面里发言，账号之间不会互相登录。开始前它们各自打开的聊天页会被钉住，中途不会被回收。向左滑一个已选账号可以换它的角色；「渠道」是一个虚拟成员，每次由额度剩得最多的账号来回答。")
+            }
+
+            Section {
+                if aiStore.members.isEmpty {
+                    Text("还没有外部 AI 成员")
+                        .foregroundStyle(.secondary)
+                        .glassPanelRow()
+                } else {
+                    ForEach(aiStore.members) { ai in
+                        Button {
+                            if selectedAIIDs.contains(ai.id) {
+                                selectedAIIDs.remove(ai.id)
+                            } else {
+                                selectedAIIDs.insert(ai.id)
+                            }
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(ai.name)
+                                    Text(aiStore.hasKey(for: ai.id)
+                                        ? "\(ai.model) · 已填密钥"
+                                        : "\(ai.model) · 还没填密钥")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                if selectedAIIDs.contains(ai.id) {
+                                    Image(systemName: "checkmark")
+                                        .foregroundStyle(.tint)
+                                }
+                            }
+                        }
+                        .foregroundStyle(.primary)
+                        .swipeActions(edge: .leading) {
+                            Button {
+                                editingAI = ai
+                            } label: {
+                                Label("编辑", systemImage: "pencil")
+                            }
+                            .tint(.blue)
+                        }
+                        .swipeActions {
+                            Button(role: .destructive) {
+                                aiStore.delete(id: ai.id)
+                                selectedAIIDs.remove(ai.id)
+                            } label: {
+                                Label("删除", systemImage: "trash")
+                            }
+                        }
+                        .glassPanelRow()
+                    }
+                }
+
+                Button {
+                    Haptics.buttonTap()
+                    isAddingAI = true
+                } label: {
+                    Label("添加外部 AI", systemImage: "plus")
+                }
+                .glassPanelRow()
+            } header: {
+                Text("外部 AI 成员")
+            } footer: {
+                Text("填 OpenAI 兼容的地址、密钥与模型，密钥只存在本机钥匙串里；勾上就会作为成员参加群聊。支持识图的模型会收到群聊里附的图，不支持时只发文字。")
+            }
+
+            let directProfiles = selectedProfiles.filter { RoomProtocolSpeaker.supportsProtocol($0) }
+            if !directProfiles.isEmpty {
+                Section {
+                    ForEach(directProfiles) { profile in
+                        Toggle(profile.name, isOn: Binding(
+                            get: { context.usesDirect(profile.id) },
+                            set: { context.setDirect($0, for: profile.id) }
+                        ))
+                        .glassPanelRow()
+                    }
+                } header: {
+                    Text("直连协议")
+                } footer: {
+                    Text("勾上的账号先用自己的直连协议发言（不打开网页）；未登录、被风控或协议变了时自动回到网页会话，其他成员不受影响。群聊附了图时这一轮仍走网页，好把图真正发出去。")
+                }
             }
 
             Section {
@@ -391,6 +517,8 @@ struct RoomView: View {
                 Button {
                     runner.start(
                         participants: selectedProfiles,
+                        aiMembers: selectedAIs,
+                        includeChannel: includeChannel,
                         topic: topic,
                         mode: mode,
                         maxRounds: rounds,
@@ -404,11 +532,11 @@ struct RoomView: View {
                 } label: {
                     Label("开始群聊", systemImage: "person.3.fill")
                 }
-                .disabled(selectedProfiles.count < 2
+                .disabled(memberCount < 2
                     || topic.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .glassPanelRow()
             } footer: {
-                Text("只能在没有被网站挡住的情况下自动发言：需要验证码、二次确认或者页面结构变了时，会在记录里标出来，不会假装成功。在题目里写 @账号名 可以让某位成员先开口。")
+                Text("只能在没有被网站挡住的情况下自动发言：需要验证码、二次确认或者页面结构变了时，会在记录里标出来，不会假装成功。在题目里写 @成员名 可以点名，写 @渠道 就让额度最多的账号来答。")
             }
         }
         .listStyle(.plain)
@@ -477,7 +605,11 @@ struct RoomView: View {
                                     if canRetry(turn) {
                                         Button {
                                             Haptics.buttonTap()
-                                            runner.retry(turn.id, participants: profiles)
+                                            runner.retry(
+                                                turn.id,
+                                                participants: profiles,
+                                                aiMembers: aiStore.members
+                                            )
                                         } label: {
                                             Label("重试", systemImage: "arrow.clockwise")
                                                 .font(.caption2)
@@ -537,7 +669,7 @@ struct RoomView: View {
                     }
 
                     HStack(spacing: 8) {
-                        TextField("对成员说点什么，写 @账号名 点名", text: $mentionText, axis: .vertical)
+                        TextField("对成员说点什么，写 @账号名 或 @渠道", text: $mentionText, axis: .vertical)
                             .lineLimit(1...4)
                             .textFieldStyle(.plain)
                             .font(.callout)
@@ -546,7 +678,11 @@ struct RoomView: View {
                             let text = mentionText
                             mentionText = ""
                             savedNotice = nil
-                            runner.send(text, participants: profiles)
+                            runner.send(
+                                text,
+                                participants: profiles,
+                                aiMembers: aiStore.members
+                            )
                         } label: {
                             Image(systemName: "paperplane.fill")
                         }
@@ -571,6 +707,8 @@ struct RoomView: View {
                         Button {
                             runner.start(
                                 participants: selectedProfiles,
+                                aiMembers: selectedAIs,
+                                includeChannel: includeChannel,
                                 topic: topic,
                                 mode: mode,
                                 maxRounds: rounds,
@@ -587,12 +725,14 @@ struct RoomView: View {
                                 .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.bordered)
-                        .disabled(selectedProfiles.count < 2)
+                        .disabled(memberCount < 2)
                     }
 
                     Button {
                         runner.start(
                             participants: selectedProfiles,
+                            aiMembers: selectedAIs,
+                            includeChannel: includeChannel,
                             topic: topic,
                             mode: mode,
                             maxRounds: rounds,
@@ -608,7 +748,7 @@ struct RoomView: View {
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered)
-                    .disabled(selectedProfiles.count < 2)
+                    .disabled(memberCount < 2)
 
                     Button {
                         Haptics.buttonTap()
@@ -635,10 +775,15 @@ struct RoomView: View {
             topic = runner.lastTopic
         }
         let known = Set(profiles.map(\.id))
-        let members = runner.threadMemberIDs.intersection(known)
-        if members.count >= 2 {
-            selectedIDs = members
+        let accountMembers = runner.threadMemberIDs.intersection(known)
+        if accountMembers.count >= 2 {
+            selectedIDs = accountMembers
+        } else if !accountMembers.isEmpty {
+            selectedIDs = accountMembers
         }
+        let aiIDs = Set(aiStore.members.map(\.id))
+        selectedAIIDs = runner.threadMemberIDs.intersection(aiIDs)
+        includeChannel = runner.threadMemberIDs.contains(RoomMemberRef.channelID)
         context = runner.sharedContext
     }
 

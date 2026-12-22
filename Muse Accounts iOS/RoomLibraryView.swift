@@ -241,6 +241,125 @@ struct RoomSkillEditor: View {
     }
 }
 
+/// 新建或修改一个外部 AI 成员：地址、模型、密钥与是否支持识图。
+struct RoomAIEditor: View {
+    let member: RoomExternalAI?
+    @ObservedObject var store: RoomAIStore
+    /// 保存成功时带回这条成员；取消或删除时为 nil。
+    let onFinish: (RoomExternalAI?) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var baseURL = "https://api.openai.com/v1"
+    @State private var model = "gpt-4o-mini"
+    @State private var supportsVision = true
+    @State private var apiKey = ""
+    @State private var hasStoredKey = false
+
+    private var canSave: Bool {
+        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("名字，例如 评审助手", text: $name)
+                } header: {
+                    Text("名称")
+                } footer: {
+                    Text("这个名字会显示在群聊的发言标签上，也可以被 @ 点名。")
+                }
+
+                Section {
+                    TextField("https://api.openai.com/v1", text: $baseURL)
+                        .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    TextField("模型，例如 gpt-4o-mini", text: $model)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                } header: {
+                    Text("接口")
+                } footer: {
+                    Text("填 OpenAI 兼容的地址（末尾不用带 /chat/completions）。")
+                }
+
+                Section {
+                    SecureField(hasStoredKey ? "已保存，留空则不修改" : "sk-…", text: $apiKey)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                } header: {
+                    Text("密钥")
+                } footer: {
+                    Text("密钥只保存在本机钥匙串里，不会写进任何明文文件，也不会发给别的成员。")
+                }
+
+                Section {
+                    Toggle("支持识图", isOn: $supportsVision)
+                } footer: {
+                    Text("打开后，群聊里附的图会以图片形式一起发过去；不打开就只发文字。")
+                }
+
+                if member != nil {
+                    Section {
+                        Button("删除这条外部 AI", role: .destructive) {
+                            if let member {
+                                store.delete(id: member.id)
+                            }
+                            onFinish(nil)
+                            dismiss()
+                        }
+                    }
+                }
+            }
+            .navigationTitle(member == nil ? "添加外部 AI" : "编辑外部 AI")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { save() }
+                        .disabled(!canSave)
+                }
+            }
+            .onAppear(perform: load)
+        }
+    }
+
+    private func load() {
+        guard let member else { return }
+        name = member.name
+        baseURL = member.baseURL
+        model = member.model
+        supportsVision = member.supportsVision
+        hasStoredKey = store.hasKey(for: member.id)
+    }
+
+    private func save() {
+        if var existing = member {
+            existing.name = name
+            existing.baseURL = baseURL
+            existing.model = model
+            existing.supportsVision = supportsVision
+            store.update(existing, apiKey: apiKey)
+            onFinish(existing)
+        } else {
+            let added = store.add(
+                name: name,
+                baseURL: baseURL,
+                model: model,
+                supportsVision: supportsVision,
+                apiKey: apiKey
+            )
+            onFinish(added)
+        }
+        dismiss()
+    }
+}
+
 /// 查看与整理这场群聊的共享上下文：跨成员开关、续聊结论、哪些发言参与后续提示。
 struct RoomContextView: View {
     @ObservedObject var runner: MuseRoomRunner
