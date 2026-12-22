@@ -758,14 +758,15 @@ final class RemoteChatBridge: ObservableObject {
         defer {
             localChannel?.close()
             localSocket?.cancel(with: .goingAway, reason: nil)
-            guard qqLoopID == id else { return }
-            stopQQHeartbeat()
-            qqSocket = nil
-            qqChannel = nil
-            qqConnected = false
-            isLinkingQQ = false
-            qqLoopTask = nil
-            qqLoopID = nil
+            if qqLoopID == id {
+                stopQQHeartbeat()
+                qqSocket = nil
+                qqChannel = nil
+                qqConnected = false
+                isLinkingQQ = false
+                qqLoopTask = nil
+                qqLoopID = nil
+            }
         }
         var backoff: TimeInterval = 1
         while !Task.isCancelled {

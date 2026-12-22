@@ -160,6 +160,7 @@ struct ContentView: View {
     @State private var isShowingRemoteChat = false
     @State private var isShowingSharedPageInbox = false
     @State private var isShowingWebDAV = false
+    @State private var isShowingGistHTTPSync = false
     @State private var profileForHistory: MuseProfile?
     @State private var profileForCookieImport: MuseProfile?
     @State private var profileForDirectChat: MuseProfile?
@@ -1506,6 +1507,7 @@ struct ContentView: View {
         }
         actions.openSync = { isShowingSyncSheet = true }
         actions.openWebDAV = { isShowingWebDAV = true }
+        actions.openGistHTTPSync = { isShowingGistHTTPSync = true }
         actions.openLocalTransfer = { isShowingLocalTransfer = true }
         actions.openSyncQRCode = { isShowingSyncQRCode = true }
         actions.openImportBackup = { isImportingBackup = true }
@@ -2185,6 +2187,31 @@ struct ContentView: View {
                 onDownload: { data in
                     // The same path a chosen file takes: an encrypted file asks for its
                     // password, anything else opens the workspace picker.
+                    if EncryptedBackup.isEncrypted(data) {
+                        pendingEncryptedImportData = data
+                        isShowingEncryptedImportPassword = true
+                    } else {
+                        do {
+                            try applyImportedBackupData(data)
+                        } catch {
+                            presentBackupError(error)
+                        }
+                    }
+                }
+            )
+        }
+        .sheet(isPresented: $isShowingGistHTTPSync) {
+            GistHTTPSyncView(
+                profileCount: store.profileCount,
+                makeBackupData: {
+                    try ProfileBackupDocument(
+                        profiles: store.profiles,
+                        settings: currentAppSettingsBackup,
+                        visitedPages: VisitedPageStore.shared.pagesByProfileID(for: store.profiles)
+                    ).data
+                },
+                onDownload: { data in
+                    // 和 WebDAV 下载一样：加密文件先问密码，其他交给现有导入流程。
                     if EncryptedBackup.isEncrypted(data) {
                         pendingEncryptedImportData = data
                         isShowingEncryptedImportPassword = true

@@ -536,6 +536,7 @@ struct ProfileHubActions {
     var openICloudBackup: () -> Void = {}
     var openSync: () -> Void = {}
     var openWebDAV: () -> Void = {}
+    var openGistHTTPSync: () -> Void = {}
     var openLocalTransfer: () -> Void = {}
     var openSyncQRCode: () -> Void = {}
     var openImportBackup: () -> Void = {}
@@ -672,6 +673,7 @@ struct ProfileHubView: View {
                 hubCard("iCloud 备份", icon: "icloud.and.arrow.up", detail: "自动备份账号与设置", action: actions.openICloudBackup)
                 hubCard("云同步", icon: "arrow.triangle.2.circlepath.icloud", detail: syncAccountText, action: actions.openSync)
                 hubCard("WebDAV 备份", icon: "externaldrive.badge.icloud", detail: lastSyncText, action: actions.openWebDAV)
+                hubCard("Gist 与 HTTP 同步", icon: "icloud.and.arrow.up", detail: "备份到 Gist 或自己的 HTTP 端点", action: actions.openGistHTTPSync)
                 hubCard("局域网直传", icon: "wifi", detail: "同一 Wi-Fi 下两台设备互传", action: actions.openLocalTransfer)
                 hubCard("同步二维码", icon: "qrcode", detail: "扫码连到另一台设备", action: actions.openSyncQRCode)
             }
