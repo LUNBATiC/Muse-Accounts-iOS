@@ -15,7 +15,9 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-latest
+    # macos-latest 是 arm64 的 M1 机器，容量紧张时排队十几分钟都拿不到运行器，
+    # 任务会被直接取消、发布步骤也就不会执行，所以固定用容量更稳的 Intel 机器。
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v4
 
