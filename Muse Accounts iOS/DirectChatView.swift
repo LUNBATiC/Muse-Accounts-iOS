@@ -1246,6 +1246,18 @@ final class DirectChatSession: ObservableObject {
         }
     }
 
+    /// 直连对话刚收到一条回复后马上补读一次额度：这一轮对话会消耗用量，
+    /// 等两分钟一次的定时刷新，卡片上的百分比会落后。读不到就不动原来的用量。
+    private func refreshQuotaAfterReply() {
+        guard let profile = store.profile(with: profileID),
+              DirectRefreshProtocol.isDirectSite(profile) else { return }
+        Task { @MainActor in
+            let outcome = await DirectRefreshProtocol.quota(for: profile)
+            guard case .success = outcome else { return }
+            MuseQuotaRefresher.apply(outcome, profileID: profileID, store: store)
+        }
+    }
+
     private func loadDotHistory(for roomID: String) async {
         guard !isLoadingDotHistory else { return }
         isLoadingDotHistory = true
@@ -1578,6 +1590,7 @@ final class DirectChatSession: ObservableObject {
         switch outcome {
         case .success(let text):
             forceUpdateAssistant(assistantID, text: text, status: .done)
+            refreshQuotaAfterReply()
         case .awaitingApproval(let partial, let approval):
             handleAwaitingApproval(
                 partial: partial,
@@ -1608,6 +1621,7 @@ final class DirectChatSession: ObservableObject {
         case .success(let continuation):
             let merged = Self.mergingContinuation(base: baseText, continuation: continuation)
             forceUpdateAssistant(assistantID, text: merged, status: .done)
+            refreshQuotaAfterReply()
         case .stopped:
             forceUpdateAssistant(assistantID, status: .stopped)
         case .failed(let message):

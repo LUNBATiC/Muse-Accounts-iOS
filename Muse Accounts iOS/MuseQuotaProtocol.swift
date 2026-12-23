@@ -64,12 +64,12 @@ enum MuseQuotaProtocol {
         let cookieHeader = await cookieHeader(for: profileID)
         guard !cookieHeader.isEmpty else { return .needsAuth }
 
+        // 登录检查只用来判断「明确掉线」，它自己读不出来时不当成失败：
+        // 那一步的返回格式一变就把整个额度读取挡住了。
         switch await authCheck(profileID: profileID, cookieHeader: cookieHeader) {
         case .needsAuth:
             return .needsAuth
-        case .fallback:
-            return .fallback
-        case .ok:
+        case .ok, .fallback:
             break
         }
 
@@ -223,7 +223,13 @@ enum MuseQuotaProtocol {
 
         guard let homeURL = URL(string: "\(origin)/") else { return nil }
         var homeRequest = URLRequest(url: homeURL)
-        addHeaders(to: &homeRequest, cookieHeader: cookieHeader, accept: "application/json")
+        // 首页要按网页要，不能写 application/json：那样拿回来的是 RSC 数据，
+        // 里面没有 /_next/static 的脚本地址，action 就永远找不到。
+        addHeaders(
+            to: &homeRequest,
+            cookieHeader: cookieHeader,
+            accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+        )
         guard let (homeData, homeResponse) = try? await session(for: profileID).data(for: homeRequest) else { return nil }
         await storeCookies(from: homeResponse, for: profileID)
         guard let html = String(data: homeData, encoding: .utf8) else { return nil }
@@ -305,7 +311,7 @@ enum MuseQuotaProtocol {
     }
 
     private static func findSubscription(in value: Any, depth: Int) -> String? {
-        guard depth <= 4 else { return nil }
+        guard depth <= 8 else { return nil }
         if let node = value as? [String: Any], let text = subscriptionText(from: node) {
             return text
         }
@@ -386,10 +392,12 @@ enum MuseQuotaProtocol {
         let topupTotal = number(subscription["topupTotal"] ?? subscription["topup_total"])
         let hasTopup = topupValue != nil || (topupTotal ?? 0) > 0
 
-        var parts: [String] = [planLabel, planValue]
+        // 顺序和 Muse 自己的用量面板一致：先是套餐，再是重置时间那一行，最后是已用多少。
+        var parts: [String] = [planLabel]
         if let planSubtext, !planSubtext.isEmpty {
             parts.append(planSubtext)
         }
+        parts.append(planValue)
         if hasTopup {
             let extraLabel = string(subscription["topupRowLabel"] ?? subscription["topup_row_label"])
                 ?? "额外的使用额度"
@@ -413,11 +421,19 @@ enum MuseQuotaProtocol {
     }
 
     private static func defaultPlanLabel(for subscriptionType: String) -> String {
-        switch subscriptionType {
-        case "PAID":
+        switch subscriptionType.uppercased() {
+        case "PAID", "PRO", "PROFESSIONAL":
             return "订阅版"
-        case "COMPLIMENTARY":
+        case "COMPLIMENTARY", "GIFT":
             return "赠送版"
+        case "TRIAL":
+            return "试用版"
+        case "BASIC", "STARTER":
+            return "基础版"
+        case "TEAM", "BUSINESS":
+            return "团队版"
+        case "ENTERPRISE":
+            return "企业版"
         case "FREE":
             return "免费版"
         default:
@@ -425,6 +441,8 @@ enum MuseQuotaProtocol {
         }
     }
 
+    /// 重置时间写成具体日期（例如「重置时间：12月23日」），不写「约 5 天后」：
+    /// 这句话会存进账号里，隔一天再看仍是旧的天数，日期才一直成立。
     private static func resetText(from rawTimestamp: Double) -> String? {
         guard rawTimestamp.isFinite,
               rawTimestamp > 1_000_000_000,
@@ -435,14 +453,14 @@ enum MuseQuotaProtocol {
             ? Int64((rawTimestamp / 1000).rounded())
             : Int64(rawTimestamp.rounded())
         let now = Int64(Date().timeIntervalSince1970)
-        let difference = seconds - now
-        if difference <= 60 { return "即将重置" }
-        let minutes = (difference + 59) / 60
-        if minutes < 60 { return "约 \(minutes) 分钟后重置" }
-        let hours = minutes / 60
-        if hours < 24 { return "约 \(hours) 小时后重置" }
-        let days = (hours + 11) / 24
-        return "约 \(days) 天后重置"
+        if seconds - now <= 60 { return "即将重置" }
+        let date = Date(timeIntervalSince1970: TimeInterval(seconds))
+        let calendar = Calendar(identifier: .gregorian)
+        let sameYear = calendar.component(.year, from: date) == calendar.component(.year, from: Date())
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = sameYear ? "M月d日" : "yyyy年M月d日"
+        return "重置时间：\(formatter.string(from: date))"
     }
 
     private static func string(_ value: Any?) -> String? {
@@ -452,8 +470,13 @@ enum MuseQuotaProtocol {
     }
 
     private static func number(_ value: Any?) -> Double? {
-        guard let value = value as? NSNumber else { return nil }
-        return value.doubleValue
+        if let number = value as? NSNumber { return number.doubleValue }
+        // 有些字段会以字符串形式给回来（"1"、"12.5"），照样当数字用。
+        if let text = value as? String {
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            return Double(trimmed)
+        }
+        return nil
     }
 }
 

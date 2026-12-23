@@ -193,16 +193,18 @@ enum MuseQuotaObserver {
             const rowLabel = jsonValue(raw, "usageRowLabel");
             const rowValue = jsonValue(raw, "usageRowValueLabel");
             const rowFooter = jsonValue(raw, "usageRowFooter");
-            if (rowLabel || rowValue) {
-              parts.push((rowLabel || "") + (rowValue || ""));
-            } else {
+            // 和 Muse 用量面板的行顺序一致：套餐、重置时间那一行、已用多少。
+            if (rowLabel) parts.push(rowLabel);
+            if (rowFooter) parts.push(rowFooter);
+            if (rowValue) {
+              parts.push(rowValue);
+            } else if (!rowLabel) {
               const pct = jsonValue(raw, "percentUsed");
               if (typeof pct === "number") {
                 const free = jsonValue(raw, "subscriptionType") === "FREE";
                 parts.push((free ? "免费版" : "") + "已使用 " + Math.round(pct) + "%");
               }
             }
-            if (rowFooter) parts.push(rowFooter);
             const topupLabel = jsonValue(raw, "topupRowLabel");
             const topupValue = jsonValue(raw, "topupRowValueLabel");
             const topupFooter = jsonValue(raw, "topupRowFooter");
@@ -266,8 +268,13 @@ enum MuseQuotaObserver {
               if (!res || !res.ok) return "";
               const raw = (await res.text()).replace(/\\"/g, '"');
               const text = buildMuseText(raw);
-              if (text) send(text);
-              return text;
+              if (!text) return "";
+              // 页面上本来就显示着 Muse 自己的用量文字时以它为准，免得同一份数据
+              // 在两种写法之间来回跳，卡片上的用量一直闪。
+              const shown = readQuota();
+              const chosen = shown || text;
+              send(chosen);
+              return chosen;
             } catch (_) {}
             return "";
           }

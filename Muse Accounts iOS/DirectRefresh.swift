@@ -170,6 +170,9 @@ final class DirectRefreshCenter: ObservableObject {
 
     /// App 在前台时两次刷新之间的间隔。
     static let foregroundInterval: TimeInterval = 120
+    /// 额度最多隔这么久再问一次；比刷新一轮的两分钟短，所以每轮都会顺带读一次用量，
+    /// 加上对话刚结束时补读的一次，卡片上的百分比不会落在后面。
+    static let quotaInterval: TimeInterval = 60
     /// 请系统安排后台刷新时最早的时间。
     static let backgroundEarliestInterval: TimeInterval = 15 * 60
     private static let recordsKey = "muse-accounts:ios:direct-refresh:v1"
@@ -378,7 +381,7 @@ final class DirectRefreshCenter: ObservableObject {
 
     private func quotaDue(_ profile: MuseProfile, now: Date) -> Bool {
         guard let updated = profile.quotaUpdatedAt else { return true }
-        return now.timeIntervalSince(updated) >= Self.foregroundInterval
+        return now.timeIntervalSince(updated) >= Self.quotaInterval
     }
 
     // MARK: - 本机保存的刷新状态
