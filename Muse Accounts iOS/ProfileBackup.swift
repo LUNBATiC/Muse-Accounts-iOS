@@ -43,6 +43,8 @@ struct AppSettingsBackup: Codable {
     let allVisitedAccount: String?
     /// The 全部最近访问 sheet's grouping choice, if one was saved.
     let allVisitedGrouping: String?
+    /// The direct chat history retention chosen in 设置 (50, 100, 200 or 全部), if one was saved.
+    let directChatRetention: Int?
     /// The WebDAV folder address, if one was configured.
     let webdavFolderURL: String?
     /// The WebDAV username, if one was configured.

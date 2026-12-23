@@ -5467,6 +5467,7 @@ struct ContentView: View {
             allVisitedTimeRange: UserDefaults.standard.string(forKey: AllVisitedPagesMemory.timeRangeKey),
             allVisitedAccount: selectedAllVisitedAccountName,
             allVisitedGrouping: UserDefaults.standard.string(forKey: AllVisitedPagesGrouping.storageKey),
+            directChatRetention: DirectHistoryRetention.current.rawValue,
             webdavFolderURL: webdavFolder.isEmpty ? nil : webdavFolder,
             webdavUsername: webdavUsername.isEmpty ? nil : webdavUsername,
             webdavFilename: webdavFolder.isEmpty ? nil : WebDAVSettings.filename,
@@ -5554,6 +5555,13 @@ struct ContentView: View {
         restoreAllVisitedAccount(named: settings.allVisitedAccount)
         if let value = settings.allVisitedGrouping, AllVisitedPagesGrouping(rawValue: value) != nil {
             UserDefaults.standard.set(value, forKey: AllVisitedPagesGrouping.storageKey)
+        }
+        if let value = settings.directChatRetention,
+           let retention = DirectHistoryRetention(rawValue: value) {
+            UserDefaults.standard.set(retention.rawValue, forKey: DirectHistoryRetention.storageKey)
+            if let limit = retention.limit {
+                ChatHistoryDatabase.shared.trimDirectMessages(keeping: limit)
+            }
         }
         if let value = settings.webdavFolderURL {
             WebDAVSettings.folder = value
