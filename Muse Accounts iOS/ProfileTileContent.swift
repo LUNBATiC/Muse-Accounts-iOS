@@ -14,6 +14,7 @@ struct ProfileTileContent<MenuContent: View>: View {
     let isPreviewExpanded: Bool
     var isQuotaExpanded: Bool = false
     let hasVisitedPages: Bool
+    var hasDirectChat: Bool = false
     let hasNote: Bool
     var onToggleQuotaExpansion: () -> Void = {}
     let onTap: () -> Void
@@ -34,6 +35,7 @@ struct ProfileTileContent<MenuContent: View>: View {
         isNoteExpanded: Bool,
         isPreviewExpanded: Bool,
         hasVisitedPages: Bool,
+        hasDirectChat: Bool = false,
         hasNote: Bool,
         onTap: @escaping () -> Void,
         onToggleFavorite: @escaping () -> Void,
@@ -54,6 +56,7 @@ struct ProfileTileContent<MenuContent: View>: View {
         self.isPreviewExpanded = isPreviewExpanded
         self.isQuotaExpanded = isQuotaExpanded
         self.hasVisitedPages = hasVisitedPages
+        self.hasDirectChat = hasDirectChat
         self.hasNote = hasNote
         self.onTap = onTap
         self.onToggleFavorite = onToggleFavorite
@@ -125,13 +128,25 @@ struct ProfileTileContent<MenuContent: View>: View {
                         }
                     }
                     .overlay(alignment: .bottomLeading) {
-                        if !isSelectingProfiles, hasNote {
-                            Image(systemName: "note.text")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                                .padding(4)
-                                .floatingCircle()
-                                .accessibilityLabel("有备注")
+                        if !isSelectingProfiles, hasNote || hasDirectChat {
+                            HStack(spacing: 4) {
+                                if hasNote {
+                                    Image(systemName: "note.text")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                        .padding(4)
+                                        .floatingCircle()
+                                        .accessibilityLabel("有备注")
+                                }
+                                if hasDirectChat {
+                                    Image(systemName: "bubble.left.fill")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                        .padding(4)
+                                        .floatingCircle()
+                                        .accessibilityLabel("有直连对话记录")
+                                }
+                            }
                         }
                     }
                     .overlay(alignment: .bottomTrailing) {

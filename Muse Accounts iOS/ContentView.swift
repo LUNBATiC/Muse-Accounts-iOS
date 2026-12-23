@@ -3093,6 +3093,7 @@ struct ContentView: View {
             isNoteExpanded: expandedNoteIDs.contains(profile.id),
             isPreviewExpanded: expandedPreviewIDs.contains(profile.id),
             hasVisitedPages: hasSavedVisitedPages(profile),
+            hasDirectChat: hasSavedDirectChat(profile),
             hasNote: hasSavedNote(profile),
             onTap: {
                 if isSelectingProfiles {
@@ -4725,6 +4726,7 @@ struct ContentView: View {
                             isNoteExpanded: expandedNoteIDs.contains(profile.id),
                             isQuotaExpanded: expandedQuotaIDs.contains(profile.id),
                             hasVisitedPages: hasSavedVisitedPages(profile),
+                            hasDirectChat: hasSavedDirectChat(profile),
                             isCompact: usesCompactCards,
                             onTogglePreviewExpansion: { togglePreviewExpansion(profile) },
                             onToggleNoteExpansion: { toggleNoteExpansion(profile) },
@@ -4749,6 +4751,7 @@ struct ContentView: View {
                         isNoteExpanded: expandedNoteIDs.contains(profile.id),
                         isQuotaExpanded: expandedQuotaIDs.contains(profile.id),
                         hasVisitedPages: hasSavedVisitedPages(profile),
+                        hasDirectChat: hasSavedDirectChat(profile),
                         isCompact: usesCompactCards,
                         onTogglePreviewExpansion: { togglePreviewExpansion(profile) },
                         onToggleNoteExpansion: { toggleNoteExpansion(profile) },

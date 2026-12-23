@@ -11,6 +11,7 @@ struct ProfileRowContent: View {
     let isNoteExpanded: Bool
     var isQuotaExpanded: Bool = false
     let hasVisitedPages: Bool
+    var hasDirectChat: Bool = false
     var isCompact: Bool = false
     let onTogglePreviewExpansion: () -> Void
     let onToggleNoteExpansion: () -> Void
@@ -59,6 +60,12 @@ struct ProfileRowContent: View {
                             .background(.quaternary, in: Capsule())
                             .fixedSize(horizontal: true, vertical: false)
                             .accessibilityLabel("未打开")
+                    }
+                    if hasDirectChat {
+                        Image(systemName: "bubble.left.fill")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .accessibilityLabel("有直连对话记录")
                     }
                     Spacer(minLength: 4)
                     if let percent = quotaPercent {
