@@ -502,6 +502,16 @@ struct BrainSettingsView: View {
             ("DeepSeek", "https://api.deepseek.com/v1", "deepseek-chat"),
             ("Moonshot", "https://api.moonshot.cn/v1", "moonshot-v1-8k"),
             ("OpenRouter", "https://openrouter.ai/api/v1", "openai/gpt-4o-mini"),
+            (
+                "TokenRouter 免费 DeepSeek",
+                "https://api.tokenrouter.com/v1",
+                "deepseek/deepseek-v4.1-flash-1214-free"
+            ),
+            (
+                "TokenRouter 免费 GLM",
+                "https://api.tokenrouter.com/v1",
+                "z-ai/glm-5.3-flash-free"
+            ),
             ("本机 Ollama", "http://localhost:11434/v1", "llama3.1")
         ]
     }
@@ -548,7 +558,7 @@ struct BrainSettingsView: View {
                 } header: {
                     Text("接口")
                 } footer: {
-                    Text("只要兼容 OpenAI 的 /chat/completions 就能用，例如 https://api.openai.com/v1、https://api.deepseek.com/v1、https://api.moonshot.cn/v1。")
+                    Text("只要兼容 OpenAI 的 /chat/completions 就能用，例如 https://api.openai.com/v1、https://api.deepseek.com/v1、https://api.moonshot.cn/v1、https://api.tokenrouter.com/v1。")
                 }
 
                 Section {
@@ -612,7 +622,9 @@ struct BrainSettingsView: View {
     }
 
     private func isPresetActive(_ preset: (title: String, url: String, model: String)) -> Bool {
-        baseURL.trimmingCharacters(in: .whitespacesAndNewlines) == preset.url
+        let url = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        return url == preset.url && name == preset.model
     }
 
     private func save() {
