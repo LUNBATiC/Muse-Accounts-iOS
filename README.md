@@ -1,4 +1,4 @@
-# Muse Accounts iOS（Muse Turbo）
+# Muse Accounts iOS（Turbo）
 
 一个本地优先的 iOS Muse 多账号管理 App：在每个账号独立的网页会话里登录 Muse，账号名称、备注、工作区、收藏等资料只保存在本机，Muse 密码与验证码始终只在 Muse 页面里输入。
 

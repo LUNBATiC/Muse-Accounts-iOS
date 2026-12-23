@@ -884,7 +884,7 @@ struct AccountListSettingsView: View {
             .alert("需要通知权限", isPresented: $isShowingNoticePermissionAlert) {
                 Button("好", role: .cancel) {}
             } message: {
-                Text("系统还没有允许通知，请在「设置 → 通知 → Muse Turbo」里打开权限后重试。")
+                Text("系统还没有允许通知，请在「设置 → 通知 → Turbo」里打开权限后重试。")
             }
             .sheet(isPresented: $isShowingNotesShareSheet) {
                 ActivityShareSheet(items: [allNotesText])

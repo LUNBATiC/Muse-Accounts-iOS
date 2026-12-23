@@ -2398,7 +2398,7 @@ struct ContentView: View {
                 Image(systemName: "lock.fill")
                     .font(.title)
                     .foregroundStyle(.secondary)
-                Text("Muse Turbo")
+                Text("Turbo")
                     .font(.headline)
                     .foregroundStyle(.secondary)
             }

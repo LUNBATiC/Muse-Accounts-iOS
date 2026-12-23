@@ -77,14 +77,14 @@ jobs:
           strip -x -S "$app_path/Muse Accounts iOS" || true
           mkdir -p "$RUNNER_TEMP/Payload" dist
           cp -R "$app_path" "$RUNNER_TEMP/Payload/"
-          ipa_name="Muse-Accounts-iOS-${{ steps.version.outputs.label }}-unsigned.ipa"
+          ipa_name="Turbo-${{ steps.version.outputs.label }}-unsigned.ipa"
           echo "ipa_name=$ipa_name" >> "$GITHUB_ENV"
           (cd "$RUNNER_TEMP" && /usr/bin/zip -qr "$GITHUB_WORKSPACE/dist/$ipa_name" Payload)
           ls -lh "dist/$ipa_name"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: muse-accounts-ios-${{ steps.version.outputs.label }}-unsigned-ipa
+          name: turbo-${{ steps.version.outputs.label }}-unsigned-ipa
           path: dist/${{ env.ipa_name }}
           if-no-files-found: error
           retention-days: 14
@@ -97,7 +97,7 @@ jobs:
           version="${{ steps.version.outputs.version }}"
           build="${{ steps.version.outputs.build }}"
           label="${{ steps.version.outputs.label }}"
-          title="Muse Accounts iOS ${version} (build ${build})"
+          title="Turbo ${version} (build ${build})"
           notes="Unsigned IPA for ${label}. File: ${ipa_name}. Built: ${built_at}. Sign it with your own certificate before installation."
           printf 'version=%s\nbuild=%s\nlabel=%s\nbuilt_at=%s\nipa=%s\n' \
             "$version" "$build" "$label" "$built_at" "$ipa_name" > dist/version.txt

@@ -7,7 +7,7 @@
 		<string>com.lunbatic.MuseTurbo.refresh</string>
 	</array>
 	<key>CFBundleDisplayName</key>
-	<string>Muse Turbo</string>
+	<string>Turbo</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIcons</key>
@@ -135,7 +135,7 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.13.11</string>
+	<string>1.13.12</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -148,7 +148,7 @@
 		</dict>
 	</array>
 	<key>CFBundleVersion</key>
-	<string>471</string>
+	<string>472</string>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
 	<key>NSAppTransportSecurity</key>

@@ -1027,11 +1027,11 @@ struct AppLaunchSplashView: View {
                 Image(systemName: "bolt.horizontal.circle.fill")
                     .font(.system(size: 68, weight: .semibold))
                     .foregroundStyle(Color.accentColor)
-                Text("Muse Turbo")
+                Text("Turbo")
                     .font(.system(size: AppDesignTokens.titleSize, weight: .bold))
                     .foregroundStyle(.primary)
             }
         }
-        .accessibilityLabel("Muse Turbo 正在启动")
+        .accessibilityLabel("Turbo 正在启动")
     }
 }
