@@ -161,6 +161,8 @@ struct ContentView: View {
     @State private var isShowingNotebook = false
     @State private var isShowingRoom = false
     @State private var isShowingBroadcast = false
+    @State private var isShowingAccountLinks = false
+    @State private var accountLinkStartID: UUID?
     @State private var isShowingLocalTransfer = false
     @State private var isShowingBrain = false
     @State private var isShowingMCP = false
@@ -1653,6 +1655,10 @@ struct ContentView: View {
         actions.openCustomTintPalette = { isShowingCustomTintPalette = true }
         actions.openBackgroundSettings = { isShowingBackgroundSettings = true }
         actions.openSettings = { isShowingSettings = true }
+        actions.openAccountLinks = {
+            accountLinkStartID = nil
+            isShowingAccountLinks = true
+        }
         actions.openNoteTemplates = { isShowingNoteTemplates = true }
         actions.openMCP = { isShowingMCP = true }
         actions.openMCPServer = { isShowingMCPServer = true }
@@ -2226,6 +2232,10 @@ struct ContentView: View {
                     }
                 }
             )
+        }
+        .sheet(isPresented: $isShowingAccountLinks) {
+            AccountLinksView(store: store, initialAccountID: accountLinkStartID)
+                .presentationBackground(.ultraThinMaterial)
         }
         .sheet(isPresented: $isShowingWorkspaceManager) {
             WorkspaceManagerView(store: store)
@@ -4569,6 +4579,13 @@ struct ContentView: View {
             !profile.isMuseSite && !profile.isHarkSite && !profile.isCueSite
                 && !profile.isDotSite && !profile.isDoubaoSite
         )
+        Button {
+            Haptics.buttonTap()
+            accountLinkStartID = profile.id
+            isShowingAccountLinks = true
+        } label: {
+            Label("关联账号", systemImage: "link")
+        }
         ProfileMessageMenuItems(
             profile: profile,
             areMessagePreviewsRevealed: areMessagePreviewsRevealed,

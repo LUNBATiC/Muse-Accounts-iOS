@@ -569,6 +569,7 @@ struct ProfileHubActions {
     var openCustomTintPalette: () -> Void = {}
     var openBackgroundSettings: () -> Void = {}
     var openSettings: () -> Void = {}
+    var openAccountLinks: () -> Void = {}
     var openNoteTemplates: () -> Void = {}
     var openMCP: () -> Void = {}
     var openMCPServer: () -> Void = {}
@@ -601,6 +602,7 @@ struct ProfileHubView: View {
     let actions: ProfileHubActions
     @ObservedObject private var mcpServer = MCPServer.shared
     @ObservedObject private var remoteChat = RemoteChatBridge.shared
+    @ObservedObject private var accountLinks = AccountLinkStore.shared
 
     var body: some View {
         NavigationStack {
@@ -624,6 +626,15 @@ struct ProfileHubView: View {
                             hubRow("微信与 QQ 远程", icon: "message.badge", detail: remoteChat.hubDetail, action: actions.openRemoteChat)
                             hubDivider
                             hubRow("笔记本", icon: "book.closed", detail: "只保存在这台手机上", action: actions.openNotebook)
+                            hubDivider
+                            hubRow(
+                                "账号关联",
+                                icon: "link",
+                                detail: accountLinks.links.isEmpty
+                                    ? "把两个账号配成关联"
+                                    : "\(accountLinks.links.count) 条关联",
+                                action: actions.openAccountLinks
+                            )
                         }
                         .hubCardBackground()
                     }
