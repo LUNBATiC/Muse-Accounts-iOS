@@ -153,6 +153,7 @@ struct ContentView: View {
     @State private var isShowingSyncQRCode = false
     @State private var isShowingNotebook = false
     @State private var isShowingRoom = false
+    @State private var isShowingBroadcast = false
     @State private var isShowingLocalTransfer = false
     @State private var isShowingBrain = false
     @State private var isShowingMCP = false
@@ -1574,6 +1575,7 @@ struct ContentView: View {
         actions.openSessionCheck = { isShowingSessionCheck = true }
         actions.openMessages = { openInboxTab() }
         actions.openRooms = { isShowingRoom = true }
+        actions.openBroadcast = { isShowingBroadcast = true }
         actions.openNotebook = { isShowingNotebook = true }
         actions.openEncryptedBackup = { beginEncryptedBackupExport() }
         actions.openICloudBackup = {
@@ -2201,6 +2203,18 @@ struct ContentView: View {
         }
         .fullScreenCover(isPresented: $isShowingRoom) {
             RoomView(profiles: store.profiles.filter { !$0.isArchived })
+        }
+        .sheet(isPresented: $isShowingBroadcast) {
+            BroadcastView(store: store) { profileID in
+                isShowingBroadcast = false
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(320))
+                    if let profile = store.profile(with: profileID) {
+                        profileForDirectChat = profile
+                    }
+                }
+            }
+            .presentationBackground(.ultraThinMaterial)
         }
         .sheet(isPresented: $isShowingBrain) {
             BrainView()

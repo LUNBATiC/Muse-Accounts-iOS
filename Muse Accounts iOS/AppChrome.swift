@@ -552,6 +552,7 @@ struct ProfileHubActions {
     var openSessionCheck: () -> Void = {}
     var openMessages: () -> Void = {}
     var openRooms: () -> Void = {}
+    var openBroadcast: () -> Void = {}
     var openRemoteChat: () -> Void = {}
     var openNotebook: () -> Void = {}
     var openEncryptedBackup: () -> Void = {}
@@ -617,6 +618,8 @@ struct ProfileHubView: View {
                             hubRow("消息", icon: "text.bubble", detail: previewCount > 0 ? "\(previewCount) 条已缓存" : "暂无消息", action: actions.openMessages)
                             hubDivider
                             hubRow("AI 群聊", icon: "person.3", detail: "选几个账号轮流发言", action: actions.openRooms)
+                            hubDivider
+                            hubRow("一键群发", icon: "paperplane", detail: "同一句话发给多个账号", action: actions.openBroadcast)
                             hubDivider
                             hubRow("微信与 QQ 远程", icon: "message.badge", detail: remoteChat.hubDetail, action: actions.openRemoteChat)
                             hubDivider

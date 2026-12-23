@@ -176,7 +176,7 @@ struct DirectChatMessage: Identifiable, Equatable {
 /// 按账号来源选择直连客户端：Muse 走加密通道，Hark 与 Cue 走各自的网页接口，
 /// Dot 用钥匙串里的 OAuth 令牌走它的接口，小豆用账号自己网页存储里的 Cookie。
 @MainActor
-private enum DirectChatClient {
+enum DirectChatClient {
     case muse(MuseChatClient)
     case hark(HarkChatClient)
     case cue(CueChatClient)
