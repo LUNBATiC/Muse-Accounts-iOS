@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 
 /// 关联里的两个账号：A 是建立关联时选的第一个，B 是第二个。
 enum AccountLinkSide: String, Codable, CaseIterable, Identifiable {
