@@ -30,6 +30,7 @@ struct RoomView: View {
     @State private var maxAssignments = 6
     /// 点名继续对话时输入的那句话。
     @State private var mentionText = ""
+    @FocusState private var isMentionFieldFocused: Bool
     /// 选定的指挥官；选了它就走派活流程。
     @State private var dispatcherID: UUID?
     /// 这场群聊的共享上下文：跨成员开关、续聊结论、成员角色。
@@ -965,11 +966,16 @@ struct RoomView: View {
                             .foregroundStyle(.secondary)
                     }
 
+                    if mentionQuery != nil {
+                        mentionSuggestionPanel
+                    }
+
                     HStack(spacing: 8) {
                         TextField("对成员说点什么，写 @账号名 或 @渠道", text: $mentionText, axis: .vertical)
                             .lineLimit(1...4)
                             .textFieldStyle(.plain)
                             .font(.callout)
+                            .focused($isMentionFieldFocused)
                         Button {
                             Haptics.buttonTap()
                             let text = mentionText
@@ -1156,6 +1162,106 @@ struct RoomView: View {
         .buttonStyle(.borderless)
         .foregroundStyle(.secondary)
         .accessibilityLabel("翻译这条发言")
+    }
+
+    // MARK: 输入框 @ 成员
+
+    /// 输入框末尾正在写的 `@名字`；只有 `@` 在开头或空白后面才算数。
+    private var mentionQuery: (range: Range<String.Index>, text: String)? {
+        guard let at = mentionText.lastIndex(of: "@") else { return nil }
+        if at > mentionText.startIndex {
+            let previous = mentionText[mentionText.index(before: at)]
+            guard previous.isWhitespace || previous.isNewline else { return nil }
+        }
+        let query = mentionText[mentionText.index(after: at)...]
+        guard !query.contains(where: { $0.isWhitespace || $0.isNewline }) else { return nil }
+        return (at..<mentionText.endIndex, String(query))
+    }
+
+    /// 这一局能 @ 点名的成员：进行中的这一局成员；还没有时按设置页选的来。
+    private var mentionMemberList: [RoomMemberRef] {
+        let active = runner.mentionableMembers
+        if !active.isEmpty { return active }
+        return MuseRoomRunner.memberRefs(
+            accounts: profiles,
+            aiMembers: aiStore.members,
+            includeChannel: includeChannel
+        )
+    }
+
+    /// 按 `@` 后面已经输入的文字筛成员；还没输入就列出全部。
+    private var mentionCandidates: [RoomMemberRef] {
+        let members = mentionMemberList
+        let query = mentionQuery?.text ?? ""
+        guard !query.isEmpty else { return members }
+        return members.filter { $0.name.localizedCaseInsensitiveContains(query) }
+    }
+
+    /// 输入 `@` 时列出的候选成员；点一下就补全名字，接着输入。
+    private var mentionSuggestionPanel: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if mentionCandidates.isEmpty {
+                Text(mentionQuery.map { "没有匹配「@\($0.text)」的成员" } ?? "没有可点名的成员")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+            } else {
+                ForEach(Array(mentionCandidates.prefix(8).enumerated()), id: \.element.id) { index, member in
+                    if index > 0 {
+                        Divider()
+                    }
+                    Button {
+                        insertMention(member)
+                    } label: {
+                        HStack(spacing: 8) {
+                            mentionIcon(member)
+                            Text("@\(member.name)")
+                                .font(.callout.weight(.semibold))
+                                .lineLimit(1)
+                            Spacer(minLength: 0)
+                            Text(member.detail)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .flatCardBackground(cornerRadius: 14)
+    }
+
+    @ViewBuilder
+    private func mentionIcon(_ member: RoomMemberRef) -> some View {
+        switch member {
+        case .account(let profile):
+            ProfileAvatarView(name: profile.name, imageData: profile.avatarData, size: 26)
+        case .ai:
+            Image(systemName: "robot")
+                .font(.callout)
+                .foregroundStyle(AppTint.activeColor)
+                .frame(width: 26, height: 26)
+        case .channel:
+            Image(systemName: "square.grid.2x2")
+                .font(.callout)
+                .foregroundStyle(AppTint.activeColor)
+                .frame(width: 26, height: 26)
+        }
+    }
+
+    /// 点一下候选成员：把输入框里正在写的 `@` 换成完整名字，并继续输入。
+    private func insertMention(_ member: RoomMemberRef) {
+        guard let query = mentionQuery else { return }
+        Haptics.buttonTap()
+        mentionText.replaceSubrange(query.range, with: "@\(member.name) ")
+        savedNotice = nil
+        isMentionFieldFocused = true
     }
 
     private func toggle(_ id: UUID) {

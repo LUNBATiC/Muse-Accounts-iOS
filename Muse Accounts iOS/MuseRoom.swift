@@ -399,6 +399,9 @@ final class MuseRoomRunner: ObservableObject {
     /// 这一条群聊共享的上下文：跨成员开关、续聊结论、成员角色、被整理掉的发言。
     @Published private(set) var sharedContext = RoomSharedContext()
 
+    /// 输入框里可以 @ 点名的成员：这一局的账号、外部 AI 和渠道。
+    var mentionableMembers: [RoomMemberRef] { members }
+
     private var task: Task<Void, Never>?
     /// 并行那一轮同时跑的几个成员。
     private var parallelTasks: [Task<Void, Never>] = []
