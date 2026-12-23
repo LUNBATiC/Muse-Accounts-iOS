@@ -4,6 +4,7 @@ import SwiftUI
 struct RealtimeSyncView: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var manager: RealtimeSyncManager
+    @ObservedObject private var log = RealtimeSyncLog.shared
 
     @State private var address = RealtimeSyncSettings.address
     @State private var isEnabled = RealtimeSyncSettings.isEnabled
@@ -143,6 +144,59 @@ struct RealtimeSyncView: View {
             } footer: {
                 Text("实时通道只发送账号资料和设置，不含 Cookie、密码与登录状态；连接失败时会在后台重试，也可以回到云同步页使用现有的手动上传和下载。")
             }
+
+            Section {
+                if let reason = log.lastFailureReason, let date = log.lastFailureAt {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("最近一次失败")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        Text(reason)
+                            .font(.footnote)
+                            .foregroundStyle(.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text(Self.relativeText(date))
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                if log.entries.isEmpty {
+                    Text("还没有连接或推送记录。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(log.entries) { event in
+                        HStack(alignment: .top, spacing: 10) {
+                            Image(systemName: event.kind.symbolName)
+                                .foregroundStyle(event.kind.tint)
+                                .frame(width: 18, alignment: .center)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(event.kind.title)
+                                    .font(.footnote.weight(.semibold))
+                                Text(event.message)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            Spacer(minLength: 8)
+                            Text(Self.relativeText(event.date))
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.trailing)
+                        }
+                    }
+                }
+                Button(role: .destructive) {
+                    log.clear()
+                } label: {
+                    Label("清空通道记录", systemImage: "trash")
+                }
+                .disabled(log.entries.isEmpty && log.lastFailureReason == nil)
+            } header: {
+                Text("连接与推送记录")
+            } footer: {
+                Text("只记录实时通道的连接、断开、重连与推送结果，保留最近一次失败的原因和时间；清空只删除这些记录，不改账号资料、设置、服务端地址、手动上传下载或现有的同步备份。")
+            }
         }
         .navigationTitle("实时同步")
         .navigationBarTitleDisplayMode(.inline)
@@ -202,5 +256,54 @@ struct RealtimeSyncView: View {
 
     private static func relativeText(_ date: Date) -> String {
         AppTimeFormat.relativeFullChinese.localizedString(for: date, relativeTo: Date())
+    }
+}
+
+private extension RealtimeSyncEvent.Kind {
+    var title: String {
+        switch self {
+        case .connected:
+            return "已连接"
+        case .disconnected:
+            return "已断开"
+        case .reconnecting:
+            return "等待重连"
+        case .reconnected:
+            return "已重连"
+        case .pushed:
+            return "推送成功"
+        case .pushFailed:
+            return "推送失败"
+        }
+    }
+
+    var symbolName: String {
+        switch self {
+        case .connected:
+            return "checkmark.circle.fill"
+        case .disconnected:
+            return "xmark.circle.fill"
+        case .reconnecting:
+            return "arrow.triangle.2.circlepath"
+        case .reconnected:
+            return "arrow.triangle.2.circlepath.circle.fill"
+        case .pushed:
+            return "arrow.up.circle.fill"
+        case .pushFailed:
+            return "exclamationmark.triangle.fill"
+        }
+    }
+
+    var tint: Color {
+        switch self {
+        case .connected, .reconnected, .pushed:
+            return .green
+        case .disconnected:
+            return .gray
+        case .reconnecting:
+            return .orange
+        case .pushFailed:
+            return .red
+        }
     }
 }

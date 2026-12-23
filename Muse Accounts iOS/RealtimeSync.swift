@@ -69,6 +69,92 @@ enum RealtimeSyncError: LocalizedError {
     }
 }
 
+/// 实时通道里的一条事件记录：连接、断开、重连与推送成功或失败。
+struct RealtimeSyncEvent: Codable, Identifiable, Equatable {
+    enum Kind: String, Codable {
+        case connected
+        case disconnected
+        case reconnecting
+        case reconnected
+        case pushed
+        case pushFailed
+    }
+
+    let id: UUID
+    let date: Date
+    let kind: Kind
+    let message: String
+
+    init(kind: Kind, message: String, date: Date = Date()) {
+        self.id = UUID()
+        self.date = date
+        self.kind = kind
+        self.message = message
+    }
+}
+
+/// 实时通道事件的本机记录：只记连接、断开、重连与推送，保存在这台手机上，不进同步备份。
+@MainActor
+final class RealtimeSyncLog: ObservableObject {
+    static let shared = RealtimeSyncLog()
+    static let maximumEntries = 30
+    private static let entriesKey = "muse-accounts:ios:realtime-sync-events:v1"
+    private static let failureReasonKey = "muse-accounts:ios:realtime-sync-last-failure-reason:v1"
+    private static let failureDateKey = "muse-accounts:ios:realtime-sync-last-failure-date:v1"
+
+    @Published private(set) var entries: [RealtimeSyncEvent] = []
+    @Published private(set) var lastFailureReason: String?
+    @Published private(set) var lastFailureAt: Date?
+
+    private init() {
+        if let data = UserDefaults.standard.data(forKey: Self.entriesKey),
+           let decoded = try? JSONDecoder().decode([RealtimeSyncEvent].self, from: data) {
+            entries = Array(decoded.prefix(Self.maximumEntries))
+        }
+        if let reason = UserDefaults.standard.string(forKey: Self.failureReasonKey),
+           !reason.isEmpty,
+           let date = UserDefaults.standard.object(forKey: Self.failureDateKey) as? Date {
+            lastFailureReason = reason
+            lastFailureAt = date
+        }
+    }
+
+    /// 记下一条实时通道事件；失败时同时保留最近一次失败的原因和时间。
+    func record(_ kind: RealtimeSyncEvent.Kind, _ message: String, failureReason: String? = nil) {
+        let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let event = RealtimeSyncEvent(kind: kind, message: trimmed)
+        entries.insert(event, at: 0)
+        if entries.count > Self.maximumEntries {
+            entries.removeLast(entries.count - Self.maximumEntries)
+        }
+        persistEntries()
+        let reason = failureReason?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let failure = kind == .pushFailed ? (reason?.isEmpty == false ? reason : trimmed) : reason
+        if let failure, !failure.isEmpty {
+            lastFailureReason = failure
+            lastFailureAt = event.date
+            UserDefaults.standard.set(failure, forKey: Self.failureReasonKey)
+            UserDefaults.standard.set(event.date, forKey: Self.failureDateKey)
+        }
+    }
+
+    /// 一键清空这些记录和最近一次失败，不改其他任何设置。
+    func clear() {
+        entries = []
+        lastFailureReason = nil
+        lastFailureAt = nil
+        UserDefaults.standard.removeObject(forKey: Self.entriesKey)
+        UserDefaults.standard.removeObject(forKey: Self.failureReasonKey)
+        UserDefaults.standard.removeObject(forKey: Self.failureDateKey)
+    }
+
+    private func persistEntries() {
+        guard let data = try? JSONEncoder().encode(entries) else { return }
+        UserDefaults.standard.set(data, forKey: Self.entriesKey)
+    }
+}
+
 /// 实时通道里的一条消息：同步账号资料和设置，或只用来确认连接仍然在。
 struct RealtimeSyncMessage: Codable {
     let type: String
@@ -413,12 +499,34 @@ final class RealtimeSyncManager: ObservableObject {
             self?.receive(payload: payload)
         }
         server.onStateChange = { [weak self] newState in
-            self?.serverState = newState
-            self?.refreshIdleState()
+            guard let self else { return }
+            let previous = self.serverState
+            self.serverState = newState
+            if previous != newState {
+                switch newState {
+                case .listening(let port):
+                    RealtimeSyncLog.shared.record(.connected, "本机服务已开启（端口 \(port)）")
+                case .failed(let message):
+                    RealtimeSyncLog.shared.record(
+                        .disconnected,
+                        "本机服务失败：\(message)",
+                        failureReason: message
+                    )
+                case .idle:
+                    break
+                }
+            }
+            self.refreshIdleState()
         }
         server.onClientsChange = { [weak self] count in
             guard let self else { return }
+            let previous = self.connectedClients
             self.connectedClients = count
+            if count > previous {
+                RealtimeSyncLog.shared.record(.connected, "有设备连接到本机服务（共 \(count) 台）")
+            } else if count < previous {
+                RealtimeSyncLog.shared.record(.disconnected, "有设备断开本机服务（剩 \(count) 台）")
+            }
             if count > 0 {
                 self.flushPendingPayload()
             }
@@ -508,20 +616,27 @@ final class RealtimeSyncManager: ObservableObject {
                 server.start()
             }
         } else if hostingChanged || server.state != .idle {
+            let wasListening = server.state != .idle
             server.stop()
+            if wasListening {
+                RealtimeSyncLog.shared.record(.disconnected, "本机服务已关闭")
+            }
         }
 
         guard newEnabled else {
-            disconnectClient()
+            disconnectClient(reason: enabledChanged ? "已关闭「改完就同步」" : nil)
             refreshIdleState()
             return
         }
         guard RealtimeSyncSettings.validatedURL(newAddress) != nil else {
-            disconnectClient()
+            disconnectClient(reason: isClientConnected ? "服务端地址无效，已断开连接" : nil)
             state = .failed("请填写 ws:// 或 wss:// 服务端地址")
             return
         }
         if enabledChanged || addressChanged || (!isClientConnected && reconnectTask == nil && socket == nil) {
+            if addressChanged, isClientConnected {
+                RealtimeSyncLog.shared.record(.reconnecting, "服务端地址已更改，正在重新连接")
+            }
             reconnectAttempt = 0
             connectNow()
         }
@@ -558,11 +673,16 @@ final class RealtimeSyncManager: ObservableObject {
     /// App 离开前台：断开长连接并停止监听，回到前台时再恢复；设置保持不变。
     func pause() {
         isActive = false
+        let wasConnected = isClientConnected
+        let wasListening = server.state != .idle
         disconnectClient()
         if server.state != .idle {
             server.stop()
         }
         state = .off
+        if wasConnected || wasListening {
+            RealtimeSyncLog.shared.record(.disconnected, "已断开实时通道：App 离开前台")
+        }
     }
 
     /// 账号资料或设置变化后调用：合并短时间内的多次变化，约 1 秒后推送最新内容。
@@ -629,10 +749,15 @@ final class RealtimeSyncManager: ObservableObject {
                 return
             }
             guard !Task.isCancelled, self.socket === socket else { return }
+            let wasReconnect = self.reconnectAttempt > 0
             self.isClientConnected = true
             self.state = .connected
             self.reconnectAttempt = 0
             self.lastError = nil
+            RealtimeSyncLog.shared.record(
+                wasReconnect ? .reconnected : .connected,
+                wasReconnect ? "已重新连接服务端" : "已连接服务端"
+            )
             self.startKeepalive(for: socket)
             self.flushPendingPayload()
             await self.receiveLoop(socket)
@@ -702,8 +827,14 @@ final class RealtimeSyncManager: ObservableObject {
             state = .off
             return
         }
+        RealtimeSyncLog.shared.record(
+            .disconnected,
+            "连接断开：\(message)",
+            failureReason: message
+        )
         let delay = nextReconnectDelay()
         state = .waiting("连接断开：\(message)；\(Int(delay)) 秒后重连，也可以先用云同步页里的手动上传和拉取。")
+        RealtimeSyncLog.shared.record(.reconnecting, "\(Int(delay)) 秒后重连服务端")
         reconnectTask?.cancel()
         reconnectTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(delay))
@@ -719,7 +850,8 @@ final class RealtimeSyncManager: ObservableObject {
         return delay
     }
 
-    private func disconnectClient() {
+    private func disconnectClient(reason: String? = nil) {
+        let wasConnected = isClientConnected
         reconnectTask?.cancel()
         reconnectTask = nil
         keepaliveTask?.cancel()
@@ -732,6 +864,9 @@ final class RealtimeSyncManager: ObservableObject {
         session = nil
         isClientConnected = false
         state = .off
+        if wasConnected, let reason {
+            RealtimeSyncLog.shared.record(.disconnected, reason)
+        }
     }
 
     private func pushCurrentPayload() {
@@ -757,16 +892,23 @@ final class RealtimeSyncManager: ObservableObject {
         if sendingViaClient, let socket {
             sendViaClient(socket, text: text, data: data)
         }
+        var sentViaServer = 0
         if isHosting, server.connectedCount > 0 {
             let sent = server.broadcast(text: text)
             if sent > 0 {
+                sentViaServer = sent
                 lastSentAt = Date()
                 lastError = nil
                 if !sendingViaClient {
                     lastSyncedData = data
                     if pendingData == data { pendingData = nil }
                 }
+                RealtimeSyncLog.shared.record(.pushed, "已推送给本机连上的 \(sent) 台设备")
             }
+        }
+        if !sendingViaClient, sentViaServer == 0 {
+            let reason = isHosting ? "还没有设备连接到本机服务" : "实时通道未连接"
+            RealtimeSyncLog.shared.record(.pushFailed, "推送失败：\(reason)", failureReason: reason)
         }
     }
 
@@ -776,16 +918,23 @@ final class RealtimeSyncManager: ObservableObject {
                 try await socket.send(.string(text))
                 guard let self,
                       self.socket === socket,
-                      self.isClientConnected,
-                      self.pendingData == data else {
+                      self.isClientConnected else {
                     return
                 }
+                RealtimeSyncLog.shared.record(.pushed, "已推送账号资料和设置")
+                guard self.pendingData == data else { return }
                 self.lastSyncedData = data
                 self.lastSentAt = Date()
                 self.lastError = nil
                 self.pendingData = nil
             } catch {
                 guard let self, self.socket === socket else { return }
+                let reason = RealtimeSyncClient.describe(error).errorDescription ?? "连接失败"
+                RealtimeSyncLog.shared.record(
+                    .pushFailed,
+                    "推送失败：\(reason)",
+                    failureReason: reason
+                )
                 self.handleClientFailure(error)
             }
         }
