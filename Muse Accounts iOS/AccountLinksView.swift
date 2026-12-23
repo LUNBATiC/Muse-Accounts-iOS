@@ -9,6 +9,7 @@ struct AccountLinksView: View {
     @ObservedObject private var links = AccountLinkStore.shared
     @State private var isCreatingLink = false
     @State private var createStartID: UUID?
+    @State private var path: [UUID] = []
 
     init(store: ProfileStore, initialAccountID: UUID? = nil) {
         self.store = store
@@ -16,12 +17,15 @@ struct AccountLinksView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             List {
                 initialAccountSection
                 linksSection
             }
             .listStyle(.insetGrouped)
+            .navigationDestination(for: UUID.self) { id in
+                AccountLinkChatView(linkID: id, store: store)
+            }
             .navigationTitle("账号关联")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -41,7 +45,11 @@ struct AccountLinksView: View {
                 }
             }
             .sheet(isPresented: $isCreatingLink) {
-                AccountLinkCreateView(store: store, initialAccountID: createStartID)
+                AccountLinkCreateView(
+                    store: store,
+                    initialAccountID: createStartID,
+                    onCreated: { id in path.append(id) }
+                )
                     .presentationBackground(.ultraThinMaterial)
             }
         }
@@ -72,9 +80,7 @@ struct AccountLinksView: View {
                 emptyRow
             } else {
                 ForEach(links.links) { link in
-                    NavigationLink {
-                        AccountLinkDetailView(linkID: link.id, store: store)
-                    } label: {
+                    NavigationLink(value: link.id) {
                         AccountLinkRow(
                             link: link,
                             first: store.profile(with: link.accountA),
@@ -161,6 +167,7 @@ private struct AccountLinkRow: View {
 /// 新建关联：选两个账号、分别确认，并先定好这条关联的分享规则。
 struct AccountLinkCreateView: View {
     let store: ProfileStore
+    let onCreated: (UUID) -> Void
 
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var links = AccountLinkStore.shared
@@ -170,8 +177,13 @@ struct AccountLinkCreateView: View {
     @State private var hasConfirmedA = false
     @State private var hasConfirmedB = false
 
-    init(store: ProfileStore, initialAccountID: UUID? = nil) {
+    init(
+        store: ProfileStore,
+        initialAccountID: UUID? = nil,
+        onCreated: @escaping (UUID) -> Void = { _ in }
+    ) {
         self.store = store
+        self.onCreated = onCreated
         _accountAID = State(initialValue: initialAccountID)
     }
 
@@ -336,8 +348,9 @@ struct AccountLinkCreateView: View {
 
     private func createLink() {
         guard let first = firstAccount, let second = secondAccount else { return }
-        guard links.createLink(between: first.id, and: second.id, rules: rules) != nil else { return }
+        guard let link = links.createLink(between: first.id, and: second.id, rules: rules) else { return }
         Haptics.buttonTap()
+        onCreated(link.id)
         dismiss()
     }
 }
@@ -1120,4 +1133,428 @@ private struct AccountLinkMissingAvatar: View {
 /// 用 sheet 打开某个共享空间时传的编号。
 private struct AccountLinkSpaceSheetRoute: Identifiable {
     let id: UUID
+}
+
+/// 关联专用聊天页：建立或点开一条关联后进入的正式聊天框。
+/// 两个账号的回复按聊天气泡显示，审批、流式回复、停止与错误提示都留在对话里；
+/// 分享规则、共享空间与暂停收进右上角的菜单里。
+struct AccountLinkChatView: View {
+    let linkID: UUID
+    let store: ProfileStore
+
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var links = AccountLinkStore.shared
+    @StateObject private var runner = AccountLinkRunner()
+    @State private var topic = ""
+    @State private var isShowingRules = false
+
+    private var link: AccountLink? {
+        links.link(with: linkID)
+    }
+
+    private var firstProfile: MuseProfile? {
+        guard let link else { return nil }
+        return store.profile(with: link.accountA)
+    }
+
+    private var secondProfile: MuseProfile? {
+        guard let link else { return nil }
+        return store.profile(with: link.accountB)
+    }
+
+    private var trimmedTopic: String {
+        topic.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var body: some View {
+        Group {
+            if let link {
+                VStack(spacing: 0) {
+                    linkHeader(link)
+                    Divider()
+                    chatBody(link)
+                    Divider()
+                    composer(link)
+                }
+            } else {
+                ContentUnavailableView(
+                    "关联已断开",
+                    systemImage: "link",
+                    description: Text("这条关联已经断开，返回上一页查看其他关联。")
+                )
+            }
+        }
+        .navigationTitle("关联聊天")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                moreMenu
+            }
+        }
+        .onDisappear {
+            runner.stop()
+        }
+        .onChange(of: link?.isPaused) { _, paused in
+            if paused == true { runner.stop() }
+        }
+        .sheet(isPresented: $isShowingRules) {
+            NavigationStack {
+                AccountLinkDetailView(linkID: linkID, store: store)
+            }
+            .presentationBackground(.ultraThinMaterial)
+        }
+    }
+
+    private var moreMenu: some View {
+        Menu {
+            Button {
+                Haptics.buttonTap()
+                isShowingRules = true
+            } label: {
+                Label("分享规则与共享空间", systemImage: "slider.horizontal.3")
+            }
+            if let link {
+                Button {
+                    Haptics.buttonTap()
+                    let paused = !link.isPaused
+                    links.setPaused(paused, for: linkID)
+                    if paused { runner.stop() }
+                } label: {
+                    Label(
+                        link.isPaused ? "继续关联" : "暂停关联",
+                        systemImage: link.isPaused ? "play.circle" : "pause.circle"
+                    )
+                }
+            }
+        } label: {
+            Image(systemName: "ellipsis.circle")
+        }
+        .accessibilityLabel("关联设置")
+    }
+
+    // MARK: - 顶部两个账号
+
+    private func linkHeader(_ link: AccountLink) -> some View {
+        Button {
+            Haptics.buttonTap()
+            isShowingRules = true
+        } label: {
+            HStack(spacing: 10) {
+                headerAvatar(firstProfile)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(accountName(.a)) ⇄ \(accountName(.b))")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    Text(headerStatus(link))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 6)
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private func headerAvatar(_ profile: MuseProfile?) -> some View {
+        if let profile {
+            ProfileAvatarView(name: profile.name, imageData: profile.avatarData, size: 34)
+        } else {
+            AccountLinkMissingAvatar(size: 34)
+        }
+    }
+
+    private func headerStatus(_ link: AccountLink) -> String {
+        var parts: [String] = []
+        parts.append(link.isPaused ? "已暂停" : "已连接")
+        let count = link.rules.enabledCount
+        parts.append(count == 0 ? "未共享资料" : "共享 \(count) 项")
+        if link.rules.asksBeforeSharing { parts.append("先问我") }
+        return parts.joined(separator: " · ")
+    }
+
+    // MARK: - 聊天记录
+
+    private func chatBody(_ link: AccountLink) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(spacing: 12) {
+                    if link.messages.isEmpty && !runner.isRunning && runner.pendingForward == nil {
+                        emptyChatHint
+                    }
+                    ForEach(link.messages) { message in
+                        chatBubble(message)
+                            .id(message.id)
+                    }
+                    if let pending = runner.pendingForward {
+                        approvalCard(pending)
+                    } else if runner.isRunning {
+                        streamingBubble
+                    } else if let error = runner.errorMessage {
+                        errorCard(error)
+                    }
+                    Color.clear
+                        .frame(height: 1)
+                        .id("chat-bottom")
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+            }
+            .onChange(of: link.messages.count) { _, _ in scrollToBottom(proxy) }
+            .onChange(of: runner.streamingText) { _, _ in scrollToBottom(proxy) }
+            .onChange(of: runner.isRunning) { _, _ in scrollToBottom(proxy) }
+            .onChange(of: runner.pendingForward != nil) { _, _ in scrollToBottom(proxy) }
+        }
+    }
+
+    private func scrollToBottom(_ proxy: ScrollViewProxy) {
+        withAnimation(.easeOut(duration: 0.18)) {
+            proxy.scrollTo("chat-bottom", anchor: .bottom)
+        }
+    }
+
+    private var emptyChatHint: some View {
+        VStack(spacing: 8) {
+            Image(systemName: "bubble.left.and.bubble.right")
+                .font(.title2)
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            Text("还没有对话")
+                .font(.subheadline.weight(.semibold))
+            Text("在下面写一个话题，先让「\(accountName(.a))」回复，再交给「\(accountName(.b))」接着聊。")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 34)
+        .padding(.horizontal, 18)
+    }
+
+    private func chatBubble(_ message: AccountLinkMessage) -> some View {
+        let isFromA = message.from == .a
+        return HStack(alignment: .bottom, spacing: 8) {
+            if !isFromA { Spacer(minLength: 30) }
+            VStack(alignment: isFromA ? .leading : .trailing, spacing: 4) {
+                HStack(spacing: 6) {
+                    Text(accountName(message.from))
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Text(message.at, style: .relative)
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                }
+                Text(message.text)
+                    .font(.subheadline)
+                    .foregroundStyle(.primary)
+                    .textSelection(.enabled)
+                    .multilineTextAlignment(isFromA ? .leading : .trailing)
+                    .padding(.horizontal, 13)
+                    .padding(.vertical, 10)
+                    .background(
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .fill(isFromA ? Color.secondary.opacity(0.18) : Color.accentColor.opacity(0.22))
+                    )
+            }
+            if isFromA { Spacer(minLength: 30) }
+        }
+        .frame(maxWidth: .infinity, alignment: isFromA ? .leading : .trailing)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var streamingBubble: some View {
+        let side = runner.speakingSide
+        let isFromA = side != .b
+        return HStack(alignment: .bottom, spacing: 8) {
+            if !isFromA { Spacer(minLength: 30) }
+            VStack(alignment: isFromA ? .leading : .trailing, spacing: 4) {
+                Text(side.map { "\(accountName($0)) · 正在回复…" } ?? "正在准备…")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                HStack(alignment: .bottom, spacing: 8) {
+                    Text(runner.streamingText.isEmpty ? "…" : runner.streamingText)
+                        .font(.subheadline)
+                        .foregroundStyle(.primary)
+                        .textSelection(.enabled)
+                        .multilineTextAlignment(isFromA ? .leading : .trailing)
+                    Button {
+                        Haptics.buttonTap()
+                        runner.stop()
+                    } label: {
+                        Image(systemName: "stop.circle.fill")
+                            .font(.title3)
+                            .foregroundStyle(.red)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("停止")
+                }
+                .padding(.horizontal, 13)
+                .padding(.vertical, 10)
+                .background(
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .fill(isFromA ? Color.secondary.opacity(0.18) : Color.accentColor.opacity(0.22))
+                )
+            }
+            if isFromA { Spacer(minLength: 30) }
+        }
+        .frame(maxWidth: .infinity, alignment: isFromA ? .leading : .trailing)
+    }
+
+    private func approvalCard(_ pending: AccountLinkPendingForward) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(
+                "把「\(accountName(pending.from))」的回复发给「\(accountName(pending.to))」？",
+                systemImage: "checkmark.shield"
+            )
+            .font(.subheadline.weight(.semibold))
+            Text(pending.text)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .lineLimit(6)
+                .textSelection(.enabled)
+            HStack(spacing: 8) {
+                Button("允许一次") {
+                    Haptics.buttonTap()
+                    runner.approvePending()
+                }
+                .buttonStyle(.borderedProminent)
+                Button("本场都允许") {
+                    Haptics.buttonTap()
+                    runner.approveAllThisRun()
+                }
+                .buttonStyle(.bordered)
+                Button("停止", role: .destructive) {
+                    Haptics.buttonTap()
+                    runner.stop()
+                }
+                .buttonStyle(.bordered)
+            }
+            .font(.footnote)
+            Text("「其他私密信息先问我」已开启，所以这条回复先经你同意再发给对方。")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(Color.orange.opacity(0.14))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(Color.orange.opacity(0.35), lineWidth: 1)
+        )
+    }
+
+    private func errorCard(_ error: String) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "exclamationmark.triangle")
+                .foregroundStyle(.orange)
+                .accessibilityHidden(true)
+            Text(error)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            Spacer(minLength: 6)
+            Button("知道了") { runner.clearError() }
+                .font(.caption)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(Color.orange.opacity(0.12))
+        )
+    }
+
+    // MARK: - 输入框
+
+    @ViewBuilder
+    private func composer(_ link: AccountLink) -> some View {
+        VStack(spacing: 8) {
+            if let reason = blockedReason(link) {
+                Text(reason)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16)
+            }
+            HStack(alignment: .bottom, spacing: 8) {
+                TextField("想让两个账号聊什么？", text: $topic, axis: .vertical)
+                    .lineLimit(1...5)
+                    .padding(.horizontal, 13)
+                    .padding(.vertical, 9)
+                    .background(
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .fill(Color.secondary.opacity(0.14))
+                    )
+                    .disabled(!canType(link))
+                if runner.isRunning {
+                    Button {
+                        Haptics.buttonTap()
+                        runner.stop()
+                    } label: {
+                        Image(systemName: "stop.circle.fill")
+                            .font(.title2)
+                            .foregroundStyle(.red)
+                    }
+                    .accessibilityLabel("停止")
+                } else {
+                    Button {
+                        sendTopic()
+                    } label: {
+                        Image(systemName: "arrow.up.circle.fill")
+                            .font(.title2)
+                            .foregroundStyle(canSend(link) ? Color.accentColor : Color.secondary.opacity(0.4))
+                    }
+                    .disabled(!canSend(link))
+                    .accessibilityLabel("发送")
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 8)
+            .padding(.bottom, 10)
+        }
+        .background(.ultraThinMaterial)
+    }
+
+    private func canType(_ link: AccountLink) -> Bool {
+        !link.isPaused && blockedReason(link) == nil && !runner.isRunning && runner.pendingForward == nil
+    }
+
+    private func canSend(_ link: AccountLink) -> Bool {
+        !trimmedTopic.isEmpty && canType(link)
+    }
+
+    private func sendTopic() {
+        guard let link, canSend(link) else { return }
+        Haptics.buttonTap()
+        if runner.start(topic: topic, linkID: linkID, store: store, links: links) {
+            topic = ""
+        }
+    }
+
+    private func blockedReason(_ link: AccountLink) -> String? {
+        if link.isPaused { return "这条关联已暂停，继续后才能互相聊。" }
+        guard let first = firstProfile, let second = secondProfile else {
+            return "关联的一个账号已被删除，不能再互相聊。"
+        }
+        guard DirectRefreshProtocol.isDirectSite(first), DirectRefreshProtocol.isDirectSite(second) else {
+            return "关联对话只支持 Muse、Hark、Cue、Dot 与小豆账号；当前关联的账号是其他网站。"
+        }
+        return nil
+    }
+
+    private func accountName(_ side: AccountLinkSide) -> String {
+        let profile = side == .a ? firstProfile : secondProfile
+        return profile?.name ?? "已删除的账号"
+    }
 }
