@@ -1866,49 +1866,7 @@ struct DirectChatView: View {
                         chatSearchBar(proxy: proxy)
                         ScrollView {
                             LazyVStack(alignment: .leading, spacing: 12) {
-                                if isSearchingMessages {
-                                    searchResultsContent(proxy: proxy)
-                                } else {
-                                    if session.hasOlderMessages || session.isLoadingOlderMessages {
-                                        Button {
-                                            Haptics.buttonTap()
-                                            session.loadOlderMessages()
-                                        } label: {
-                                            HStack(spacing: 6) {
-                                                if session.isLoadingOlderMessages {
-                                                    ProgressView()
-                                                        .controlSize(.small)
-                                                }
-                                                Text(session.isLoadingOlderMessages
-                                                    ? "正在读取更早的消息…"
-                                                    : "加载更早的消息")
-                                                    .font(.footnote.weight(.semibold))
-                                            }
-                                            .frame(maxWidth: .infinity)
-                                            .padding(.vertical, 6)
-                                        }
-                                        .buttonStyle(.bordered)
-                                        .disabled(session.isLoadingOlderMessages)
-                                    }
-                                    if (session.isLoadingCueHistory || session.isLoadingDotHistory
-                                        || session.isLoadingDoubaoHistory)
-                                        && session.messages.isEmpty {
-                                        VStack(spacing: 8) {
-                                            ProgressView()
-                                            Text(historyLoadingText)
-                                                .font(.footnote)
-                                                .foregroundStyle(.secondary)
-                                        }
-                                        .frame(maxWidth: .infinity)
-                                        .padding(.top, 56)
-                                    } else if session.messages.isEmpty {
-                                        emptyState
-                                    }
-                                    ForEach(session.messages) { message in
-                                        messageRow(message)
-                                            .id(message.id)
-                                    }
-                                }
+                                transcriptRows(proxy: proxy)
                             }
                             .padding(.horizontal, 14)
                             .padding(.vertical, 12)
@@ -1926,6 +1884,7 @@ struct DirectChatView: View {
                             }
                         }
                         .onChange(of: session.messages) { oldMessages, newMessages in
+                            readLatestReplyIfNeeded()
                             guard !isSearchingMessages else { return }
                             guard let last = newMessages.last,
                                   last.id != oldMessages.last?.id else { return }
@@ -1986,23 +1945,11 @@ struct DirectChatView: View {
                     .disabled(localHistoryCount == 0)
                     .accessibilityLabel("清空本地聊天记录")
                 }
+                ToolbarItem(placement: .topBarTrailing) {
+                    readingRepliesButton
+                }
                 ToolbarItemGroup(placement: .topBarTrailing) {
-                    Button {
-                        toggleReadingReplies()
-                    } label: {
-                        Image(systemName: readsReplies ? "speaker.wave.2.fill" : "speaker.wave.2")
-                    }
-                    .foregroundStyle(readsReplies ? AppTint.activeColor : Color.primary)
-                    .accessibilityLabel(readsReplies ? "停止朗读对方回复" : "朗读对方最新回复")
-                    if profile?.isCueSite == true {
-                        cueAgentMenu
-                    } else if profile?.isDoubaoSite == true {
-                        doubaoMenu
-                    } else if profile?.isDotSite == true {
-                        dotAccountMenu
-                    } else {
-                        autoApproveMenu
-                    }
+                    chatTrailingMenu
                 }
             }
             .onAppear {
@@ -2018,9 +1965,6 @@ struct DirectChatView: View {
                 spokenReplyID = nil
                 spokenReplyText = nil
                 speechReader.stop()
-            }
-            .onChange(of: session.messages) { _, _ in
-                readLatestReplyIfNeeded()
             }
             .onChange(of: searchText) { _, newValue in
                 // 搜索文字清空后筛选跟着收起，下次搜索从「全部」开始。
@@ -2225,6 +2169,79 @@ struct DirectChatView: View {
         NotebookStore.shared.insert(note)
         Haptics.buttonTap()
         showNotice("已保存到笔记")
+    }
+
+    /// 对话记录里的内容：搜索时是匹配结果，平时是更早消息按钮和这一局的发言。
+    @ViewBuilder
+    private func transcriptRows(proxy: ScrollViewProxy) -> some View {
+        if isSearchingMessages {
+            searchResultsContent(proxy: proxy)
+        } else {
+            if session.hasOlderMessages || session.isLoadingOlderMessages {
+                Button {
+                    Haptics.buttonTap()
+                    session.loadOlderMessages()
+                } label: {
+                    HStack(spacing: 6) {
+                        if session.isLoadingOlderMessages {
+                            ProgressView()
+                                .controlSize(.small)
+                        }
+                        Text(session.isLoadingOlderMessages
+                            ? "正在读取更早的消息…"
+                            : "加载更早的消息")
+                            .font(.footnote.weight(.semibold))
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
+                }
+                .buttonStyle(.bordered)
+                .disabled(session.isLoadingOlderMessages)
+            }
+            if (session.isLoadingCueHistory || session.isLoadingDotHistory
+                || session.isLoadingDoubaoHistory)
+                && session.messages.isEmpty {
+                VStack(spacing: 8) {
+                    ProgressView()
+                    Text(historyLoadingText)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.top, 56)
+            } else if session.messages.isEmpty {
+                emptyState
+            }
+            ForEach(session.messages) { message in
+                messageRow(message)
+                    .id(message.id)
+            }
+        }
+    }
+
+    /// 不同网站的直连账号在工具栏里显示各自的菜单。
+    @ViewBuilder
+    private var chatTrailingMenu: some View {
+        if profile?.isCueSite == true {
+            cueAgentMenu
+        } else if profile?.isDoubaoSite == true {
+            doubaoMenu
+        } else if profile?.isDotSite == true {
+            dotAccountMenu
+        } else {
+            autoApproveMenu
+        }
+    }
+
+    /// 工具栏上的朗读按钮：开着时喇叭填色，再点一次就停下来。
+    private var readingRepliesButton: some View {
+        Button {
+            toggleReadingReplies()
+        } label: {
+            Image(systemName: readsReplies ? "speaker.wave.2.fill" : "speaker.wave.2")
+        }
+        .foregroundStyle(readsReplies ? AppTint.activeColor : Color.primary)
+        .accessibilityLabel(readsReplies ? "停止朗读对方回复" : "朗读对方最新回复")
     }
 
     /// 朗读开关：打开就朗读对方最新回复，再点一次就停下。
