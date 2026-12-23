@@ -702,6 +702,12 @@ struct AccountListSettingsView: View {
                     }
                 }
             }
+        }
+    }
+
+    /// 锁定背景与直连保留条数的监听。单独拆出来，避免修饰符链太深导致栈溢出。
+    private var formWithSettingsObservers: some View {
+        AnyView(settingsForm)
             .onChange(of: lockBackgroundPhoto) { _, photo in
                 guard let photo else { return }
                 loadLockBackgroundPhoto(photo) { data in
@@ -730,7 +736,6 @@ struct AccountListSettingsView: View {
             } message: {
                 Text("请尝试选择另一张图片。")
             }
-        }
     }
 
     /// Loads the chosen photo and hands its data to the store, reporting a failure.
@@ -751,9 +756,14 @@ struct AccountListSettingsView: View {
         }
     }
 
-    /// 清除类的确认框与三个子页面。
+    /// 清除类的确认框与三个子页面。分成几段，避免修饰符链太深导致栈溢出。
     private var formWithConfirmations: some View {
-        settingsForm
+        AnyView(formWithClearGroup)
+    }
+
+    /// 清除类的确认框（一）。
+    private var formWithClearGroup: some View {
+        AnyView(formWithPreviewGroup)
             .confirmationDialog(
                 "清除全部账号的备注？",
                 isPresented: $isShowingClearAllNotesConfirmation,
@@ -814,6 +824,11 @@ struct AccountListSettingsView: View {
             } message: {
                 Text("这只会取消每个账号的收藏，让列表恢复正常排序；名称、备注、工作区、头像、置顶和归档状态、消息预览、最近访问页面、打开记录、用量文字和 Muse 会话都会保留。")
             }
+    }
+
+    /// 清除类的确认框（二）。
+    private var formWithPreviewGroup: some View {
+        AnyView(formWithSubSheetsGroup)
             .confirmationDialog(
                 "清空全部 \(archivedAccountCount) 个已归档账号？",
                 isPresented: $isShowingClearArchivedAccountsConfirmation,
@@ -870,6 +885,11 @@ struct AccountListSettingsView: View {
             .sheet(isPresented: $isShowingNoteTemplates) {
                 NoteTemplatesView(profiles: accountProfiles, onOpenAccount: onOpenAccount)
             }
+    }
+
+    /// 清除类的确认框与代理池、站点适配子页面。
+    private var formWithSubSheetsGroup: some View {
+        AnyView(formWithSettingsObservers)
             .sheet(isPresented: $isShowingProxyPools) {
                 ProfileProxyPoolView()
             }
@@ -902,9 +922,14 @@ struct AccountListSettingsView: View {
             }
     }
 
-    /// 提示、分享与导入备注。
+    /// 整页的入口：在这里擦除类型，修饰符链保持短浅。
     private var formWithSharing: some View {
-        formWithConfirmations
+        AnyView(formWithShareGroup)
+    }
+
+    /// 提示与分享。
+    private var formWithShareGroup: some View {
+        AnyView(formWithImportGroup)
             .alert("检查更新", isPresented: $isShowingUpdateAlert) {
                 Button("好", role: .cancel) {}
             } message: {
@@ -927,6 +952,11 @@ struct AccountListSettingsView: View {
             .sheet(isPresented: $isShowingAllQuotasShareSheet) {
                 ActivityShareSheet(items: [allQuotaText])
             }
+    }
+
+    /// 导入备注与导出文件。
+    private var formWithImportGroup: some View {
+        AnyView(formWithExportGroup)
             .fileImporter(
                 isPresented: $isImportingNotes,
                 allowedContentTypes: [.plainText],
@@ -991,6 +1021,11 @@ struct AccountListSettingsView: View {
             } message: {
                 Text(openedRecordsAlertMessage)
             }
+    }
+
+    /// 直连对话导出。
+    private var formWithExportGroup: some View {
+        AnyView(formWithConfirmations)
             .fileExporter(
                 isPresented: $isExportingDirectChat,
                 document: directChatExportDocument,
