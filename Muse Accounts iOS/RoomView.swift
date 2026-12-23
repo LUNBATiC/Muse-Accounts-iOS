@@ -50,6 +50,8 @@ struct RoomView: View {
     @State private var photoItems: [PhotosPickerItem] = []
     /// 这一局附的图片和文件，可以一次带好几个。
     @State private var attachments: [RoomAttachment] = []
+    /// 每个文件附件里提取到的正文，发送前显示「已提取 N 字」。
+    @State private var attachmentExtractions: [UUID: AttachmentTextExtractor.Outcome] = [:]
     @State private var isChoosingFiles = false
     @State private var isShowingMedia = false
     @State private var previewURL: URL?
@@ -674,8 +676,28 @@ struct RoomView: View {
                             Text(attachment.sizeText)
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
+                            if case .extracted(let text)? = attachmentExtractions[attachment.id] {
+                                Text("已提取 \(text.count) 字")
+                                    .font(.caption2)
+                                    .foregroundStyle(.green)
+                            } else if case .noText? = attachmentExtractions[attachment.id] {
+                                Text("未能提取文字 · 改发原文件")
+                                    .font(.caption2)
+                                    .foregroundStyle(.orange)
+                                    .lineLimit(1)
+                            }
                         }
                         Spacer()
+                        if attachment.isImage {
+                            Button {
+                                saveAttachmentToAlbum(attachment)
+                            } label: {
+                                Image(systemName: "photo.badge.plus")
+                                    .foregroundStyle(AppTint.activeColor)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("存到相册")
+                        }
                         Button(role: .destructive) {
                             removeAttachment(attachment.id)
                         } label: {
@@ -1211,10 +1233,33 @@ struct RoomView: View {
             return
         }
         attachments.append(attachment)
+        let outcome = AttachmentTextExtractor.extract(
+            data: attachment.data,
+            filename: attachment.filename,
+            mimeType: attachment.mimeType
+        )
+        if outcome != .notSupported {
+            attachmentExtractions[attachment.id] = outcome
+            if case .noText = outcome {
+                savedNotice = "「\(attachment.filename)」可能是扫描件或加密文件，没能提取文字；发送时会改发原文件。"
+            }
+        }
     }
 
     private func removeAttachment(_ id: UUID) {
         attachments.removeAll { $0.id == id }
+        attachmentExtractions.removeValue(forKey: id)
+    }
+
+    /// 把一张群聊图片附件存到系统相册，只写照片 App，不改附件和账号资料。
+    private func saveAttachmentToAlbum(_ attachment: RoomAttachment) {
+        guard attachment.isImage else { return }
+        Haptics.buttonTap()
+        let data = attachment.data
+        Task { @MainActor in
+            let saved = await AttachmentImageSaver.saveToPhotos(data: data)
+            savedNotice = saved ? "已存到相册" : "保存到相册失败，请检查相册权限"
+        }
     }
 
     /// 刚存的图在共享缓存里的那条记录（还没存到本机时是 nil）。

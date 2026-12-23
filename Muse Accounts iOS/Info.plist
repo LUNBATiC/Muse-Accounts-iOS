@@ -135,7 +135,7 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.15.3</string>
+	<string>1.15.4</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -148,7 +148,7 @@
 		</dict>
 	</array>
 	<key>CFBundleVersion</key>
-	<string>480</string>
+	<string>481</string>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
 	<key>NSAppTransportSecurity</key>
@@ -164,6 +164,8 @@
 	<string>「局域网直传」和「MCP 服务」需要连到同一 Wi-Fi 下的设备；直传用来把备份直接传过去，MCP 服务让外部客户端使用账号、群聊与笔记。</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Muse 语音通话需要访问麦克风。</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>把附件里的图片保存到相册。</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>fetch</string>

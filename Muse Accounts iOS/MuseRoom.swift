@@ -438,6 +438,8 @@ final class MuseRoomRunner: ObservableObject {
     /// 每位成员的角色存在共享上下文里，这里不再单独存一份。
     /// 这一轮附的图片和文件，只在第一轮送给每个成员。
     private var attachments: [RoomAttachment] = []
+    /// 第一轮随题目一并发给成员的附件正文（PDF、docx、xlsx 里提取到的文字）。
+    private var attachmentPromptSection = ""
 
     /// 每个成员每条消息最多等这么久，免得一个页面卡住把整场拖死。
     private let replyTimeout: TimeInterval = 180
@@ -517,6 +519,15 @@ final class MuseRoomRunner: ObservableObject {
         self.maxAssignments = max(1, min(maxAssignments, 12))
         self.maxHops = max(1, min(maxHops, 12))
         self.attachments = Array(attachments.prefix(RoomMediaLimits.maxAttachments))
+        let extractionBlocks = self.attachments.compactMap { attachment -> String? in
+            guard case .extracted(let text) = AttachmentTextExtractor.extract(
+                data: attachment.data,
+                filename: attachment.filename,
+                mimeType: attachment.mimeType
+            ) else { return nil }
+            return AttachmentTextExtractor.block(filename: attachment.filename, text: text)
+        }
+        attachmentPromptSection = AttachmentTextExtractor.prompt("", blocks: extractionBlocks)
         // 共享的图片和文件在本机留一份，之后还能翻出来看。
         if !self.attachments.isEmpty {
             RoomMediaStore.shared.save(self.attachments, threadID: activeThreadID)
@@ -1406,7 +1417,7 @@ final class MuseRoomRunner: ObservableObject {
         }
         let outcome = await RoomProtocolSpeaker.speak(
             profile: profile,
-            prompt: prompt,
+            prompt: promptWithAttachmentText(prompt, round: round),
             attachments: roundAttachments(round).map(\.uploadAttachment)
         )
         switch outcome {
@@ -1466,9 +1477,10 @@ final class MuseRoomRunner: ObservableObject {
         }
         let images = roundAttachments(round).filter(\.isImage)
         let files = roundAttachments(round).filter { !$0.isImage }
+        let basePrompt = promptWithAttachmentText(prompt, round: round)
         let replyPrompt = files.isEmpty
-            ? prompt
-            : prompt + "\n\n（这条消息还附了 \(files.count) 个文件："
+            ? basePrompt
+            : basePrompt + "\n\n（这条消息还附了 \(files.count) 个文件："
                 + files.map(\.filename).joined(separator: "、")
                 + "。接口读不到文件内容，需要的话请对方贴文字。）"
         do {
@@ -1527,6 +1539,7 @@ final class MuseRoomRunner: ObservableObject {
             return nil
         }
         var pendingID: UUID?
+        let effectivePrompt = promptWithAttachmentText(prompt, round: round)
         while !candidates.isEmpty {
             guard !Task.isCancelled else { return nil }
             let account = candidates.removeFirst()
@@ -1547,7 +1560,7 @@ final class MuseRoomRunner: ObservableObject {
             if sharedContext.usesDirect(account.id) {
                 let outcome = await RoomProtocolSpeaker.speak(
                     profile: account,
-                    prompt: prompt,
+                    prompt: effectivePrompt,
                     attachments: roundAttachments(round).map(\.uploadAttachment)
                 )
                 switch outcome {
@@ -1564,7 +1577,7 @@ final class MuseRoomRunner: ObservableObject {
                     statusLine = "「\(account.name)」直连用不上，回到网页会话"
                     reply = await speakOnPage(
                         account,
-                        prompt: prompt,
+                        prompt: effectivePrompt,
                         round: round,
                         replacing: pendingID,
                         silent: true
@@ -1573,7 +1586,7 @@ final class MuseRoomRunner: ObservableObject {
             } else {
                 reply = await speakOnPage(
                     account,
-                    prompt: prompt,
+                    prompt: effectivePrompt,
                     round: round,
                     replacing: pendingID,
                     silent: true
@@ -1619,7 +1632,8 @@ final class MuseRoomRunner: ObservableObject {
         let member = RoomMemberRef.account(profile)
         statusLine = "等「\(profile.name)」开口…"
         let page = MusePagePool.shared.page(for: profile)
-        var text = prompt
+        let basePrompt = promptWithAttachmentText(prompt, round: round)
+        var text = basePrompt
         let roundFiles = roundAttachments(round)
         if !roundFiles.isEmpty {
             // 文件和图先放进页面，等它们上传完再打字，免得被当成好几条消息。
@@ -1634,7 +1648,7 @@ final class MuseRoomRunner: ObservableObject {
             if attachedCount > 0 {
                 try? await Task.sleep(for: .milliseconds(1500))
                 let summary = roundFiles.prefix(6).map(\.filename).joined(separator: "、")
-                text = "（这条消息附了 \(attachedCount) 个文件：\(summary)，请一起看）\n\n" + prompt
+                text = "（这条消息附了 \(attachedCount) 个文件：\(summary)，请一起看）\n\n" + basePrompt
             } else {
                 appendTurn(
                     member: member,
@@ -1679,6 +1693,14 @@ final class MuseRoomRunner: ObservableObject {
     }
 
     // MARK: - 提示词
+
+    /// 第一轮把 PDF、docx、xlsx 附件里提取到的正文接在发给成员的话后面；
+    /// 没有可提取的正文时原样返回。
+    private func promptWithAttachmentText(_ prompt: String, round: Int) -> String {
+        guard round <= 1, !attachmentPromptSection.isEmpty else { return prompt }
+        let trimmed = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? attachmentPromptSection : trimmed + "\n\n" + attachmentPromptSection
+    }
 
     /// 这一轮要送的附件：只在第一轮送一次，后面不再重复上传。
     private func roundAttachments(_ round: Int) -> [RoomAttachment] {

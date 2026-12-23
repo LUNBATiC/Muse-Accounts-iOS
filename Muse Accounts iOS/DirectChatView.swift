@@ -865,10 +865,11 @@ final class DirectChatSession: ObservableObject {
         let client = makeDirectChatClient()
         activeClient = client
         let policy = DirectAutoApproveSettings.shared.policy(for: profileID)
+        let effectivePrompt = promptWithAttachmentText(prompt, attachments: attachments)
 
         sendTask = Task { @MainActor in
             let outcome = await client.send(
-                prompt: prompt,
+                prompt: effectivePrompt,
                 attachments: uploads,
                 autoApprove: policy,
                 onPartial: { [weak self] partial in
@@ -893,6 +894,24 @@ final class DirectChatSession: ObservableObject {
             self.isSending = false
             self.finish(outcome: outcome, assistantID: assistantID)
         }
+    }
+
+    /// 把 PDF、docx、xlsx 附件里提取出的正文接在发给 AI 的文字后面；
+    /// 没有可提取的正文时，原样发出原来的文字和附件。
+    private func promptWithAttachmentText(_ prompt: String, attachments: [MuseChatMediaItem]) -> String {
+        let blocks = attachments.compactMap { media -> String? in
+            guard let url = media.localURL,
+                  let data = try? Data(contentsOf: url, options: .mappedIfSafe),
+                  case .extracted(let text) = AttachmentTextExtractor.extract(
+                      data: data,
+                      filename: media.filename,
+                      mimeType: media.mimeType
+                  ) else {
+                return nil
+            }
+            return AttachmentTextExtractor.block(filename: media.filename, text: text)
+        }
+        return AttachmentTextExtractor.prompt(prompt, blocks: blocks)
     }
 
     // MARK: - Cue Agent 与历史
@@ -1730,10 +1749,13 @@ struct DirectChatView: View {
     @ObservedObject private var autoApprove = DirectAutoApproveSettings.shared
     @State private var draft = ""
     @State private var pendingAttachments: [MuseChatMediaItem] = []
+    @State private var pendingAttachmentExtractions: [String: AttachmentTextExtractor.Outcome] = [:]
     @State private var pickedPhotos: [PhotosPickerItem] = []
     @State private var isShowingPhotosPicker = false
     @State private var isShowingFileImporter = false
     @State private var isShowingAttachmentLimitAlert = false
+    @State private var isShowingExtractionAlert = false
+    @State private var extractionAlertFilename = ""
     @State private var mediaSheet: DirectMediaSheet?
     @State private var cueRoleEditor: CueRoleEditor?
     @State private var doubaoLoginSheet: DoubaoLoginSheet?
@@ -1937,6 +1959,11 @@ struct DirectChatView: View {
                 Button("好", role: .cancel) {}
             } message: {
                 Text("一条消息最多带 12 个图片或文件，多出来的没有加入。")
+            }
+            .alert("未能提取附件正文", isPresented: $isShowingExtractionAlert) {
+                Button("改发原文件", role: .cancel) {}
+            } message: {
+                Text("「\(extractionAlertFilename)」可能是扫描件或加密文件，没能提取出文字；发送时会改发原文件。")
             }
             .sheet(item: $mediaSheet) { sheet in
                 switch sheet {
@@ -3042,6 +3069,7 @@ struct DirectChatView: View {
                         let attachments = pendingAttachments
                         draft = ""
                         pendingAttachments = []
+                        pendingAttachmentExtractions = [:]
                         session.send(text, attachments: attachments)
                     }
                 } label: {
@@ -3133,15 +3161,35 @@ struct DirectChatView: View {
                     .font(.caption)
                     .lineLimit(1)
                     .frame(maxWidth: 110, alignment: .leading)
-                if let size = media.sizeBytes {
+                if case .extracted(let text)? = pendingAttachmentExtractions[media.id] {
+                    Text("已提取 \(text.count) 字")
+                        .font(.caption2)
+                        .foregroundStyle(.green)
+                } else if case .noText? = pendingAttachmentExtractions[media.id] {
+                    Text("未能提取文字 · 改发原文件")
+                        .font(.caption2)
+                        .foregroundStyle(.orange)
+                        .lineLimit(1)
+                } else if let size = media.sizeBytes {
                     Text(ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file))
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
             }
+            if media.kind == .image {
+                Button {
+                    saveImageToAlbum(media)
+                } label: {
+                    Image(systemName: "photo.badge.plus")
+                        .foregroundStyle(AppTint.activeColor)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("存到相册")
+            }
             Button {
                 Haptics.buttonTap()
                 pendingAttachments.removeAll { $0.id == media.id }
+                pendingAttachmentExtractions.removeValue(forKey: media.id)
             } label: {
                 Image(systemName: "xmark.circle.fill")
                     .foregroundStyle(.secondary)
@@ -3229,17 +3277,30 @@ struct DirectChatView: View {
             ) else { continue }
             guard pendingAttachments.count < MuseMediaLimits.maxCount else { break }
             let kind = MuseMediaCollector.classifyKind(path: filename, mime: mime, name: filename)
-            pendingAttachments.append(
-                MuseChatMediaItem(
-                    kind: kind,
-                    filename: filename,
-                    mimeType: mime,
-                    sizeBytes: MuseMediaFileStore.size(of: local) ?? originalSize,
-                    localURL: local,
-                    direction: .outgoing,
-                    state: .ready
-                )
+            let item = MuseChatMediaItem(
+                kind: kind,
+                filename: filename,
+                mimeType: mime,
+                sizeBytes: MuseMediaFileStore.size(of: local) ?? originalSize,
+                localURL: local,
+                direction: .outgoing,
+                state: .ready
             )
+            pendingAttachments.append(item)
+            if let data = try? Data(contentsOf: local, options: .mappedIfSafe) {
+                let outcome = AttachmentTextExtractor.extract(
+                    data: data,
+                    filename: filename,
+                    mimeType: mime
+                )
+                if outcome != .notSupported {
+                    pendingAttachmentExtractions[item.id] = outcome
+                    if case .noText = outcome {
+                        extractionAlertFilename = filename
+                        isShowingExtractionAlert = true
+                    }
+                }
+            }
         }
         if dropped {
             isShowingAttachmentLimitAlert = true
@@ -3283,20 +3344,35 @@ struct DirectChatView: View {
             }
             .buttonStyle(.plain)
 
-            if let saveURL = media.localURL ?? media.remoteURL {
+            VStack(spacing: 4) {
                 Button {
-                    Haptics.buttonTap()
-                    mediaSheet = .share(saveURL)
+                    saveImageToAlbum(media)
                 } label: {
-                    Image(systemName: "square.and.arrow.down")
+                    Image(systemName: "photo.badge.plus")
                         .font(.system(size: 11, weight: .semibold))
                         .padding(5)
                         .background(.ultraThinMaterial, in: Circle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("保存到文件")
+                .accessibilityLabel("存到相册")
                 .padding(4)
+
+                if let saveURL = media.localURL ?? media.remoteURL {
+                    Button {
+                        Haptics.buttonTap()
+                        mediaSheet = .share(saveURL)
+                    } label: {
+                        Image(systemName: "square.and.arrow.down")
+                            .font(.system(size: 11, weight: .semibold))
+                            .padding(5)
+                            .background(.ultraThinMaterial, in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("保存到文件")
+                    .padding(4)
+                }
             }
+            .padding(.top, 0)
 
             if case .uploading = media.state {
                 ProgressView()
@@ -3396,6 +3472,27 @@ struct DirectChatView: View {
             mediaSheet = .preview(localURL)
         } else if let remoteURL = media.remoteURL {
             mediaSheet = .share(remoteURL)
+        }
+    }
+
+    /// 把一张图片附件存到系统相册，只写照片 App，不改附件、消息或账号资料。
+    private func saveImageToAlbum(_ media: MuseChatMediaItem) {
+        Haptics.buttonTap()
+        guard media.kind == .image,
+              let url = media.localURL ?? media.remoteURL else {
+            showNotice("没有可保存的图片")
+            return
+        }
+        Task { @MainActor in
+            let data = await Task.detached(priority: .userInitiated) {
+                try? Data(contentsOf: url)
+            }.value
+            guard let data else {
+                showNotice("图片读取失败")
+                return
+            }
+            let saved = await AttachmentImageSaver.saveToPhotos(data: data)
+            showNotice(saved ? "已存到相册" : "保存到相册失败，请检查相册权限")
         }
     }
 }

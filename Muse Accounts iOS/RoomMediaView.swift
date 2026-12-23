@@ -8,6 +8,8 @@ struct RoomMediaView: View {
     @ObservedObject private var media = RoomMediaStore.shared
     @Environment(\.dismiss) private var dismiss
     @State private var shareItem: RoomShareItem?
+    @State private var photoSaveMessage = ""
+    @State private var isShowingPhotoSaveAlert = false
 
     private var items: [RoomSharedAttachment] {
         guard let threadID else { return media.items }
@@ -38,6 +40,11 @@ struct RoomMediaView: View {
             }
             .sheet(item: $shareItem) { item in
                 ActivityShareSheet(items: [item.url])
+            }
+            .alert("存到相册", isPresented: $isShowingPhotoSaveAlert) {
+                Button("好", role: .cancel) {}
+            } message: {
+                Text(photoSaveMessage)
             }
         }
     }
@@ -86,6 +93,11 @@ struct RoomMediaView: View {
                         } label: {
                             Label("预览", systemImage: "eye")
                         }
+                        Button {
+                            saveImageToAlbum(url: url)
+                        } label: {
+                            Label("存到相册", systemImage: "photo.badge.plus")
+                        }
                     }
                     Button {
                         shareItem = RoomShareItem(url: url)
@@ -109,5 +121,23 @@ struct RoomMediaView: View {
 
     private func byteText(_ bytes: Int) -> String {
         ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
+    }
+
+    /// 把缓存的图片附件存到系统相册，只写照片 App，不改共享附件和账号资料。
+    private func saveImageToAlbum(url: URL) {
+        Haptics.buttonTap()
+        Task { @MainActor in
+            let data = await Task.detached(priority: .userInitiated) {
+                try? Data(contentsOf: url)
+            }.value
+            guard let data else {
+                photoSaveMessage = "图片读取失败"
+                isShowingPhotoSaveAlert = true
+                return
+            }
+            let saved = await AttachmentImageSaver.saveToPhotos(data: data)
+            photoSaveMessage = saved ? "已存到相册" : "保存到相册失败，请检查相册权限"
+            isShowingPhotoSaveAlert = true
+        }
     }
 }
