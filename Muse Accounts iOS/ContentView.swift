@@ -22,6 +22,7 @@ struct ContentView: View {
     @AppStorage("muse-accounts:ios:grid-columns:v1") private var storedGridColumnCount = 2
     @State private var expandedPreviewIDs: Set<UUID> = []
     @State private var expandedNoteIDs: Set<UUID> = []
+    @State private var expandedQuotaIDs: Set<UUID> = []
     @State private var isListUnlocked = false
     @State private var isAuthenticatingForLock = false
     @State private var leftAppAt: Date?
@@ -283,6 +284,14 @@ struct ContentView: View {
             expandedNoteIDs.remove(profile.id)
         } else {
             expandedNoteIDs.insert(profile.id)
+        }
+    }
+
+    private func toggleQuotaExpansion(_ profile: MuseProfile) {
+        if expandedQuotaIDs.contains(profile.id) {
+            expandedQuotaIDs.remove(profile.id)
+        } else {
+            expandedQuotaIDs.insert(profile.id)
         }
     }
 
@@ -2042,6 +2051,10 @@ struct ContentView: View {
             .onChange(of: siteHosts) { _, _ in
                 normalizeSelectedSite()
             }
+            .onChange(of: visibleProfileIDs) { _, _ in
+                // 列表重新加载（换筛选或搜索）时，用量详情收起。
+                expandedQuotaIDs.removeAll()
+            }
             .onChange(of: navigationPath) { previousPath, newPath in
                 LocalNotices.shared.activeProfileID = newPath.last
                 if let openedID = newPath.last, openedID != previousPath.last {
@@ -2054,6 +2067,7 @@ struct ContentView: View {
                     Haptics.accountClosed()
                     expandedPreviewIDs.removeAll()
                     expandedNoteIDs.removeAll()
+                    expandedQuotaIDs.removeAll()
                 }
                 // Returning to the list re-locks it, so the lock is not bypassed by navigating back.
                 guard isPrivacyLockEnabled else { return }
@@ -3046,7 +3060,9 @@ struct ContentView: View {
                 profileToEditNote = profile
             },
             onToggleNoteExpansion: { toggleNoteExpansion(profile) },
-            onTogglePreviewExpansion: { togglePreviewExpansion(profile) }
+            onTogglePreviewExpansion: { togglePreviewExpansion(profile) },
+            isQuotaExpanded: expandedQuotaIDs.contains(profile.id),
+            onToggleQuotaExpansion: { toggleQuotaExpansion(profile) }
         ) {
             profileActionMenuItems(profile)
         }
@@ -4614,10 +4630,12 @@ struct ContentView: View {
                             areMessagePreviewsRevealed: areMessagePreviewsRevealed,
                             isPreviewExpanded: expandedPreviewIDs.contains(profile.id),
                             isNoteExpanded: expandedNoteIDs.contains(profile.id),
+                            isQuotaExpanded: expandedQuotaIDs.contains(profile.id),
                             hasVisitedPages: hasSavedVisitedPages(profile),
                             isCompact: usesCompactCards,
                             onTogglePreviewExpansion: { togglePreviewExpansion(profile) },
-                            onToggleNoteExpansion: { toggleNoteExpansion(profile) }
+                            onToggleNoteExpansion: { toggleNoteExpansion(profile) },
+                            onToggleQuotaExpansion: { toggleQuotaExpansion(profile) }
                         )
                     }
                 }
@@ -4636,10 +4654,12 @@ struct ContentView: View {
                         areMessagePreviewsRevealed: areMessagePreviewsRevealed,
                         isPreviewExpanded: expandedPreviewIDs.contains(profile.id),
                         isNoteExpanded: expandedNoteIDs.contains(profile.id),
+                        isQuotaExpanded: expandedQuotaIDs.contains(profile.id),
                         hasVisitedPages: hasSavedVisitedPages(profile),
                         isCompact: usesCompactCards,
                         onTogglePreviewExpansion: { togglePreviewExpansion(profile) },
-                        onToggleNoteExpansion: { toggleNoteExpansion(profile) }
+                        onToggleNoteExpansion: { toggleNoteExpansion(profile) },
+                        onToggleQuotaExpansion: { toggleQuotaExpansion(profile) }
                     )
                 }
                 .buttonStyle(SoftPressStyle())

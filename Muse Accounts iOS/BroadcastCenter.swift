@@ -133,7 +133,7 @@ final class BroadcastCenter: ObservableObject {
 
     private func send(to profile: MuseProfile, prompt: String, store: ProfileStore) async {
         guard !Task.isCancelled else { return }
-        update(profile.id) { .sending("") }
+        update(profile.id, .sending(""))
         let client = DirectChatClient(
             profileID: profile.id,
             provider: Self.provider(for: profile),
@@ -147,7 +147,7 @@ final class BroadcastCenter: ObservableObject {
             attachments: [],
             autoApprove: policy,
             onPartial: { [weak self] partial in
-                self?.update(profile.id) { .sending(partial) }
+                self?.update(profile.id, .sending(partial))
             },
             onAutoApproved: nil,
             onAttachmentsUploaded: nil,
@@ -157,22 +157,22 @@ final class BroadcastCenter: ObservableObject {
         switch outcome {
         case .success(let text):
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            update(profile.id) { .done(trimmed) }
+            update(profile.id, .done(trimmed))
             if store.profile(with: profile.id)?.needsReLogin == true {
                 store.setNeedsReLogin(profile.id, false)
             }
         case .needsAuth(let message):
-            update(profile.id) { .failed(message.isEmpty ? "登录已过期" : message) }
+            update(profile.id, .failed(message.isEmpty ? "登录已过期" : message))
             store.setNeedsReLogin(profile.id, true, loginPageAddress: profile.loginPageAddress)
         case .unavailable(let message):
-            update(profile.id) { .failed(message.isEmpty ? "这一轮没发出去" : message) }
+            update(profile.id, .failed(message.isEmpty ? "这一轮没发出去" : message))
         case .failed(let message):
-            update(profile.id) { .failed(message.isEmpty ? "发送失败" : message) }
+            update(profile.id, .failed(message.isEmpty ? "发送失败" : message))
         case .stopped:
-            update(profile.id) { .failed("已停止") }
+            update(profile.id, .failed("已停止"))
         case .awaitingApproval:
             // 群发不处理审批：需要点确认的这一步就停在这个账号，回到直连页可以接着处理。
-            update(profile.id) { .failed("需要先在直连聊天里确认") }
+            update(profile.id, .failed("需要先在直连聊天里确认"))
         }
     }
 

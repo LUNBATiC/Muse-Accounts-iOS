@@ -9,10 +9,12 @@ struct ProfileRowContent: View {
     let areMessagePreviewsRevealed: Bool
     let isPreviewExpanded: Bool
     let isNoteExpanded: Bool
+    var isQuotaExpanded: Bool = false
     let hasVisitedPages: Bool
     var isCompact: Bool = false
     let onTogglePreviewExpansion: () -> Void
     let onToggleNoteExpansion: () -> Void
+    var onToggleQuotaExpansion: () -> Void = {}
     @ObservedObject private var directRefresh = DirectRefreshCenter.shared
 
     var body: some View {
@@ -91,6 +93,10 @@ struct ProfileRowContent: View {
 
                 if let quotaText = profile.quotaText, !isCompact {
                     quotaBar(quotaText)
+                    if isQuotaExpanded {
+                        QuotaDetailView(profile: profile)
+                            .transition(.opacity.combined(with: .move(edge: .top)))
+                    }
                 }
 
                 if isOpen {
@@ -222,7 +228,25 @@ struct ProfileRowContent: View {
                         .fixedSize(horizontal: true, vertical: false)
                         .accessibilityLabel("用量更新：\(updated)")
                 }
+                Image(systemName: isQuotaExpanded ? "chevron.up" : "chevron.down")
+                    .font(.system(size: 8, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
             }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { toggleQuotaExpansion() }
+        .onLongPressGesture(minimumDuration: 0.35) { toggleQuotaExpansion() }
+        .accessibilityElement(children: .combine)
+        .accessibilityHint(isQuotaExpanded ? "收起用量详情" : "展开用量详情")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { toggleQuotaExpansion() }
+    }
+
+    private func toggleQuotaExpansion() {
+        Haptics.buttonTap()
+        withAnimation(.easeInOut(duration: 0.18)) {
+            onToggleQuotaExpansion()
         }
     }
 

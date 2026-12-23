@@ -12,8 +12,10 @@ struct ProfileTileContent<MenuContent: View>: View {
     let areMessagePreviewsRevealed: Bool
     let isNoteExpanded: Bool
     let isPreviewExpanded: Bool
+    var isQuotaExpanded: Bool = false
     let hasVisitedPages: Bool
     let hasNote: Bool
+    var onToggleQuotaExpansion: () -> Void = {}
     let onTap: () -> Void
     let onToggleFavorite: () -> Void
     let onTogglePin: () -> Void
@@ -39,6 +41,8 @@ struct ProfileTileContent<MenuContent: View>: View {
         onEditNote: @escaping () -> Void,
         onToggleNoteExpansion: @escaping () -> Void,
         onTogglePreviewExpansion: @escaping () -> Void,
+        isQuotaExpanded: Bool = false,
+        onToggleQuotaExpansion: @escaping () -> Void = {},
         @ViewBuilder menuContent: @escaping () -> MenuContent
     ) {
         self.profile = profile
@@ -48,6 +52,7 @@ struct ProfileTileContent<MenuContent: View>: View {
         self.areMessagePreviewsRevealed = areMessagePreviewsRevealed
         self.isNoteExpanded = isNoteExpanded
         self.isPreviewExpanded = isPreviewExpanded
+        self.isQuotaExpanded = isQuotaExpanded
         self.hasVisitedPages = hasVisitedPages
         self.hasNote = hasNote
         self.onTap = onTap
@@ -56,6 +61,7 @@ struct ProfileTileContent<MenuContent: View>: View {
         self.onEditNote = onEditNote
         self.onToggleNoteExpansion = onToggleNoteExpansion
         self.onTogglePreviewExpansion = onTogglePreviewExpansion
+        self.onToggleQuotaExpansion = onToggleQuotaExpansion
         self.menuContent = menuContent
     }
 
@@ -64,6 +70,13 @@ struct ProfileTileContent<MenuContent: View>: View {
             return "刷新失败：\(message)"
         }
         return "刷新失败"
+    }
+
+    private func toggleQuotaExpansion() {
+        Haptics.buttonTap()
+        withAnimation(.easeInOut(duration: 0.18)) {
+            onToggleQuotaExpansion()
+        }
     }
 
     var body: some View {
@@ -184,20 +197,38 @@ struct ProfileTileContent<MenuContent: View>: View {
                     }
 
                     if let quotaText = profile.quotaText {
-                        HStack(spacing: 4) {
-                            Label(quotaText, systemImage: "gauge.with.dots.needle.33percent")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                                .multilineTextAlignment(.center)
-                                .accessibilityLabel("额度：\(quotaText)")
-                            if let updatedAt = profile.quotaUpdatedAt,
-                               !quotaText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                                Text("更新 \(updatedAt, style: .relative)")
+                        VStack(spacing: 4) {
+                            HStack(spacing: 4) {
+                                Label(quotaText, systemImage: "gauge.with.dots.needle.33percent")
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                                    .fixedSize(horizontal: true, vertical: false)
+                                    .lineLimit(2)
+                                    .multilineTextAlignment(.center)
+                                    .accessibilityLabel("额度：\(quotaText)")
+                                if let updatedAt = profile.quotaUpdatedAt,
+                                   !quotaText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                    Text("更新 \(updatedAt, style: .relative)")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                        .fixedSize(horizontal: true, vertical: false)
+                                }
+                                Image(systemName: isQuotaExpanded ? "chevron.up" : "chevron.down")
+                                    .font(.system(size: 8, weight: .semibold))
+                                    .foregroundStyle(.tertiary)
+                                    .accessibilityHidden(true)
+                            }
+                            .contentShape(Rectangle())
+                            .onTapGesture { toggleQuotaExpansion() }
+                            .onLongPressGesture(minimumDuration: 0.35) { toggleQuotaExpansion() }
+                            .accessibilityElement(children: .combine)
+                            .accessibilityHint(isQuotaExpanded ? "收起用量详情" : "展开用量详情")
+                            .accessibilityAddTraits(.isButton)
+                            .accessibilityAction { toggleQuotaExpansion() }
+
+                            if isQuotaExpanded {
+                                QuotaDetailView(profile: profile)
+                                    .transition(.opacity.combined(with: .move(edge: .top)))
                             }
                         }
                     }
