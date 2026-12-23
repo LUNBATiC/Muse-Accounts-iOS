@@ -393,6 +393,21 @@ final class ChatHistoryDatabase: ObservableObject {
         return removed
     }
 
+    /// 只删掉本机全部账号保存的直连对话消息，返回删掉的条数；
+    /// 其他资料、已保存的附件文件和已有设置都不动。
+    @discardableResult
+    func clearAllDirectMessages() -> Int {
+        guard db != nil else { return 0 }
+        prepare("DELETE FROM direct_messages") { statement in
+            step(statement)
+        }
+        let removed = Int(sqlite3_changes(db))
+        if removed > 0 {
+            objectWillChange.send()
+        }
+        return removed
+    }
+
     /// 只删掉这个账号这一段对话里比保留条数更早的多余消息，保留最近的 limit 条；
     /// 其他账号、其他对话和已经保存的附件文件都不动。
     @discardableResult

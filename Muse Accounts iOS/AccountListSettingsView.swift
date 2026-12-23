@@ -94,6 +94,7 @@ struct AccountListSettingsView: View {
     @State private var updateMessage = ""
     @State private var isShowingUpdateAlert = false
     @State private var isShowingClearPreviewHistoryConfirmation = false
+    @State private var isShowingClearDirectChatConfirmation = false
     @State private var noticesEnabled = LocalNotices.isEnabled
     @State private var isShowingNoticePermissionAlert = false
 
@@ -858,6 +859,18 @@ struct AccountListSettingsView: View {
             } message: {
                 Text("只删除本机保存的历史文字；账号、备注、资料、设置、缓存的消息预览和 Muse 会话都会保留。")
             }
+            .confirmationDialog(
+                "清除全部 \(chatHistory.directMessageAccountCount) 个账号的直连对话？",
+                isPresented: $isShowingClearDirectChatConfirmation,
+                titleVisibility: .visible
+            ) {
+                Button("清除直连对话", role: .destructive) {
+                    chatHistory.clearAllDirectMessages()
+                }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("这只会清除每个账号在本机保存的直连对话消息；名称、备注、工作区、收藏、头像、置顶和归档状态、消息预览、最近访问页面、已保存的附件文件、账号资料、设置和 Muse 会话都会保留。")
+            }
     }
 
     /// 提示、分享与导入备注。
@@ -1156,6 +1169,12 @@ struct AccountListSettingsView: View {
             } label: {
                 Label("保留条数", systemImage: "bubble.left.and.bubble.right")
             }
+            Button(role: .destructive) {
+                isShowingClearDirectChatConfirmation = true
+            } label: {
+                Label("清除全部直连对话", systemImage: "eraser")
+            }
+            .disabled(chatHistory.directMessageAccountCount == 0)
         } header: {
             Text("直连对话")
         } footer: {
