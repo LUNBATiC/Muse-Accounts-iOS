@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// 账号关联：列出本地保存的关联，也可以从这里新建一条。
 struct AccountLinksView: View {
@@ -1146,7 +1147,14 @@ struct AccountLinkChatView: View {
     @ObservedObject private var links = AccountLinkStore.shared
     @StateObject private var runner = AccountLinkRunner()
     @State private var topic = ""
+    @State private var searchText = ""
     @State private var isShowingRules = false
+    @State private var isShowingClearMessagesConfirmation = false
+    @State private var isShowingShareSheet = false
+    @State private var copyNotice: String?
+    @State private var copyNoticeTask: Task<Void, Never>?
+    @FocusState private var isComposerFocused: Bool
+    @FocusState private var isSearchFocused: Bool
 
     private var link: AccountLink? {
         links.link(with: linkID)
@@ -1171,11 +1179,10 @@ struct AccountLinkChatView: View {
             if let link {
                 VStack(spacing: 0) {
                     linkHeader(link)
-                    Divider()
                     chatBody(link)
-                    Divider()
                     composer(link)
                 }
+                .background(AppPageBackdrop())
             } else {
                 ContentUnavailableView(
                     "关联已断开",
@@ -1187,21 +1194,103 @@ struct AccountLinkChatView: View {
         .navigationTitle("关联聊天")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("完成") { dismiss() }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    shareTranscript()
+                } label: {
+                    Image(systemName: "square.and.arrow.up.on.square")
+                }
+                .disabled(!hasTranscript)
+                .accessibilityLabel("分享对话为纯文本")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    copyTranscript()
+                } label: {
+                    Image(systemName: "doc.on.doc")
+                }
+                .disabled(!hasTranscript)
+                .accessibilityLabel("复制整段对话")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(role: .destructive) {
+                    Haptics.buttonTap()
+                    isShowingClearMessagesConfirmation = true
+                } label: {
+                    Image(systemName: "eraser")
+                }
+                .disabled(link?.messages.isEmpty ?? true)
+                .accessibilityLabel("清空关联对话记录")
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 moreMenu
             }
         }
         .onDisappear {
+            copyNoticeTask?.cancel()
             runner.stop()
         }
         .onChange(of: link?.isPaused) { _, paused in
             if paused == true { runner.stop() }
+        }
+        .confirmationDialog(
+            "清空这条关联的对话记录？",
+            isPresented: $isShowingClearMessagesConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("清空记录", role: .destructive) {
+                runner.stop()
+                links.clearMessages(for: linkID)
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("只删除这条关联里保存的对话记录；分享规则、共享空间和两个账号的直连对话历史都保留。")
         }
         .sheet(isPresented: $isShowingRules) {
             NavigationStack {
                 AccountLinkDetailView(linkID: linkID, store: store)
             }
             .presentationBackground(.ultraThinMaterial)
+        }
+        .sheet(isPresented: $isShowingShareSheet) {
+            ActivityShareSheet(items: [transcriptText()])
+        }
+    }
+
+    private var hasTranscript: Bool {
+        link?.messages.isEmpty == false
+    }
+
+    private func transcriptText() -> String {
+        guard let link else { return "" }
+        return link.messages
+            .map { message in "\(bubbleTitle(message.from))：\(message.text)" }
+            .joined(separator: "\n")
+    }
+
+    private func copyTranscript() {
+        guard hasTranscript else { return }
+        Haptics.buttonTap()
+        UIPasteboard.general.string = transcriptText()
+        showCopyNotice("已复制整段关联对话")
+    }
+
+    private func shareTranscript() {
+        guard hasTranscript else { return }
+        Haptics.buttonTap()
+        isShowingShareSheet = true
+    }
+
+    private func showCopyNotice(_ message: String) {
+        copyNotice = message
+        copyNoticeTask?.cancel()
+        copyNoticeTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1.6))
+            guard !Task.isCancelled else { return }
+            if copyNotice == message { copyNotice = nil }
         }
     }
 
@@ -1241,12 +1330,12 @@ struct AccountLinkChatView: View {
         } label: {
             HStack(spacing: 10) {
                 HStack(spacing: 4) {
-                    headerAvatar(firstProfile, size: 30)
+                    headerAvatar(firstProfile, size: 34)
                     Image(systemName: "link")
                         .font(.caption2.weight(.semibold))
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(AppTint.activeColor)
                         .accessibilityHidden(true)
-                    headerAvatar(secondProfile, size: 30)
+                    headerAvatar(secondProfile, size: 34)
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     Text("\(accountName(.a)) ⇄ \(accountName(.b))")
@@ -1264,8 +1353,14 @@ struct AccountLinkChatView: View {
                     .foregroundStyle(.tertiary)
                     .accessibilityHidden(true)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(
+                Color.white.opacity(0.08),
+                in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+            )
+            .padding(.horizontal, 12)
+            .padding(.top, 8)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -1293,33 +1388,146 @@ struct AccountLinkChatView: View {
 
     private func chatBody(_ link: AccountLink) -> some View {
         ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(spacing: 12) {
-                    if link.messages.isEmpty && !runner.isRunning && runner.pendingForward == nil {
-                        emptyChatHint
+            VStack(spacing: 0) {
+                chatSearchBar(proxy: proxy)
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 12) {
+                        if isSearchingMessages {
+                            searchResultsContent(link)
+                        } else {
+                            chatMessagesContent(link)
+                        }
                     }
-                    ForEach(link.messages) { message in
-                        chatBubble(message)
-                            .id(message.id)
-                    }
-                    if let pending = runner.pendingForward {
-                        approvalCard(pending)
-                    } else if runner.isRunning {
-                        streamingBubble
-                    } else if let error = runner.errorMessage {
-                        errorCard(error)
-                    }
-                    Color.clear
-                        .frame(height: 1)
-                        .id("chat-bottom")
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 12)
+                .scrollDismissesKeyboard(.interactively)
+                .overlay(alignment: .bottom) {
+                    if let copyNotice {
+                        Text(copyNotice)
+                            .font(.footnote.weight(.semibold))
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 9)
+                            .background(.regularMaterial, in: Capsule())
+                            .padding(.bottom, 12)
+                            .transition(.opacity)
+                    }
+                }
+                .onChange(of: link.messages.count) { _, _ in scrollToBottom(proxy) }
+                .onChange(of: runner.streamingText) { _, _ in scrollToBottom(proxy) }
+                .onChange(of: runner.isRunning) { _, _ in scrollToBottom(proxy) }
+                .onChange(of: runner.pendingForward != nil) { _, _ in scrollToBottom(proxy) }
             }
-            .onChange(of: link.messages.count) { _, _ in scrollToBottom(proxy) }
-            .onChange(of: runner.streamingText) { _, _ in scrollToBottom(proxy) }
-            .onChange(of: runner.isRunning) { _, _ in scrollToBottom(proxy) }
-            .onChange(of: runner.pendingForward != nil) { _, _ in scrollToBottom(proxy) }
+        }
+    }
+
+    private var trimmedSearchText: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var isSearchingMessages: Bool {
+        !trimmedSearchText.isEmpty
+    }
+
+    private func matchingMessages(_ link: AccountLink) -> [AccountLinkMessage] {
+        let query = trimmedSearchText
+        guard !query.isEmpty else { return [] }
+        return link.messages.filter { message in
+            message.text.localizedCaseInsensitiveContains(query)
+                || accountName(message.from).localizedCaseInsensitiveContains(query)
+        }
+    }
+
+    private func chatSearchBar(proxy: ScrollViewProxy) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            TextField("搜索聊天记录", text: $searchText)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
+                .focused($isSearchFocused)
+            if !searchText.isEmpty {
+                Button {
+                    clearSearch(proxy: proxy)
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("清空搜索")
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(
+            Color.white.opacity(0.08),
+            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+        )
+        .padding(.horizontal, 12)
+        .padding(.top, 8)
+        .padding(.bottom, 2)
+    }
+
+    private func clearSearch(proxy: ScrollViewProxy) {
+        Haptics.buttonTap()
+        isSearchFocused = false
+        searchText = ""
+        scrollToBottom(proxy)
+    }
+
+    @ViewBuilder
+    private func chatMessagesContent(_ link: AccountLink) -> some View {
+        if link.messages.isEmpty && !runner.isRunning && runner.pendingForward == nil {
+            emptyChatHint
+        }
+        ForEach(link.messages) { message in
+            chatBubble(message)
+                .id(message.id)
+        }
+        if let pending = runner.pendingForward {
+            approvalCard(pending)
+        } else if runner.isRunning {
+            streamingBubble
+        } else if let error = runner.errorMessage {
+            errorCard(error)
+        }
+        Color.clear
+            .frame(height: 1)
+            .id("chat-bottom")
+    }
+
+    @ViewBuilder
+    private func searchResultsContent(_ link: AccountLink) -> some View {
+        let results = matchingMessages(link)
+        if results.isEmpty {
+            VStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 30))
+                    .foregroundStyle(.secondary)
+                Text("没有匹配的消息")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Text("这条关联的对话里没有包含「\(trimmedSearchText)」的消息。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.top, 48)
+            .accessibilityElement(children: .combine)
+        } else {
+            Text("\(results.count) 条匹配")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 2)
+                .accessibilityLabel("找到 \(results.count) 条匹配消息")
+            ForEach(results) { message in
+                chatBubble(message)
+                    .id(message.id)
+            }
         }
     }
 
@@ -1352,39 +1560,75 @@ struct AccountLinkChatView: View {
         let profile = profileForSide(message.from)
         return HStack(alignment: .bottom, spacing: 8) {
             if isFromA {
-                headerAvatar(profile, size: 26)
+                incomingCard(message, profile: profile)
+                Spacer(minLength: 30)
             } else {
-                Spacer(minLength: 26)
-            }
-            VStack(alignment: isFromA ? .leading : .trailing, spacing: 4) {
-                HStack(spacing: 6) {
-                    Text(bubbleTitle(message.from))
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                    Text(message.at, style: .relative)
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
+                Spacer(minLength: 30)
+                VStack(alignment: .trailing, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Text(bubbleTitle(message.from))
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                        Text(message.at, style: .relative)
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                    }
+                    Text(message.text)
+                        .textSelection(.enabled)
+                        .multilineTextAlignment(.trailing)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(
+                            AppTint.activeColor.opacity(0.28),
+                            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        )
+                        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
-                Text(message.text)
-                    .font(.subheadline)
-                    .foregroundStyle(.primary)
-                    .textSelection(.enabled)
-                    .multilineTextAlignment(isFromA ? .leading : .trailing)
-                    .padding(.horizontal, 13)
-                    .padding(.vertical, 10)
-                    .background(
-                        RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .fill(isFromA ? Color.secondary.opacity(0.18) : Color.accentColor.opacity(0.22))
-                    )
-            }
-            if isFromA {
-                Spacer(minLength: 26)
-            } else {
                 headerAvatar(profile, size: 26)
             }
         }
         .frame(maxWidth: .infinity, alignment: isFromA ? .leading : .trailing)
         .accessibilityElement(children: .combine)
+    }
+
+    private func incomingCard(_ message: AccountLinkMessage, profile: MuseProfile?) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                headerAvatar(profile, size: 24)
+                Text(bubbleTitle(message.from))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                Text(message.at, style: .relative)
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
+            Text(message.text)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            copyMessageButton(message.text)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .flatCardBackground(cornerRadius: 18)
+        .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    private func copyMessageButton(_ text: String) -> some View {
+        Button {
+            Haptics.buttonTap()
+            UIPasteboard.general.string = text
+            showCopyNotice("已复制这条回复")
+        } label: {
+            Label("复制", systemImage: "doc.on.doc")
+                .font(.caption)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.secondary)
+        .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
 
     private var streamingBubble: some View {
@@ -1393,45 +1637,64 @@ struct AccountLinkChatView: View {
         let profile = profileForSide(side)
         return HStack(alignment: .bottom, spacing: 8) {
             if isFromA {
-                headerAvatar(profile, size: 26)
-            } else {
-                Spacer(minLength: 26)
-            }
-            VStack(alignment: isFromA ? .leading : .trailing, spacing: 4) {
-                Text(streamingHeading(side))
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                HStack(alignment: .bottom, spacing: 8) {
-                    Text(runner.streamingText.isEmpty ? "…" : runner.streamingText)
-                        .font(.subheadline)
-                        .foregroundStyle(.primary)
-                        .textSelection(.enabled)
-                        .multilineTextAlignment(isFromA ? .leading : .trailing)
-                    Button {
-                        Haptics.buttonTap()
-                        runner.stop()
-                    } label: {
-                        Image(systemName: "stop.circle.fill")
-                            .font(.title3)
-                            .foregroundStyle(.red)
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 6) {
+                        headerAvatar(profile, size: 24)
+                        Text(streamingHeading(side))
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                        Spacer(minLength: 0)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("停止")
+                    HStack(alignment: .bottom, spacing: 8) {
+                        Text(runner.streamingText.isEmpty ? "…" : runner.streamingText)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        stopButton
+                    }
                 }
-                .padding(.horizontal, 13)
-                .padding(.vertical, 10)
-                .background(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .fill(isFromA ? Color.secondary.opacity(0.18) : Color.accentColor.opacity(0.22))
-                )
-            }
-            if isFromA {
-                Spacer(minLength: 26)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .flatCardBackground(cornerRadius: 18)
+                Spacer(minLength: 30)
             } else {
+                Spacer(minLength: 30)
+                VStack(alignment: .trailing, spacing: 4) {
+                    Text(streamingHeading(side))
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    HStack(alignment: .bottom, spacing: 8) {
+                        Text(runner.streamingText.isEmpty ? "…" : runner.streamingText)
+                            .textSelection(.enabled)
+                            .multilineTextAlignment(.trailing)
+                        stopButton
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(
+                        AppTint.activeColor.opacity(0.28),
+                        in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    )
+                }
                 headerAvatar(profile, size: 26)
             }
         }
         .frame(maxWidth: .infinity, alignment: isFromA ? .leading : .trailing)
+    }
+
+    private var stopButton: some View {
+        Button {
+            Haptics.buttonTap()
+            runner.stop()
+        } label: {
+            Image(systemName: "stop.circle.fill")
+                .font(.title3)
+                .foregroundStyle(.red)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("停止")
     }
 
     private func profileForSide(_ side: AccountLinkSide?) -> MuseProfile? {
@@ -1519,49 +1782,46 @@ struct AccountLinkChatView: View {
 
     @ViewBuilder
     private func composer(_ link: AccountLink) -> some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 0) {
             if let reason = blockedReason(link) {
                 Text(reason)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16)
+                    .padding(.top, 8)
             }
             HStack(alignment: .bottom, spacing: 8) {
                 TextField("想让两个账号聊什么？", text: $topic, axis: .vertical)
                     .lineLimit(1...5)
-                    .padding(.horizontal, 13)
+                    .textInputAutocapitalization(.never)
+                    .padding(.horizontal, 12)
                     .padding(.vertical, 9)
                     .background(
-                        RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .fill(Color.secondary.opacity(0.14))
+                        Color.white.opacity(0.08),
+                        in: RoundedRectangle(cornerRadius: 18, style: .continuous)
                     )
+                    .focused($isComposerFocused)
                     .disabled(!canType(link))
-                if runner.isRunning {
-                    Button {
-                        Haptics.buttonTap()
+                Button {
+                    Haptics.buttonTap()
+                    if runner.isRunning {
                         runner.stop()
-                    } label: {
-                        Image(systemName: "stop.circle.fill")
-                            .font(.title2)
-                            .foregroundStyle(.red)
-                    }
-                    .accessibilityLabel("停止")
-                } else {
-                    Button {
+                    } else {
                         sendTopic()
-                    } label: {
-                        Image(systemName: "arrow.up.circle.fill")
-                            .font(.title2)
-                            .foregroundStyle(canSend(link) ? Color.accentColor : Color.secondary.opacity(0.4))
                     }
-                    .disabled(!canSend(link))
-                    .accessibilityLabel("发送")
+                } label: {
+                    Image(systemName: runner.isRunning ? "stop.circle.fill" : "arrow.up.circle.fill")
+                        .font(.system(size: 30))
+                        .foregroundStyle(
+                            runner.isRunning || canSend(link) ? AppTint.activeColor : Color.secondary
+                        )
                 }
+                .accessibilityLabel(runner.isRunning ? "停止" : "发送")
+                .disabled(!runner.isRunning && !canSend(link))
             }
             .padding(.horizontal, 12)
-            .padding(.top, 8)
-            .padding(.bottom, 10)
+            .padding(.vertical, 8)
         }
         .background(.ultraThinMaterial)
     }
