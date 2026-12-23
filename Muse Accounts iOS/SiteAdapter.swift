@@ -233,7 +233,10 @@ extension SiteAdapter {
         ("小豆 · 豆包", "https://www.doubao.com/"),
         ("ChatGPT · Dot", "https://chatgpt.com/"),
         ("Grok", "https://x.com/i/chat"),
-        ("Instinct", "https://app.instinct.com/")
+        ("Instinct", "https://app.instinct.com/"),
+        ("Gemini", "https://gemini.google.com/"),
+        ("Claude", "https://claude.ai/"),
+        ("Kimi", "https://www.kimi.com/")
     ]
 }
 
