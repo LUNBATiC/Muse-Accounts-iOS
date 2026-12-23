@@ -1800,6 +1800,11 @@ struct DirectChatView: View {
     @State private var clearHistoryCount = 0
     @State private var searchText = ""
     @State private var searchSender: DirectChatSearchSender = .all
+    /// 朗读对方回复的开关，以及已经读过的那条回复，避免重复朗读。
+    @State private var readsReplies = false
+    @State private var spokenReplyID: UUID?
+    @State private var spokenReplyText: String?
+    @StateObject private var speechReader = DirectChatSpeechReader()
     @FocusState private var isComposerFocused: Bool
     @FocusState private var isSearchFocused: Bool
 
@@ -1982,6 +1987,13 @@ struct DirectChatView: View {
                     .accessibilityLabel("清空本地聊天记录")
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button {
+                        toggleReadingReplies()
+                    } label: {
+                        Image(systemName: readsReplies ? "speaker.wave.2.fill" : "speaker.wave.2")
+                    }
+                    .foregroundStyle(readsReplies ? AppTint.activeColor : Color.primary)
+                    .accessibilityLabel(readsReplies ? "停止朗读对方回复" : "朗读对方最新回复")
                     if profile?.isCueSite == true {
                         cueAgentMenu
                     } else if profile?.isDoubaoSite == true {
@@ -2001,6 +2013,14 @@ struct DirectChatView: View {
             }
             .onDisappear {
                 session.setFallbackHandler(nil)
+                // 离开页面就停下朗读，并把开关收起来。
+                readsReplies = false
+                spokenReplyID = nil
+                spokenReplyText = nil
+                speechReader.stop()
+            }
+            .onChange(of: session.messages) { _, _ in
+                readLatestReplyIfNeeded()
             }
             .onChange(of: searchText) { _, newValue in
                 // 搜索文字清空后筛选跟着收起，下次搜索从「全部」开始。
@@ -2205,6 +2225,36 @@ struct DirectChatView: View {
         NotebookStore.shared.insert(note)
         Haptics.buttonTap()
         showNotice("已保存到笔记")
+    }
+
+    /// 朗读开关：打开就朗读对方最新回复，再点一次就停下。
+    private func toggleReadingReplies() {
+        Haptics.selectionChanged()
+        if readsReplies {
+            readsReplies = false
+            spokenReplyID = nil
+            spokenReplyText = nil
+            speechReader.stop()
+            return
+        }
+        readsReplies = true
+        readLatestReplyIfNeeded()
+    }
+
+    /// 对方最新的一条回复；还没完成、空回复或只有附件时先跳过，开关保持打开。
+    private func readLatestReplyIfNeeded() {
+        guard readsReplies else { return }
+        guard let latest = session.messages.last(where: { $0.role == .assistant }),
+              latest.status == .done else {
+            return
+        }
+        let text = latest.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // 空回复和只有附件的消息跳过，开关保持打开。
+        guard !text.isEmpty else { return }
+        if spokenReplyID == latest.id, spokenReplyText == text { return }
+        spokenReplyID = latest.id
+        spokenReplyText = text
+        speechReader.speak(text: text)
     }
 
     /// 有文字、能写进导出文件的消息；空回复和只有附件的不算。
