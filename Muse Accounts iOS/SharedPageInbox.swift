@@ -47,7 +47,7 @@ struct SharedPageItem: Identifiable, Equatable {
 final class SharedPageInbox: ObservableObject {
     static let shared = SharedPageInbox()
 
-    static let appGroupID = "group.com.organizationName.Muse-Accounts-iOS.shared"
+    static let appGroupID = "group.com.lunbatic.MuseTurbo.shared"
     private static let queueFileName = "shared-pages.json"
 
     @Published private(set) var pending: [SharedPageItem] = []

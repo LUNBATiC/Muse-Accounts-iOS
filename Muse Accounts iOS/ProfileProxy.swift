@@ -217,7 +217,7 @@ struct ProfileProxySettings: Codable, Equatable {
 final class ProfileProxyStore: ObservableObject {
     static let shared = ProfileProxyStore()
 
-    private let servicePrefix = "com.organizationName.Muse-Accounts-iOS.proxy."
+    private let servicePrefix = "com.lunbatic.MuseTurbo.proxy."
     private let account = "settings"
     private var cache: [UUID: ProfileProxySettings] = [:]
 

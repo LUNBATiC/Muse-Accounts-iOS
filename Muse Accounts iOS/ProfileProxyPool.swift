@@ -107,7 +107,7 @@ enum ProfileProxySubscriptionError: LocalizedError {
 final class ProfileProxyPoolStore: ObservableObject {
     static let shared = ProfileProxyPoolStore()
 
-    private let keychainService = "com.organizationName.Muse-Accounts-iOS.proxy-pools"
+    private let keychainService = "com.lunbatic.MuseTurbo.proxy-pools"
     private let keychainAccount = "pools"
 
     @Published private(set) var pools: [ProfileProxyPool] = []

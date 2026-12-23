@@ -43,7 +43,7 @@ final class MCPClient: ObservableObject {
 
     private let urlKey = "muse-accounts:ios:mcp-url:v1"
     private let transportKey = "muse-accounts:ios:mcp-transport:v1"
-    private let keychainService = "com.organizationName.Muse-Accounts-iOS.mcp"
+    private let keychainService = "com.lunbatic.MuseTurbo.mcp"
 
     // MARK: 设置
 

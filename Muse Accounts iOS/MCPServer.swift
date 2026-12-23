@@ -21,7 +21,7 @@ final class MCPServer: ObservableObject {
     }
 
     private static let enabledKey = "muse-accounts:ios:mcp-server-enabled:v1"
-    private static let tokenService = "com.organizationName.Muse-Accounts-iOS.mcp-server"
+    private static let tokenService = "com.lunbatic.MuseTurbo.mcp-server"
     private static let tokenAccount = "token"
     private static let maxRequestBytes = 1_024 * 1_024
     private static let connectionTimeout: TimeInterval = 25

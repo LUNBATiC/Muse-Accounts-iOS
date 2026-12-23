@@ -3,7 +3,7 @@ import Foundation
 import UIKit
 
 /// 后台刷新任务的标识，需要和 Info.plist 里的 BGTaskSchedulerPermittedIdentifiers 保持一致。
-let directRefreshTaskIdentifier = "com.organizationName.Muse-Accounts-iOS.refresh"
+let directRefreshTaskIdentifier = "com.lunbatic.MuseTurbo.refresh"
 
 /// 一次直连账号刷新读到的内容：最新回复（空表示还没有回复）、未登录或失败。
 enum DirectReplyOutcome {

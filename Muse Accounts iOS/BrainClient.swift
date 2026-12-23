@@ -96,7 +96,7 @@ final class BrainClient: ObservableObject {
 
     static let baseURLKey = "muse-accounts:ios:brain-base-url:v1"
     static let modelKey = "muse-accounts:ios:brain-model:v1"
-    static let keychainService = "com.organizationName.Muse-Accounts-iOS.brain"
+    static let keychainService = "com.lunbatic.MuseTurbo.brain"
     static let keychainAccount = "apiKey"
     static let defaultBaseURL = "https://api.openai.com/v1"
     static let defaultModel = "gpt-4o-mini"

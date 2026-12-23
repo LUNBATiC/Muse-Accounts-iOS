@@ -450,7 +450,7 @@ enum HTTPSyncClient {
 /// GitHub Gist 的令牌和地址：令牌在钥匙串，地址在本地偏好。
 enum GistSyncSettings {
     private static let addressKey = "muse-accounts:ios:gist-sync-address:v1"
-    private static let tokenService = "com.organizationName.Muse-Accounts-iOS.gist-sync"
+    private static let tokenService = "com.lunbatic.MuseTurbo.gist-sync"
 
     static var token: String {
         get { SyncSecretStore.read(service: tokenService) ?? "" }
@@ -470,7 +470,7 @@ enum GistSyncSettings {
 /// 通用 HTTP 端点的令牌和地址：令牌在钥匙串，地址在本地偏好。
 enum HTTPSyncSettings {
     private static let addressKey = "muse-accounts:ios:http-sync-address:v1"
-    private static let tokenService = "com.organizationName.Muse-Accounts-iOS.http-sync"
+    private static let tokenService = "com.lunbatic.MuseTurbo.http-sync"
 
     static var token: String {
         get { SyncSecretStore.read(service: tokenService) ?? "" }

@@ -121,8 +121,8 @@ final class RemoteChatBridge: ObservableObject {
     private static let wechatMetaKey = "muse-accounts:ios:remote-chat:wechat-meta:v1"
     private static let qqAppIDKey = "muse-accounts:ios:remote-chat:qq-appid:v1"
 
-    private static let wechatKeychainService = "com.organizationName.Muse-Accounts-iOS.remote-chat.wechat"
-    private static let qqKeychainService = "com.organizationName.Muse-Accounts-iOS.remote-chat.qq"
+    private static let wechatKeychainService = "com.lunbatic.MuseTurbo.remote-chat.wechat"
+    private static let qqKeychainService = "com.lunbatic.MuseTurbo.remote-chat.qq"
 
     private static let wechatSegmentLimit = 1500
     private static let qqSegmentLimit = 1800

@@ -45,7 +45,7 @@ enum SyncVault {
 
     // MARK: - 口令
 
-    private static let service = "com.organizationName.Muse-Accounts-iOS.sync.vault"
+    private static let service = "com.lunbatic.MuseTurbo.sync.vault"
     private static let passphraseAccount = "passphrase"
 
     private static var keychainQuery: [String: Any] {

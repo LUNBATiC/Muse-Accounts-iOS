@@ -120,7 +120,7 @@ enum DotJSON {
 /// Dot 的令牌按账号保存在这台手机的钥匙串里，不进资料备份。
 @MainActor
 enum DotKeychain {
-    static let service = "com.organizationName.Muse-Accounts-iOS.dot"
+    static let service = "com.lunbatic.MuseTurbo.dot"
 
     private static func account(_ profileID: UUID) -> String {
         profileID.uuidString

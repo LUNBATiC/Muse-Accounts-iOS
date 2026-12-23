@@ -4,7 +4,7 @@ import Security
 /// Keeps a copy of the account list and app settings in the keychain, which iOS
 /// keeps after the app is deleted, so a self-signed install still gets its data back.
 enum KeychainBackup {
-    private static let service = "com.organizationName.Muse-Accounts-iOS.list-backup"
+    private static let service = "com.lunbatic.MuseTurbo.list-backup"
     private static let account = "backup"
 
     /// True when the most recent save did not reach the keychain, so the status

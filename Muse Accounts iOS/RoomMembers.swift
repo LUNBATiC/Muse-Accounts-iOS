@@ -101,7 +101,7 @@ struct RoomExternalAI: Identifiable, Codable, Equatable {
 final class RoomAIStore: ObservableObject {
     static let shared = RoomAIStore()
     private static let storageKey = "muse.room.external-ai.v1"
-    private static let keychainPrefix = "com.organizationName.Muse-Accounts-iOS.room-ai."
+    private static let keychainPrefix = "com.lunbatic.MuseTurbo.room-ai."
 
     @Published private(set) var members: [RoomExternalAI]
 

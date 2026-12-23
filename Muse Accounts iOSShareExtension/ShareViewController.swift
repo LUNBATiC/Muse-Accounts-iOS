@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 /// Safari 分享扩展：只把网页的标题和链接写进 App Group 的分享容器，
 /// 不读取账号、Cookie 或登录状态。回到 App 后再选择保存到笔记或发给某个群聊。
 final class ShareViewController: UIViewController {
-    private static let appGroupID = "group.com.organizationName.Muse-Accounts-iOS.shared"
+    private static let appGroupID = "group.com.lunbatic.MuseTurbo.shared"
     private static let queueFileName = "shared-pages.json"
     private static let maxPending = 10
 

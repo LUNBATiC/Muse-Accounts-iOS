@@ -72,7 +72,7 @@ enum SyncClient {
 
     // MARK: - Token in the keychain
 
-    private static let tokenService = "com.organizationName.Muse-Accounts-iOS.sync"
+    private static let tokenService = "com.lunbatic.MuseTurbo.sync"
     private static let tokenAccount = "authToken"
     private static let emailAccount = "authEmail"
 
