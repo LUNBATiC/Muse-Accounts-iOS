@@ -121,6 +121,14 @@ struct ProfileEditorView: View {
         proxyPools.pool(with: proxyPoolID)
     }
 
+    private func proxyPoolOptionTitle(_ pool: ProfileProxyPool) -> String {
+        let localCount = pool.localForwardNodes.count
+        if localCount > 0 {
+            return "\(pool.name)（\(pool.directNodes.count) 个可用 · \(localCount) 个需本地转发）"
+        }
+        return "\(pool.name)（\(pool.nodes.count) 个节点）"
+    }
+
     private var proxyValidationError: String? {
         guard usesProxy else { return nil }
         switch proxySource {
@@ -139,9 +147,17 @@ struct ProfileEditorView: View {
             guard !pool.nodes.isEmpty else {
                 return "这个代理池还没有节点。"
             }
+            if pool.directNodes.isEmpty {
+                return "这个代理池的节点都需本地转发（vmess/vless/ss/trojan）；iOS 目前只能直连 HTTP/HTTPS/SOCKS5，要等本地转发内核接上才能用。"
+            }
             if proxyPoolMode == .fixed {
                 guard let fixedID = proxyFixedNodeID,
-                      pool.nodes.contains(where: { $0.id == fixedID }) else {
+                      pool.directNodes.contains(where: { $0.id == fixedID }) else {
+                    if let fixedID = proxyFixedNodeID,
+                       let fixed = pool.nodes.first(where: { $0.id == fixedID }),
+                       let protocolName = fixed.localProtocol?.title {
+                        return "固定节点是 \(protocolName) 节点，需本地转发；iOS 目前只能直连 HTTP/HTTPS/SOCKS5，要等本地转发内核接上才能用。"
+                    }
                     return "请选择固定节点。"
                 }
             }
@@ -334,7 +350,7 @@ struct ProfileEditorView: View {
                             Picker("代理池", selection: $proxyPoolID) {
                                 Text("请选择").tag(UUID?.none)
                                 ForEach(proxyPools.pools) { pool in
-                                    Text("\(pool.name)（\(pool.nodes.count) 个节点）")
+                                    Text(proxyPoolOptionTitle(pool))
                                         .tag(Optional(pool.id))
                                 }
                             }
@@ -355,11 +371,17 @@ struct ProfileEditorView: View {
                                 } else if proxyPoolMode == .fixed {
                                     Picker("固定节点", selection: $proxyFixedNodeID) {
                                         Text("请选择节点").tag(UUID?.none)
-                                        ForEach(pool.nodes) { node in
+                                        ForEach(pool.directNodes) { node in
                                             Text(node.addressText)
                                                 .tag(Optional(node.id))
                                         }
                                     }
+                                }
+
+                                if !pool.localForwardNodes.isEmpty {
+                                    Text("另有 \(pool.localForwardNodes.count) 个标为「需本地转发」的节点（vmess/vless/ss/trojan）；iOS 目前只能直连 HTTP/HTTPS/SOCKS5，要等本地转发内核接上后才能使用，暂不能选作固定节点。")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
                                 }
 
                                 Text(proxyPoolMode == .rotate

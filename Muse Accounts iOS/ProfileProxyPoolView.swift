@@ -15,7 +15,7 @@ struct ProfileProxyPoolView: View {
             List {
                 if store.pools.isEmpty {
                     Section {
-                        Text("还没有代理池。新建一个后，可以手动添加节点，或从订阅地址导入 HTTP、HTTPS、SOCKS5 节点。")
+                        Text("还没有代理池。新建一个后，可以手动添加节点，或从订阅地址导入 HTTP、HTTPS、SOCKS5 节点；订阅里的 vmess、vless、ss、trojan 节点也会识别出来单独列出，并标「需本地转发」。")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
@@ -96,9 +96,18 @@ struct ProfileProxyPoolView: View {
     }
 
     private func poolSummary(_ pool: ProfileProxyPool) -> String {
-        let nodes = "\(pool.nodes.count) 个节点"
+        let localCount = pool.localForwardNodes.count
+        var parts: [String] = []
+        if localCount > 0 {
+            parts.append("\(pool.directNodes.count) 个可用 · \(localCount) 个需本地转发")
+        } else {
+            parts.append("\(pool.nodes.count) 个节点")
+        }
         let subscription = pool.subscriptionURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        return subscription.isEmpty ? nodes : "\(nodes) · 有订阅地址"
+        if !subscription.isEmpty {
+            parts.append("有订阅地址")
+        }
+        return parts.joined(separator: " · ")
     }
 }
 
@@ -112,6 +121,7 @@ struct ProfileProxyPoolDetailView: View {
     @State private var subscriptionURL = ""
     @State private var isImporting = false
     @State private var importMessage: String?
+    @State private var importHasWarnings = false
     @State private var importError: String?
 
     @State private var nodeKind: ProfileProxyKind = .http
@@ -154,6 +164,7 @@ struct ProfileProxyPoolDetailView: View {
         }
         .onChange(of: subscriptionURL) { _, _ in
             importMessage = nil
+            importHasWarnings = false
             importError = nil
         }
     }
@@ -180,17 +191,19 @@ struct ProfileProxyPoolDetailView: View {
             if let importMessage {
                 Text(importMessage)
                     .font(.caption)
-                    .foregroundStyle(.green)
+                    .foregroundStyle(importHasWarnings ? .orange : .green)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if let importError {
                 Text(importError)
                     .font(.caption)
                     .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         } header: {
             Text("订阅地址")
         } footer: {
-            Text("支持纯文本或 Base64 的 http://、https://、socks5://、socks5h:// 节点列表，也接受只有 host:port 的行。导入会合并到当前代理池并跳过重复节点。")
+            Text("支持纯文本或 Base64 的 http://、https://、socks5://、socks5h://，以及 vmess://、vless://、ss://、trojan:// 节点；也接受只有 host:port 的行。导入会合并到当前代理池并去重。iOS 目前只能直连 HTTP/HTTPS/SOCKS5，vmess、vless、ss、trojan 节点会单独列出并标「需本地转发」，要等本地转发内核接上后才能使用；无法解析的行会提示，不会静默丢掉。")
         }
     }
 
@@ -239,7 +252,7 @@ struct ProfileProxyPoolDetailView: View {
     @ViewBuilder
     private func nodesSection(_ pool: ProfileProxyPool) -> some View {
         Section {
-            if !pool.nodes.isEmpty {
+            if !pool.directNodes.isEmpty {
                 Button {
                     testAllNodes(pool)
                 } label: {
@@ -260,8 +273,12 @@ struct ProfileProxyPoolDetailView: View {
                 Text("还没有节点。手动添加，或从订阅地址导入。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+            } else if pool.directNodes.isEmpty {
+                Text("还没有可直接使用的 HTTP、HTTPS、SOCKS5 节点。")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
             } else {
-                ForEach(pool.nodes) { node in
+                ForEach(pool.directNodes) { node in
                     nodeRow(node)
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                             Button(role: .destructive) {
@@ -275,10 +292,51 @@ struct ProfileProxyPoolDetailView: View {
                 }
             }
         } header: {
-            Text("节点（\(pool.nodes.count)）")
+            Text(pool.localForwardNodes.isEmpty
+                ? "节点（\(pool.directNodes.count)）"
+                : "可直接使用（\(pool.directNodes.count)）")
         } footer: {
-            Text("测试会访问 https://muse.ai/ 并显示可用性与延迟。节点连续失败 \(ProfileProxySupport.consecutiveFailureLimit) 次后会冷却 \(Int(ProfileProxySupport.cooldownDuration)) 秒并换下一个；全部不可用时会明确报错，不会直连。")
+            Text("iOS 目前只能直连 HTTP、HTTPS、SOCKS5。测试会访问 https://muse.ai/ 并显示可用性与延迟。节点连续失败 \(ProfileProxySupport.consecutiveFailureLimit) 次后会冷却 \(Int(ProfileProxySupport.cooldownDuration)) 秒并换下一个；全部不可用时会明确报错，不会直连。")
         }
+
+        if !pool.localForwardNodes.isEmpty {
+            Section {
+                ForEach(pool.localForwardNodes) { node in
+                    localForwardRow(node)
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            Button(role: .destructive) {
+                                store.removeNode(node.id, from: poolID)
+                                testResults[node.id] = nil
+                                testingNodeIDs.remove(node.id)
+                            } label: {
+                                Label("删除", systemImage: "trash")
+                            }
+                        }
+                }
+            } header: {
+                Text("需本地转发（\(pool.localForwardNodes.count)）")
+            } footer: {
+                Text("这些 vmess、vless、ss、trojan 节点已识别并单独保存在代理池里，标为「需本地转发」；iOS 目前只能直连 HTTP/HTTPS/SOCKS5，它们要等本地转发内核接上后才能使用，暂时不参与连接和延迟测试，也不影响已保存的 HTTP/SOCKS5 节点和账号的代理设置。")
+            }
+        }
+    }
+
+    private func localForwardRow(_ node: ProfileProxyNode) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(node.addressText)
+                    .font(.callout.weight(.semibold))
+                Spacer(minLength: 0)
+                Label("需本地转发", systemImage: "arrow.triangle.2.circlepath")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.orange)
+            }
+            Text("需本地转发：iOS 目前只能直连 HTTP/HTTPS/SOCKS5，要等本地转发内核接上后才能使用。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.vertical, 2)
     }
 
     private func nodeRow(_ node: ProfileProxyNode) -> some View {
@@ -334,12 +392,14 @@ struct ProfileProxyPoolDetailView: View {
         let raw = trimmedSubscriptionURL
         guard !raw.isEmpty else { return }
         importMessage = nil
+        importHasWarnings = false
         importError = nil
         isImporting = true
         Task { @MainActor in
             do {
                 let outcome = try await store.importSubscription(urlString: raw, into: poolID)
                 importMessage = outcome.message
+                importHasWarnings = outcome.hasWarnings
             } catch {
                 importError = error.localizedDescription
             }
@@ -394,7 +454,7 @@ struct ProfileProxyPoolDetailView: View {
         guard !isTestingAll else { return }
         isTestingAll = true
         Task { @MainActor in
-            for node in pool.nodes {
+            for node in pool.directNodes {
                 if testingNodeIDs.contains(node.id) { continue }
                 testingNodeIDs.insert(node.id)
                 let result = await ProfileProxySupport.testNode(node)

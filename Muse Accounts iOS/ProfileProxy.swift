@@ -556,6 +556,12 @@ enum ProfileProxySupport {
         _ node: ProfileProxyNode,
         targetAddress: String? = nil
     ) async -> ProfileProxyTestResult {
+        if let localProtocol = node.localProtocol {
+            return ProfileProxyTestResult(
+                success: false,
+                message: "需本地转发：\(localProtocol.title) 节点要等本地转发内核接上后才能使用；iOS 目前只能直连 HTTP/HTTPS/SOCKS5。"
+            )
+        }
         let result = await runProxyTest(
             settings: node.settings,
             targetAddress: targetAddress ?? "https://muse.ai/"
@@ -661,18 +667,29 @@ enum ProfileProxySupport {
         settings: ProfileProxySettings,
         pool: ProfileProxyPool
     ) -> String? {
+        let directNodes = pool.directNodes
+        let localCount = pool.nodes.count - directNodes.count
         if settings.poolMode == .fixed {
             guard let fixedID = settings.fixedNodeID else {
                 return "这个账号还没有选择固定节点，未直连。"
             }
-            guard pool.nodes.contains(where: { $0.id == fixedID }) else {
+            guard let fixed = pool.nodes.first(where: { $0.id == fixedID }) else {
                 return "固定节点已不存在，未直连。"
             }
+            if let protocolName = fixed.localProtocol?.title {
+                return "固定节点是 \(protocolName) 节点，需本地转发：iOS 目前只能直连 HTTP/HTTPS/SOCKS5，要等本地转发内核接上才能用，未直连。"
+            }
         }
-        guard pool.nodes.contains(where: { isNodeUsable($0) }) else {
-            return "代理池「\(pool.name)」全部节点都在冷却或不可用，未直连。"
+        if directNodes.contains(where: { isNodeUsable($0) }) {
+            return nil
         }
-        return nil
+        if directNodes.isEmpty {
+            if localCount > 0 {
+                return "代理池「\(pool.name)」里的节点都需本地转发：iOS 目前只能直连 HTTP/HTTPS/SOCKS5，要等本地转发内核接上才能用，未直连。"
+            }
+            return "代理池「\(pool.name)」还没有节点，未直连。"
+        }
+        return "代理池「\(pool.name)」全部节点都在冷却或不可用，未直连。"
     }
 
     private static func selectNode(
@@ -680,27 +697,28 @@ enum ProfileProxySupport {
         profileID: UUID,
         settings: ProfileProxySettings
     ) -> ProfileProxyNode? {
+        // 需本地转发的节点不参与连接，账号只会在 HTTP/HTTPS/SOCKS5 节点里选。
+        let directNodes = pool.directNodes
         switch settings.poolMode {
         case .fixed:
             if let fixedID = settings.fixedNodeID,
-               let fixed = pool.nodes.first(where: { $0.id == fixedID }) {
+               let fixedIndex = directNodes.firstIndex(where: { $0.id == fixedID }) {
+                let fixed = directNodes[fixedIndex]
                 if isNodeUsable(fixed) { return fixed }
-                if let fixedIndex = pool.nodes.firstIndex(where: { $0.id == fixedID }) {
-                    for offset in 1..<pool.nodes.count {
-                        let node = pool.nodes[(fixedIndex + offset) % pool.nodes.count]
-                        if isNodeUsable(node) { return node }
-                    }
+                for offset in 1..<directNodes.count {
+                    let node = directNodes[(fixedIndex + offset) % directNodes.count]
+                    if isNodeUsable(node) { return node }
                 }
                 return nil
             }
-            return pool.nodes.first(where: { isNodeUsable($0) })
+            return directNodes.first(where: { isNodeUsable($0) })
         case .rotate:
-            let count = pool.nodes.count
+            let count = directNodes.count
             guard count > 0 else { return nil }
             let start = rotationIndices[profileID] ?? 0
             for offset in 0..<count {
                 let index = (start + offset) % count
-                let node = pool.nodes[index]
+                let node = directNodes[index]
                 if isNodeUsable(node) {
                     rotationIndices[profileID] = (index + 1) % count
                     return node
@@ -724,7 +742,8 @@ enum ProfileProxySupport {
     private static func makeProxyConfiguration(
         from node: ProfileProxyNode
     ) -> Network.ProxyConfiguration? {
-        makeProxyConfiguration(from: node.settings)
+        guard !node.isLocalForward else { return nil }
+        return makeProxyConfiguration(from: node.settings)
     }
 
     private static func makeProxyConfiguration(
