@@ -1818,9 +1818,44 @@ struct DirectChatView: View {
         return quotedMessage
     }
 
+    /// 聊天页顶部的账号头像与名称，方便随时确认正在和哪个账号对话。
+    @ViewBuilder
+    private var accountHeader: some View {
+        if let profile {
+            HStack(spacing: 10) {
+                ProfileAvatarView(name: profile.name, imageData: profile.avatarData, size: 34)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(profile.name)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    Text("\(profile.siteHost) · 直连对话")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 6)
+                if session.isSending {
+                    ProgressView()
+                        .controlSize(.small)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(
+                Color.white.opacity(0.08),
+                in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+            )
+            .padding(.horizontal, 12)
+            .padding(.top, 8)
+            .accessibilityElement(children: .combine)
+        }
+    }
+
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
+                accountHeader
                 ScrollViewReader { proxy in
                     VStack(spacing: 0) {
                         chatSearchBar(proxy: proxy)
@@ -2390,7 +2425,7 @@ struct DirectChatView: View {
     private func searchResultRow(_ message: DirectChatMessage) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
-                Text(message.role == .user ? "我" : "对方")
+                Text(message.role == .user ? "我" : (profile?.name ?? "对方"))
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(
                         message.role == .user ? AppTint.activeColor : Color.secondary
@@ -2414,7 +2449,7 @@ struct DirectChatView: View {
         .flatCardBackground(cornerRadius: 14)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(message.role == .user ? "我" : "对方")：\(message.text)")
+        .accessibilityLabel("\(message.role == .user ? "我" : (profile?.name ?? "对方"))：\(message.text)")
         .accessibilityHint("跳到这条消息")
     }
 
@@ -2483,6 +2518,20 @@ struct DirectChatView: View {
         return "不用打开网页，直接给这个 Muse 账号发消息。"
     }
 
+    /// 对方回复顶部的账号头像与名称。
+    private var senderHeader: some View {
+        HStack(spacing: 6) {
+            if let profile {
+                ProfileAvatarView(name: profile.name, imageData: profile.avatarData, size: 24)
+            }
+            Text(profile?.name ?? "账号")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
     @ViewBuilder
     private func messageRow(_ message: DirectChatMessage) -> some View {
         if message.role == .user {
@@ -2516,6 +2565,7 @@ struct DirectChatView: View {
             }
         } else {
             VStack(alignment: .leading, spacing: 6) {
+                senderHeader
                 if !message.text.isEmpty {
                     Text(message.text)
                         .textSelection(.enabled)

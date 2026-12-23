@@ -1240,7 +1240,14 @@ struct AccountLinkChatView: View {
             isShowingRules = true
         } label: {
             HStack(spacing: 10) {
-                headerAvatar(firstProfile)
+                HStack(spacing: 4) {
+                    headerAvatar(firstProfile, size: 30)
+                    Image(systemName: "link")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(Color.accentColor)
+                        .accessibilityHidden(true)
+                    headerAvatar(secondProfile, size: 30)
+                }
                 VStack(alignment: .leading, spacing: 2) {
                     Text("\(accountName(.a)) ⇄ \(accountName(.b))")
                         .font(.subheadline.weight(.semibold))
@@ -1265,11 +1272,11 @@ struct AccountLinkChatView: View {
     }
 
     @ViewBuilder
-    private func headerAvatar(_ profile: MuseProfile?) -> some View {
+    private func headerAvatar(_ profile: MuseProfile?, size: CGFloat = 34) -> some View {
         if let profile {
-            ProfileAvatarView(name: profile.name, imageData: profile.avatarData, size: 34)
+            ProfileAvatarView(name: profile.name, imageData: profile.avatarData, size: size)
         } else {
-            AccountLinkMissingAvatar(size: 34)
+            AccountLinkMissingAvatar(size: size)
         }
     }
 
@@ -1342,11 +1349,16 @@ struct AccountLinkChatView: View {
 
     private func chatBubble(_ message: AccountLinkMessage) -> some View {
         let isFromA = message.from == .a
+        let profile = profileForSide(message.from)
         return HStack(alignment: .bottom, spacing: 8) {
-            if !isFromA { Spacer(minLength: 30) }
+            if isFromA {
+                headerAvatar(profile, size: 26)
+            } else {
+                Spacer(minLength: 26)
+            }
             VStack(alignment: isFromA ? .leading : .trailing, spacing: 4) {
                 HStack(spacing: 6) {
-                    Text(accountName(message.from))
+                    Text(bubbleTitle(message.from))
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(.secondary)
                     Text(message.at, style: .relative)
@@ -1365,7 +1377,11 @@ struct AccountLinkChatView: View {
                             .fill(isFromA ? Color.secondary.opacity(0.18) : Color.accentColor.opacity(0.22))
                     )
             }
-            if isFromA { Spacer(minLength: 30) }
+            if isFromA {
+                Spacer(minLength: 26)
+            } else {
+                headerAvatar(profile, size: 26)
+            }
         }
         .frame(maxWidth: .infinity, alignment: isFromA ? .leading : .trailing)
         .accessibilityElement(children: .combine)
@@ -1374,10 +1390,15 @@ struct AccountLinkChatView: View {
     private var streamingBubble: some View {
         let side = runner.speakingSide
         let isFromA = side != .b
+        let profile = profileForSide(side)
         return HStack(alignment: .bottom, spacing: 8) {
-            if !isFromA { Spacer(minLength: 30) }
+            if isFromA {
+                headerAvatar(profile, size: 26)
+            } else {
+                Spacer(minLength: 26)
+            }
             VStack(alignment: isFromA ? .leading : .trailing, spacing: 4) {
-                Text(side.map { "\(accountName($0)) · 正在回复…" } ?? "正在准备…")
+                Text(streamingHeading(side))
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.secondary)
                 HStack(alignment: .bottom, spacing: 8) {
@@ -1404,9 +1425,28 @@ struct AccountLinkChatView: View {
                         .fill(isFromA ? Color.secondary.opacity(0.18) : Color.accentColor.opacity(0.22))
                 )
             }
-            if isFromA { Spacer(minLength: 30) }
+            if isFromA {
+                Spacer(minLength: 26)
+            } else {
+                headerAvatar(profile, size: 26)
+            }
         }
         .frame(maxWidth: .infinity, alignment: isFromA ? .leading : .trailing)
+    }
+
+    private func profileForSide(_ side: AccountLinkSide?) -> MuseProfile? {
+        guard let side else { return nil }
+        return side == .a ? firstProfile : secondProfile
+    }
+
+    private func bubbleTitle(_ side: AccountLinkSide) -> String {
+        let letter = side == .a ? "A" : "B"
+        return "账号 \(letter) · \(accountName(side))"
+    }
+
+    private func streamingHeading(_ side: AccountLinkSide?) -> String {
+        guard let side else { return "正在准备…" }
+        return "\(bubbleTitle(side)) · 正在回复…"
     }
 
     private func approvalCard(_ pending: AccountLinkPendingForward) -> some View {
