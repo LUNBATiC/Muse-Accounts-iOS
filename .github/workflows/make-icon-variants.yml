@@ -33,6 +33,7 @@ jobs:
           if [ -n "$(git status --porcelain)" ]; then
             git add "Muse Accounts iOS/Assets.xcassets/AppIcon.appiconset" Muse\ Accounts\ iOS/Assets.xcassets/AppIcon-*.appiconset Muse\ Accounts\ iOS/Assets.xcassets/IconLook-*.imageset
             git commit -m "生成深色、着色与各色调的 App 图标"
+            git pull --rebase origin main
             git push
             gh workflow run build-unsigned-ipa.yml --ref main
           fi
