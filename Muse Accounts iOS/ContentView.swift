@@ -8,6 +8,7 @@ struct ContentView: View {
 
     @StateObject private var store = ProfileStore()
     @ObservedObject private var visitedPageStore = VisitedPageStore.shared
+    @ObservedObject private var chatHistory = ChatHistoryDatabase.shared
     @StateObject private var backgroundStore = AccountListBackgroundStore.shared
     @State private var navigationPath: [UUID] = []
     @State private var pendingVisitedAddress: PendingVisitedAddress?
@@ -41,6 +42,7 @@ struct ContentView: View {
     @State private var quotaRangeFilter = ProfileQuotaRangeFilter.all
     @State private var quotaUpdatedFilter = ProfileQuotaUpdatedFilter.all
     @State private var noteTemplateFilter = NoteTemplateFilter.all
+    @State private var directChatFilter = ProfileDirectChatFilter.all
     @ObservedObject private var noteTemplates = NoteTemplateStore.shared
     @State private var isSearching = false
     @AppStorage("muse-accounts:ios:archived-filter:v1") private var storedArchivedFilter = ProfileArchivedFilter.active.rawValue
@@ -509,6 +511,32 @@ struct ContentView: View {
         }
     }
 
+    /// True when the account holds at least one local direct chat message.
+    private func hasSavedDirectChat(_ profile: MuseProfile) -> Bool {
+        chatHistory.hasDirectMessages(profileID: profile.id)
+    }
+
+    /// How many saved accounts hold a local direct chat record.
+    private var directChatAccountCount: Int {
+        store.profiles.filter { hasSavedDirectChat($0) }.count
+    }
+
+    /// How many saved accounts have no local direct chat record.
+    private var noDirectChatAccountCount: Int {
+        store.profiles.filter { !hasSavedDirectChat($0) }.count
+    }
+
+    private func matchesDirectChatFilter(_ profile: MuseProfile) -> Bool {
+        switch directChatFilter {
+        case .all:
+            return true
+        case .withDirectChat:
+            return hasSavedDirectChat(profile)
+        case .withoutDirectChat:
+            return !hasSavedDirectChat(profile)
+        }
+    }
+
     private func matchesLastOpenedFilter(_ profile: MuseProfile) -> Bool {
         switch lastOpenedFilter {
         case .all:
@@ -604,6 +632,7 @@ struct ContentView: View {
             || noteTemplateFilter != .all
             || lastOpenedFilter != .all
             || visitedPagesFilter != .all
+            || directChatFilter != .all
             || lastVisitedFilter != .all
             || !normalizedSearchText.isEmpty
     }
@@ -629,6 +658,7 @@ struct ContentView: View {
         noteTemplateFilter = .all
         storedLastOpenedFilter = ProfileLastOpenedFilter.all.rawValue
         storedVisitedPagesFilter = ProfileVisitedPagesFilter.all.rawValue
+        directChatFilter = .all
         storedLastVisitedFilter = ProfileLastVisitedFilter.all.rawValue
         if !searchText.isEmpty {
             closeSearch()
@@ -747,6 +777,7 @@ struct ContentView: View {
                     && matchesQuotaUpdatedFilter(profile)
                     && matchesNoteTemplateFilter(profile)
                     && matchesVisitedPagesFilter(profile)
+                    && matchesDirectChatFilter(profile)
                     && matchesLastOpenedFilter(profile)
                     && matchesOpenedFilter(profile)
                     && matchesLastVisitedFilter(profile)
@@ -1711,6 +1742,22 @@ struct ContentView: View {
                 selection: $storedPreviewFilter
             ),
             AppFilterSection(
+                title: "直连对话",
+                options: ProfileDirectChatFilter.allCases.map {
+                    AppFilterOption(
+                        value: $0.rawValue,
+                        title: $0.title,
+                        count: $0 == .withDirectChat ? directChatAccountCount : (
+                            $0 == .withoutDirectChat ? noDirectChatAccountCount : store.profiles.count
+                        )
+                    )
+                },
+                selection: Binding(
+                    get: { directChatFilter.rawValue },
+                    set: { directChatFilter = ProfileDirectChatFilter(rawValue: $0) ?? .all }
+                )
+            ),
+            AppFilterSection(
                 title: "备注",
                 options: ProfileNoteFilter.allCases.map {
                     AppFilterOption(value: $0.rawValue, title: $0.title)
@@ -1942,6 +1989,7 @@ struct ContentView: View {
         if noteTemplateFilter != .all { count += 1 }
         if lastOpenedFilter != .all { count += 1 }
         if visitedPagesFilter != .all { count += 1 }
+        if directChatFilter != .all { count += 1 }
         if lastVisitedFilter != .all { count += 1 }
         return count
     }
@@ -5996,6 +6044,25 @@ private enum ProfilePreviewFilter: String, CaseIterable, Identifiable {
             return "有消息预览"
         case .withoutPreview:
             return "无消息预览"
+        }
+    }
+}
+
+private enum ProfileDirectChatFilter: String, CaseIterable, Identifiable {
+    case all
+    case withDirectChat
+    case withoutDirectChat
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .all:
+            return "全部"
+        case .withDirectChat:
+            return "有直连对话记录"
+        case .withoutDirectChat:
+            return "无直连对话记录"
         }
     }
 }
