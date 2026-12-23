@@ -253,7 +253,11 @@ struct MessageInboxView: View {
                     .listStyle(.plain)
                     .scrollContentBackground(.hidden)
                     .background(AppPageBackdrop())
-                    .searchable(text: $searchText, prompt: "搜索账号或消息")
+                    .searchable(
+                        text: $searchText,
+                        placement: .navigationBarDrawer(displayMode: .always),
+                        prompt: "搜索账号或消息"
+                    )
                     .contentMargins(.bottom, 96, for: .scrollContent)
                 }
             }

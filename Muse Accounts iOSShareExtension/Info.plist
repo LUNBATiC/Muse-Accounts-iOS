@@ -17,9 +17,9 @@
 	<key>CFBundlePackageType</key>
 	<string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.15.14</string>
+	<string>1.15.15</string>
 	<key>CFBundleVersion</key>
-	<string>491</string>
+	<string>492</string>
 	<key>NSExtension</key>
 	<dict>
 		<key>NSExtensionAttributes</key>
