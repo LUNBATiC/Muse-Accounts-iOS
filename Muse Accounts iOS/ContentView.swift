@@ -56,6 +56,9 @@ struct ContentView: View {
     @State private var notesExportDocument = VisitedPagesTextDocument()
     @State private var notesExportFilename = "Muse-Accounts-Selected-Notes"
     @State private var isExportingNotes = false
+    @State private var directChatExportDocument = VisitedPagesTextDocument()
+    @State private var directChatExportFilename = "Muse-Accounts-Selected-Direct-Chat"
+    @State private var isExportingDirectChat = false
     @State private var isShowingTemplateExportPicker = false
     @State private var isShowingSiteExportPicker = false
     @State private var isShowingSiteSharePicker = false
@@ -2705,6 +2708,12 @@ struct ContentView: View {
             contentType: .plainText,
             defaultFilename: notesExportFilename
         ) { _ in }
+        .fileExporter(
+            isPresented: $isExportingDirectChat,
+            document: directChatExportDocument,
+            contentType: .plainText,
+            defaultFilename: directChatExportFilename
+        ) { _ in }
         .fileImporter(
             isPresented: $isImportingBackup,
             allowedContentTypes: [.json],
@@ -3920,6 +3929,7 @@ struct ContentView: View {
                 onCopySummaries: { copySelectedSummaries() },
                 onShareSelection: { shareSelectedSummaries() },
                 onClearVisitedPages: { isShowingBatchVisitedClearConfirmation = true },
+                onExportDirectChat: { prepareSelectedDirectChatExport() },
                 onClearDirectMessages: { isShowingBatchDirectHistoryClearConfirmation = true },
                 onClearSessions: { isShowingBatchClearConfirmation = true },
                 onClearAllSessions: { isShowingClearAllSessionsConfirmation = true },
@@ -4145,6 +4155,41 @@ struct ContentView: View {
         UIPasteboard.general.string = text
         endSelection()
         batchFavoriteMessage = "已复制 \(count) 个账号的备注"
+    }
+
+    /// Direct chat blocks of the selected accounts, in the same order they
+    /// appear in the current list: the account name first, then one line per
+    /// message giving the sender and the message text in order. Line breaks
+    /// inside a message are flattened, empty replies are left out, and selected
+    /// accounts with no saved messages are skipped.
+    private var selectedDirectChatBlocks: [String] {
+        let selected = store.profiles.filter { selectedProfileIDs.contains($0.id) }
+        return selected.compactMap { profile -> String? in
+            let lines = ChatHistoryDatabase.shared.allDirectMessages(profileID: profile.id).compactMap { message -> String? in
+                let text = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !text.isEmpty else { return nil }
+                let flattened = text
+                    .replacingOccurrences(of: "\r\n", with: " ")
+                    .replacingOccurrences(of: "\r", with: " ")
+                    .replacingOccurrences(of: "\n", with: " ")
+                return "\(message.role == .user ? "我" : "对方")：\(flattened)"
+            }
+            guard !lines.isEmpty else { return nil }
+            return ([profile.name] + lines).joined(separator: "\n")
+        }
+    }
+
+    /// Saves only the selected accounts' saved direct chat messages as one
+    /// plain-text file, then clears the selection, leaving everything else,
+    /// including the saved Muse sessions, as it is.
+    private func prepareSelectedDirectChatExport() {
+        let blocks = selectedDirectChatBlocks
+        guard !blocks.isEmpty else { return }
+        directChatExportDocument = VisitedPagesTextDocument(text: blocks.joined(separator: "\n\n"))
+        directChatExportFilename = "Muse-Accounts-Selected-Direct-Chat"
+        isExportingDirectChat = true
+        endSelection()
+        batchFavoriteMessage = "已导出 \(blocks.count) 个账号的直连对话"
     }
 
     /// Saves only the selected accounts' private notes as a plain-text file and

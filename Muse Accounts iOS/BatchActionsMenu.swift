@@ -35,6 +35,7 @@ struct BatchActionsMenu: View {
     let onCopySummaries: () -> Void
     let onShareSelection: () -> Void
     let onClearVisitedPages: () -> Void
+    let onExportDirectChat: () -> Void
     let onClearDirectMessages: () -> Void
     let onClearSessions: () -> Void
     let onClearAllSessions: () -> Void
@@ -114,6 +115,14 @@ struct BatchActionsMenu: View {
                     Label("清除用量", systemImage: "gauge.with.dots.needle.33percent")
                 }
                 .disabled(accountsWithQuotaCount == 0)
+
+                Button {
+                    Haptics.buttonTap()
+                    onExportDirectChat()
+                } label: {
+                    Label("导出直连对话", systemImage: "square.and.arrow.up")
+                }
+                .disabled(accountsWithDirectMessagesCount == 0)
 
                 Button(role: .destructive, action: onClearDirectMessages) {
                     Label("清除直连对话", systemImage: "bubble.left.and.bubble.right")
