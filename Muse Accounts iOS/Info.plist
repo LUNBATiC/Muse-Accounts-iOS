@@ -112,6 +112,13 @@
 					<string>AppIcon-skyBlue</string>
 				</array>
 			</dict>
+			<key>AppIcon-titanium</key>
+			<dict>
+				<key>CFBundleIconFiles</key>
+				<array>
+					<string>AppIcon-titanium</string>
+				</array>
+			</dict>
 			<key>AppIcon-wine</key>
 			<dict>
 				<key>CFBundleIconFiles</key>
@@ -135,7 +142,7 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.15.17</string>
+	<string>1.15.18</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -148,7 +155,7 @@
 		</dict>
 	</array>
 	<key>CFBundleVersion</key>
-	<string>494</string>
+	<string>495</string>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
 	<key>NSAppTransportSecurity</key>

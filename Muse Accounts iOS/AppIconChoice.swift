@@ -20,6 +20,7 @@ enum AppIconChoice: String, CaseIterable, Identifiable {
     case wine
     case pearl
     case black
+    case titanium
 
     static let storageKey = "muse-accounts:ios:app-icon:v2"
     /// 旧版本把图标色调和内部色调存在一起，升级时按旧值找回最接近的一款。
@@ -45,6 +46,7 @@ enum AppIconChoice: String, CaseIterable, Identifiable {
         case .wine: return "酒红"
         case .pearl: return "珍珠白"
         case .black: return "黑色"
+        case .titanium: return "钛金属"
         }
     }
 
@@ -67,6 +69,7 @@ enum AppIconChoice: String, CaseIterable, Identifiable {
         case .wine: return Color(red: 0.435, green: 0.098, blue: 0.149)
         case .pearl: return Color(red: 0.800, green: 0.788, blue: 0.792)
         case .black: return Color(red: 0.220, green: 0.220, blue: 0.227)
+        case .titanium: return Color(red: 0.560, green: 0.530, blue: 0.520)
         }
     }
 

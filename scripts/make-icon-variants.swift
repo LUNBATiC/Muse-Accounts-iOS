@@ -18,7 +18,7 @@ let bounds = CGRect(x: 0, y: 0, width: side, height: side)
 
 /// 主屏幕、设置和 App Store 列表上真正会画出来的尺寸。图标集里不再放 1024 的原图：
 /// 资源目录里的每张 1024 照片都会被重新编码进 Assets.car，一张就占约 0.9 MB，
-/// 16 款图标就是二十多兆，安装包因此大了一半多。按设备实际尺寸出图后，一张只剩几十 KB。
+/// 17 款图标就是二十多兆，安装包因此大了一半多。按设备实际尺寸出图后，一张只剩几十 KB。
 let iconSizes: [(idiom: String, size: String, scale: String, pixels: Int)] = [
     ("iphone", "20x20", "2x", 40),
     ("iphone", "20x20", "3x", 60),
@@ -279,7 +279,8 @@ let alternates: [(file: String, name: String)] = [
     ("IMG_0997.jpeg", "roseGold"),
     ("IMG_0998.jpeg", "wine"),
     ("IMG_1002.jpeg", "pearl"),
-    ("IMG_1003.jpeg", "black")
+    ("IMG_1003.jpeg", "black"),
+    ("IMG_1062.jpeg", "titanium")
 ]
 
 for icon in alternates {
