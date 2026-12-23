@@ -135,7 +135,7 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.15.6</string>
+	<string>1.15.7</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -148,7 +148,7 @@
 		</dict>
 	</array>
 	<key>CFBundleVersion</key>
-	<string>483</string>
+	<string>484</string>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
 	<key>NSAppTransportSecurity</key>
@@ -161,7 +161,7 @@
 	<key>NSFaceIDUsageDescription</key>
 	<string>用于解锁账号列表，保护账号名称、头像和消息预览。</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>「局域网直传」和「MCP 服务」需要连到同一 Wi-Fi 下的设备；直传用来把备份直接传过去，MCP 服务让外部客户端使用账号、群聊与笔记。</string>
+	<string>「局域网直传」、「实时同步」和「MCP 服务」需要连到同一 Wi-Fi 下的设备；局域网直传用来把备份直接传过去，实时同步用来推动账号资料与设置的变化，MCP 服务让外部客户端使用账号、群聊与笔记。</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Muse 语音通话需要访问麦克风。</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>

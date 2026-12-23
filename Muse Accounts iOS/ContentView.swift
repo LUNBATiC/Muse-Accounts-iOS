@@ -7,6 +7,7 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
 
     @StateObject private var store = ProfileStore()
+    @StateObject private var realtimeSync = RealtimeSyncManager()
     @ObservedObject private var visitedPageStore = VisitedPageStore.shared
     @ObservedObject private var chatHistory = ChatHistoryDatabase.shared
     @StateObject private var backgroundStore = AccountListBackgroundStore.shared
@@ -1044,6 +1045,10 @@ struct ContentView: View {
         .onChange(of: store.contentVersion) { _, _ in
             saveToICloud()
             scheduleUploadToSync()
+            realtimeSync.noteLocalChange()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in
+            realtimeSync.noteLocalChange()
         }
         .onOpenURL { url in
             handleDeepLink(AccountDeepLink.action(for: url))
@@ -1246,6 +1251,11 @@ struct ContentView: View {
 
     private func performLaunchTasks() async {
         Haptics.prepare()
+        realtimeSync.configure(
+            makePayload: { currentSyncPayload() },
+            applyPayload: { payload in applyRealtimePayload(payload) }
+        )
+        realtimeSync.activate()
         // 上次开着 MCP 服务时，启动回到前台就按开关继续监听。
         MCPServer.shared.refreshForForeground()
         RemoteChatBridge.shared.refreshForForeground()
@@ -1321,6 +1331,7 @@ struct ContentView: View {
     private func handleLeavingApp() {
         saveToICloud()
         DirectRefreshCenter.shared.deactivate()
+        realtimeSync.pause()
         // 离开 App 前先停掉 MCP 服务；开关保留着，回来再开。
         MCPServer.shared.stopForLeavingForeground()
         RemoteChatBridge.shared.stopForLeavingForeground()
@@ -1333,6 +1344,7 @@ struct ContentView: View {
     }
 
     private func handleReturningToApp() {
+        realtimeSync.activate()
         if let leftAppAt {
             if Date().timeIntervalSince(leftAppAt) >= autoLockDelay.seconds {
                 isListUnlocked = false
@@ -2222,6 +2234,7 @@ struct ContentView: View {
         .sheet(isPresented: $isShowingSyncSheet) {
             SyncAccountView(
                 profiles: store.profiles,
+                realtimeSync: realtimeSync,
                 onUpload: { await uploadToSync() },
                 onDownload: { await downloadFromSync() }
             )
@@ -5154,6 +5167,24 @@ struct ContentView: View {
             : "已从云端恢复 \(store.profileCount) 个账号"
         syncStatusMessage = message
         return message
+    }
+
+    /// 实时通道收到对端的账号资料和设置：按现有同步范围直接应用，不改 Cookie、密码或登录状态。
+    private func applyRealtimePayload(_ payload: SyncClient.Payload) {
+        guard !store.isLoadDeferred else { return }
+        if SyncScope.isLimited {
+            let remoteIDs = Set(payload.accounts.map(\.id))
+            let localOnly = store.profiles.filter { !remoteIDs.contains($0.id) }
+            store.replaceFromSync(localOnly + payload.accounts)
+        } else {
+            store.replaceFromSync(payload.accounts)
+        }
+        if let settings = payload.settings {
+            applyImportedSettings(settings)
+        }
+        lastSyncTimestamp = Date().timeIntervalSince1970
+        lastKnownProfileCount = store.profileCount
+        syncStatusMessage = "已实时同步 \(syncTimeText())"
     }
 
     /// Replaces the local accounts with the cloud backup after confirmation,

@@ -4,6 +4,7 @@ import SwiftUI
 struct SyncAccountView: View {
     @Environment(\.dismiss) private var dismiss
     let profiles: [MuseProfile]
+    @ObservedObject var realtimeSync: RealtimeSyncManager
     let onUpload: () async -> String
     let onDownload: () async -> String
 
@@ -99,6 +100,23 @@ struct SyncAccountView: View {
                     }
                 } footer: {
                     Text("默认同步全部账号；只勾选几个账号时，其他账号只留在这台手机上，不会上传。")
+                }
+
+                Section {
+                    NavigationLink {
+                        RealtimeSyncView(manager: realtimeSync)
+                    } label: {
+                        HStack {
+                            Label("实时同步", systemImage: "arrow.triangle.2.circlepath")
+                            Spacer()
+                            Text(realtimeSync.summaryText)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                } header: {
+                    Text("实时同步")
+                } footer: {
+                    Text("改完就同步：在同一个 Wi-Fi 下用 WebSocket 长连接把账号资料和设置的变化推到对端；连接失败时回到上面的手动上传和拉取。仍然只传账号资料与设置，不含 Cookie、密码与登录状态。")
                 }
 
                 Section {
