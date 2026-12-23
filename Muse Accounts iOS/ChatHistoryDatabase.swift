@@ -333,6 +333,27 @@ final class ChatHistoryDatabase: ObservableObject {
         return count
     }
 
+    /// 这个账号在本机保存的全部直连对话消息，按会话分组、每条会话里按先后顺序排好，
+    /// 只读不改，供设置页导出用。
+    func allDirectMessages(profileID: UUID) -> [DirectChatMessage] {
+        guard db != nil else { return [] }
+        var messages: [DirectChatMessage] = []
+        prepare("""
+        SELECT id, role, text, status, error_message, payload, seq
+        FROM direct_messages
+        WHERE profile_id = ?
+        ORDER BY thread_key ASC, seq ASC
+        """) { statement in
+            bindText(statement, 1, profileID.uuidString)
+            while step(statement) {
+                if let message = directMessage(from: statement) {
+                    messages.append(message)
+                }
+            }
+        }
+        return messages
+    }
+
     /// 只删掉这个账号这一条会话在本机保存的消息，返回删掉的条数；
     /// 其他账号、其他会话和已经保存的附件文件都不动。
     @discardableResult

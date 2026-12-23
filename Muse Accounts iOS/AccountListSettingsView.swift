@@ -79,6 +79,9 @@ struct AccountListSettingsView: View {
     @State private var openedRecordsExportDocument = VisitedPagesTextDocument()
     @State private var openedRecordsExportFilename = "Muse-Accounts-全部账号打开记录"
     @State private var isExportingOpenedRecords = false
+    @State private var directChatExportDocument = VisitedPagesTextDocument()
+    @State private var directChatExportFilename = "Muse-Accounts-全部账号直连对话"
+    @State private var isExportingDirectChat = false
     @State private var openedRecordsAlertMessage = ""
     @State private var isShowingOpenedRecordsAlert = false
     @State private var isShowingClearAllNotesConfirmation = false
@@ -317,6 +320,32 @@ struct AccountListSettingsView: View {
             return "\(profile.name)｜\(openedState)｜\(openedAt)"
         }
         .joined(separator: "\n")
+    }
+
+    /// Accounts that currently have local direct-chat messages, in list order.
+    private var accountsWithDirectChat: [MuseProfile] {
+        accountProfiles.filter { chatHistory.hasDirectMessages(profileID: $0.id) }
+    }
+
+    /// Every account's local direct-chat messages, one block per account: the
+    /// account name first, then one line per message giving the sender and the
+    /// message text in order. Line breaks inside a message are flattened, empty
+    /// replies are left out, and accounts with no saved messages are skipped.
+    private var allDirectChatText: String {
+        accountsWithDirectChat.compactMap { profile -> String? in
+            let lines = chatHistory.allDirectMessages(profileID: profile.id).compactMap { message -> String? in
+                let text = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !text.isEmpty else { return nil }
+                let flattened = text
+                    .replacingOccurrences(of: "\r\n", with: " ")
+                    .replacingOccurrences(of: "\r", with: " ")
+                    .replacingOccurrences(of: "\n", with: " ")
+                return "\(message.role == .user ? "我" : "对方")：\(flattened)"
+            }
+            guard !lines.isEmpty else { return nil }
+            return ([profile.name] + lines).joined(separator: "\n")
+        }
+        .joined(separator: "\n\n")
     }
 
     /// How many sites the saved accounts are spread across, and the sites that
@@ -962,6 +991,12 @@ struct AccountListSettingsView: View {
             } message: {
                 Text(openedRecordsAlertMessage)
             }
+            .fileExporter(
+                isPresented: $isExportingDirectChat,
+                document: directChatExportDocument,
+                contentType: .plainText,
+                defaultFilename: directChatExportFilename
+            ) { _ in }
     }
 
     /// Reads "账号名｜备注" lines from the chosen text file, shows how many lines
@@ -1169,6 +1204,15 @@ struct AccountListSettingsView: View {
             } label: {
                 Label("保留条数", systemImage: "bubble.left.and.bubble.right")
             }
+            Button {
+                Haptics.buttonTap()
+                directChatExportDocument = VisitedPagesTextDocument(text: allDirectChatText)
+                directChatExportFilename = "Muse-Accounts-全部账号直连对话"
+                isExportingDirectChat = true
+            } label: {
+                Label("导出全部账号直连对话", systemImage: "square.and.arrow.up")
+            }
+            .disabled(accountsWithDirectChat.isEmpty)
             Button(role: .destructive) {
                 isShowingClearDirectChatConfirmation = true
             } label: {
