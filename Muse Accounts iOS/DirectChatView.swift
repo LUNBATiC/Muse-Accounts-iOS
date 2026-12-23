@@ -145,6 +145,25 @@ final class DirectAutoApproveSettings: ObservableObject {
     }
 }
 
+/// 一条消息引用到的上一条消息：只带发送方和引用文字，不改被引用消息本身。
+struct DirectChatQuote: Equatable {
+    let role: DirectChatRole
+    let text: String
+
+    init(role: DirectChatRole, text: String) {
+        self.role = role
+        self.text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var senderTitle: String {
+        role == .user ? "我" : "对方"
+    }
+
+    var isEmpty: Bool {
+        text.isEmpty
+    }
+}
+
 struct DirectChatMessage: Identifiable, Equatable {
     let id: UUID
     let role: DirectChatRole
@@ -153,6 +172,8 @@ struct DirectChatMessage: Identifiable, Equatable {
     var errorMessage: String?
     var approvals: [DirectChatApproval]
     var media: [MuseChatMediaItem]
+    /// 这条消息引用到的上一条消息；引用为空时不保存也不显示。
+    var quote: DirectChatQuote?
 
     init(
         id: UUID = UUID(),
@@ -161,7 +182,8 @@ struct DirectChatMessage: Identifiable, Equatable {
         status: DirectChatStatus,
         errorMessage: String? = nil,
         approvals: [DirectChatApproval] = [],
-        media: [MuseChatMediaItem] = []
+        media: [MuseChatMediaItem] = [],
+        quote: DirectChatQuote? = nil
     ) {
         self.id = id
         self.role = role
@@ -170,6 +192,7 @@ struct DirectChatMessage: Identifiable, Equatable {
         self.errorMessage = errorMessage
         self.approvals = approvals
         self.media = media
+        self.quote = quote?.isEmpty == false ? quote : nil
     }
 }
 
@@ -640,7 +663,11 @@ final class DirectChatSession: ObservableObject {
         )
     }
 
-    func send(_ text: String, attachments: [MuseChatMediaItem] = []) {
+    func send(
+        _ text: String,
+        attachments: [MuseChatMediaItem] = [],
+        quote: DirectChatQuote? = nil
+    ) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard (!trimmed.isEmpty || !attachments.isEmpty), !isSending else { return }
 
@@ -656,7 +683,8 @@ final class DirectChatSession: ObservableObject {
                 role: .user,
                 text: trimmed,
                 status: .done,
-                media: outgoing
+                media: outgoing,
+                quote: quote
             )
         )
         messages.append(DirectChatMessage(id: assistantID, role: .assistant, text: "", status: .sending))
@@ -1748,6 +1776,7 @@ struct DirectChatView: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var autoApprove = DirectAutoApproveSettings.shared
     @State private var draft = ""
+    @State private var quotedMessage: DirectChatQuote?
     @State private var pendingAttachments: [MuseChatMediaItem] = []
     @State private var pendingAttachmentExtractions: [String: AttachmentTextExtractor.Outcome] = [:]
     @State private var pickedPhotos: [PhotosPickerItem] = []
@@ -1782,6 +1811,11 @@ struct DirectChatView: View {
         session.isSending
             || !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             || !pendingAttachments.isEmpty
+    }
+
+    private var activeQuote: DirectChatQuote? {
+        guard let quotedMessage, !quotedMessage.isEmpty else { return nil }
+        return quotedMessage
     }
 
     var body: some View {
@@ -1937,6 +1971,11 @@ struct DirectChatView: View {
                 // 搜索文字清空后筛选跟着收起，下次搜索从「全部」开始。
                 if newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     searchSender = .all
+                }
+            }
+            .onChange(of: session.messages.isEmpty) { _, isEmpty in
+                if isEmpty {
+                    quotedMessage = nil
                 }
             }
             .photosPicker(
@@ -2450,6 +2489,9 @@ struct DirectChatView: View {
             HStack {
                 Spacer(minLength: 48)
                 VStack(alignment: .trailing, spacing: 8) {
+                    if let quote = message.quote, !quote.isEmpty {
+                        quotedMessageBlock(quote, outgoing: true)
+                    }
                     if !message.media.isEmpty {
                         mediaGallery(message.media, outgoing: true)
                     }
@@ -2467,6 +2509,10 @@ struct DirectChatView: View {
                     AppTint.activeColor.opacity(0.28),
                     in: RoundedRectangle(cornerRadius: 16, style: .continuous)
                 )
+                .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .contextMenu {
+                    messageQuoteMenu(message)
+                }
             }
         } else {
             VStack(alignment: .leading, spacing: 6) {
@@ -2563,7 +2609,45 @@ struct DirectChatView: View {
             .padding(.vertical, 9)
             .frame(maxWidth: .infinity, alignment: .leading)
             .flatCardBackground(cornerRadius: 18)
+            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .contextMenu {
+                messageQuoteMenu(message)
+            }
         }
+    }
+
+    @ViewBuilder
+    private func messageQuoteMenu(_ message: DirectChatMessage) -> some View {
+        let quote = DirectChatQuote(role: message.role, text: message.text)
+        Button {
+            Haptics.buttonTap()
+            quotedMessage = quote
+            isComposerFocused = true
+        } label: {
+            Label("引用", systemImage: "arrowshape.turn.up.left")
+        }
+        .disabled(quote.isEmpty)
+    }
+
+    private func quotedMessageBlock(_ quote: DirectChatQuote, outgoing: Bool) -> some View {
+        VStack(alignment: outgoing ? .trailing : .leading, spacing: 2) {
+            Text("引用 \(quote.senderTitle)")
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(.secondary)
+            Text(quote.text)
+                .font(.caption)
+                .foregroundStyle(.primary)
+                .lineLimit(3)
+                .multilineTextAlignment(outgoing ? .trailing : .leading)
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 6)
+        .background(
+            Color.white.opacity(0.10),
+            in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+        )
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("引用 \(quote.senderTitle)：\(quote.text)")
     }
 
     private var cueAgentMenu: some View {
@@ -3047,6 +3131,9 @@ struct DirectChatView: View {
             if !pendingAttachments.isEmpty {
                 pendingAttachmentsBar
             }
+            if let quote = activeQuote {
+                quoteBar(quote)
+            }
             HStack(alignment: .bottom, spacing: 8) {
                 attachmentMenu
                 TextField("发消息…", text: $draft, axis: .vertical)
@@ -3067,10 +3154,12 @@ struct DirectChatView: View {
                     } else {
                         let text = draft
                         let attachments = pendingAttachments
+                        let quote = activeQuote
                         draft = ""
                         pendingAttachments = []
                         pendingAttachmentExtractions = [:]
-                        session.send(text, attachments: attachments)
+                        quotedMessage = nil
+                        session.send(text, attachments: attachments, quote: quote)
                     }
                 } label: {
                     Image(systemName: session.isSending ? "stop.circle.fill" : "arrow.up.circle.fill")
@@ -3088,6 +3177,43 @@ struct DirectChatView: View {
             .padding(.vertical, 8)
         }
         .background(.ultraThinMaterial)
+    }
+
+    private func quoteBar(_ quote: DirectChatQuote) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "quote.opening")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("引用 \(quote.senderTitle)")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Text(quote.text)
+                    .font(.footnote)
+                    .foregroundStyle(.primary)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+            }
+            Spacer(minLength: 0)
+            Button {
+                Haptics.buttonTap()
+                quotedMessage = nil
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("取消引用")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(
+            Color.white.opacity(0.08),
+            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+        )
+        .padding(.horizontal, 12)
+        .padding(.top, 8)
     }
 
     private var attachmentMenu: some View {

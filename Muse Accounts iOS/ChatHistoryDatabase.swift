@@ -537,7 +537,8 @@ final class ChatHistoryDatabase: ObservableObject {
             for message in messages {
                 let payload = directPayloadJSON(
                     approvals: message.approvals,
-                    media: message.media
+                    media: message.media,
+                    quote: message.quote
                 )
                 prepare(sql) { statement in
                     bindText(statement, 1, message.id.uuidString)
@@ -582,10 +583,12 @@ final class ChatHistoryDatabase: ObservableObject {
         let payloadText = columnText(statement, 5) ?? "{}"
         var approvals: [DirectChatApproval] = []
         var media: [MuseChatMediaItem] = []
+        var quote: DirectChatQuote?
         if let data = payloadText.data(using: .utf8),
            let payload = try? JSONDecoder().decode(DirectPayload.self, from: data) {
             approvals = payload.approvals.map(\.model)
             media = payload.media.map(\.model)
+            quote = payload.quote?.model
         }
         if status == .unconfirmed {
             // 上次卡在等待批准时中断的，重新打开后已经没法再点这张卡片了。
@@ -607,7 +610,8 @@ final class ChatHistoryDatabase: ObservableObject {
             status: status,
             errorMessage: errorMessage,
             approvals: approvals,
-            media: media
+            media: media,
+            quote: quote
         )
     }
 
@@ -651,11 +655,13 @@ final class ChatHistoryDatabase: ObservableObject {
 
     private func directPayloadJSON(
         approvals: [DirectChatApproval],
-        media: [MuseChatMediaItem]
+        media: [MuseChatMediaItem],
+        quote: DirectChatQuote?
     ) -> String {
         let payload = DirectPayload(
             approvals: approvals.map { StoredApproval($0) },
-            media: media.map { StoredMedia($0) }
+            media: media.map { StoredMedia($0) },
+            quote: quote.map { StoredQuote($0) }
         )
         guard let data = try? JSONEncoder().encode(payload),
               let text = String(data: data, encoding: .utf8) else {
@@ -1010,24 +1016,51 @@ final class ChatHistoryDatabase: ObservableObject {
 
 // MARK: - 存在 payload 里的审批卡片与附件
 
+private struct StoredQuote: Codable, Equatable {
+    var role: String
+    var text: String
+
+    init(_ quote: DirectChatQuote) {
+        self.role = quote.role == .user ? "user" : "assistant"
+        self.text = quote.text
+    }
+
+    var model: DirectChatQuote? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        return DirectChatQuote(
+            role: role == "user" ? .user : .assistant,
+            text: trimmed
+        )
+    }
+}
+
 private struct DirectPayload: Codable {
     var approvals: [StoredApproval]
     var media: [StoredMedia]
+    var quote: StoredQuote?
 
-    init(approvals: [StoredApproval] = [], media: [StoredMedia] = []) {
+    init(
+        approvals: [StoredApproval] = [],
+        media: [StoredMedia] = [],
+        quote: StoredQuote? = nil
+    ) {
         self.approvals = approvals
         self.media = media
+        self.quote = quote
     }
 
     private enum CodingKeys: String, CodingKey {
         case approvals
         case media
+        case quote
     }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         approvals = try container.decodeIfPresent([StoredApproval].self, forKey: .approvals) ?? []
         media = try container.decodeIfPresent([StoredMedia].self, forKey: .media) ?? []
+        quote = try container.decodeIfPresent(StoredQuote.self, forKey: .quote)
     }
 }
 
