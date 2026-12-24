@@ -6,6 +6,8 @@
 	<array>
 		<string>com.lunbatic.MuseTurbo.refresh</string>
 	</array>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>zh-Hans</string>
 	<key>CFBundleDisplayName</key>
 	<string>Turbo</string>
 	<key>CFBundleExecutable</key>
@@ -137,12 +139,17 @@
 	</dict>
 	<key>CFBundleIdentifier</key>
 	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>zh-Hans</string>
+		<string>en</string>
+	</array>
 	<key>CFBundleName</key>
 	<string>$(PRODUCT_NAME)</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.15.22</string>
+	<string>1.15.23</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -155,7 +162,7 @@
 		</dict>
 	</array>
 	<key>CFBundleVersion</key>
-	<string>499</string>
+	<string>500</string>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
 	<key>NSAppTransportSecurity</key>
