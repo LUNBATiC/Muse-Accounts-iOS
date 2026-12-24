@@ -1,7 +1,7 @@
 import Foundation
 
 /// Cue / Manus 的一个官方 Agent 或本地保存的自定义角色。
-struct CueAgentProfile: Codable, Equatable, Identifiable {
+struct CueAgentProfile: Codable, Equatable, Identifiable, Sendable {
     let agentUID: String
     var sessionUID: String
     var name: String

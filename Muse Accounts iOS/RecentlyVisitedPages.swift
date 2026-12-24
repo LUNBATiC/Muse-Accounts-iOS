@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 
 /// One page an account has visited, kept so it can be reopened without typing
 /// its address again.
-struct VisitedPage: Identifiable, Codable, Equatable {
+struct VisitedPage: Identifiable, Codable, Equatable, Sendable {
     let id: UUID
     let address: String
     var title: String?
@@ -41,7 +41,15 @@ final class VisitedPageStore: ObservableObject {
             .appendingPathComponent("visited-pages.json")
     }()
 
-    @Published private var pages: [String: [VisitedPage]]
+    @Published private var pages: [String: [VisitedPage]] {
+        didSet { revision &+= 1 }
+    }
+    /// 每次保存的页面有增删改都会加一，筛选后的账号列表缓存据此判断是否重算。
+    private(set) var revision = 0
+    private let saveQueue = DispatchQueue(
+        label: "com.lunbatic.muse-accounts.visited-pages-persistence",
+        qos: .utility
+    )
     /// True when the saved file exists but could not be read yet, usually because
     /// the device is still locked after an update. Nothing is written over it
     /// until it can be read.
@@ -75,8 +83,7 @@ final class VisitedPageStore: ObservableObject {
         }
         pages = stored
         if migrated {
-            save()
-            UserDefaults.standard.removeObject(forKey: storageKey)
+            save(removingLegacy: true)
         }
     }
 
@@ -304,16 +311,25 @@ final class VisitedPageStore: ObservableObject {
         save()
     }
 
-    private func save() {
+    private func save(removingLegacy: Bool = false) {
         guard !isLoadDeferred else { return }
-        let trimmed = Self.trimmed(pages, to: globalLimit)
-        guard let data = try? JSONEncoder().encode(trimmed) else { return }
-        let directory = Self.storageURL.deletingLastPathComponent()
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try? data.write(
-            to: Self.storageURL,
-            options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
-        )
+        let snapshot = pages
+        let maxPages = globalLimit
+        let legacyKey = storageKey
+        // 编码和写盘放后台，网页导航回来时不再卡在主线程上。
+        saveQueue.async {
+            let trimmed = Self.trimmed(snapshot, to: maxPages)
+            guard let data = try? JSONEncoder().encode(trimmed) else { return }
+            let directory = Self.storageURL.deletingLastPathComponent()
+            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try? data.write(
+                to: Self.storageURL,
+                options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
+            )
+            if removingLegacy {
+                UserDefaults.standard.removeObject(forKey: legacyKey)
+            }
+        }
     }
 
     /// Drops the oldest saved pages once the whole list is over its cap.

@@ -379,6 +379,15 @@ final class MusePagePool {
         }
     }
 
+    /// App 进入后台时放掉不在屏幕上、也没被群聊用着的页面，降低被系统回收的风险；
+    /// 正在看的页面和群聊钉住的页面保持不动。
+    func evictIdlePages() {
+        for profileID in Array(pages.keys)
+        where profileID != activeProfileID && !pinnedIDs.contains(profileID) {
+            evict(profileID)
+        }
+    }
+
     /// 代理池里的节点变了：把这个池正在用的账号页面换掉，下次打开按新节点重新加载。
     func evictPages(usingProxyPool poolID: UUID) {
         let ids = pages.keys.filter { profileID in

@@ -4,7 +4,11 @@ import WebKit
 
 @MainActor
 final class ProfileStore: ObservableObject {
-    @Published private(set) var profiles: [MuseProfile] = []
+    @Published private(set) var profiles: [MuseProfile] = [] {
+        didSet { profilesRevision &+= 1 }
+    }
+    /// 每次账号资料变化都会加一，筛选后的列表缓存用它判断是否需要重算。
+    private(set) var profilesRevision = 0
     /// Changes only when something other than a cached message preview changes,
     /// so a streaming reply no longer triggers a cloud upload for every message.
     @Published private(set) var contentVersion = 0
@@ -30,6 +34,8 @@ final class ProfileStore: ObservableObject {
         qos: .utility
     )
     private var pendingPreviewSave: Task<Void, Never>?
+    private var pendingSaveTask: Task<Void, Never>?
+    private var hasPendingSave = false
 
     init() {
         loadProfiles()
@@ -667,11 +673,22 @@ final class ProfileStore: ObservableObject {
 
     /// 后台刷新跑完、App 可能马上被系统挂起时，把还在等待的预览更新立刻写进文件。
     func flushPendingPreviewSave() {
-        guard let pending = pendingPreviewSave else { return }
-        pendingPreviewSave = nil
-        guard !pending.isCancelled else { return }
-        pending.cancel()
-        saveProfiles(countsAsContentChange: false)
+        if let pending = pendingPreviewSave {
+            pendingPreviewSave = nil
+            if !pending.isCancelled {
+                pending.cancel()
+                saveProfiles(countsAsContentChange: false)
+            }
+        }
+        flushPendingSaves()
+    }
+
+    /// 把还没写盘的账号列表立刻交给后台写入；短时间内的连续改动会先合并，避免一次写很多遍。
+    func flushPendingSaves() {
+        pendingSaveTask?.cancel()
+        pendingSaveTask = nil
+        guard hasPendingSave, !isLoadDeferred else { return }
+        enqueueProfilesWrite()
     }
 
     func toggleMessagePreviewHidden(_ id: UUID) {
@@ -918,6 +935,20 @@ final class ProfileStore: ObservableObject {
             contentVersion += 1
         }
         writeAvatarFiles()
+        hasPendingSave = true
+        // 批量操作或连续读回用量时，把 200 毫秒内的多次改动合并成一次编码和写盘。
+        pendingSaveTask?.cancel()
+        pendingSaveTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(200))
+            guard !Task.isCancelled, let self else { return }
+            self.pendingSaveTask = nil
+            self.enqueueProfilesWrite()
+        }
+    }
+
+    /// 编码和写盘都在后台线程，主线程只交出一份不含头像的账号列表快照。
+    private func enqueueProfilesWrite() {
+        hasPendingSave = false
         // Avatars live in their own files now; the list file only keeps the rest.
         let withoutAvatars = profiles.map { profile -> MuseProfile in
             var copy = profile
@@ -989,13 +1020,19 @@ final class ProfileStore: ObservableObject {
 
     /// Reads avatars back from their own files, including for profiles saved by
     /// older versions that still carried the image inside the list JSON.
+    /// 在同步、编辑和备份读取账号前补齐头像，只发布一次列表更新。
     private func loadAvatarFiles() {
-        for index in profiles.indices where profiles[index].avatarData == nil {
-            if let data = try? Data(contentsOf: avatarFileURL(for: profiles[index].id)), !data.isEmpty {
-                profiles[index].avatarData = data
-                writtenAvatarData[profiles[index].id] = AvatarSignature(data)
+        var loaded = profiles
+        var changed = false
+        for index in loaded.indices where loaded[index].avatarData == nil {
+            let id = loaded[index].id
+            if let data = try? Data(contentsOf: avatarFileURL(for: id), options: .mappedIfSafe), !data.isEmpty {
+                loaded[index].avatarData = data
+                writtenAvatarData[id] = AvatarSignature(data)
+                changed = true
             }
         }
+        if changed { profiles = loaded }
     }
 
     private func persist(_ data: Data, removingLegacyPreferences: Bool = false) {

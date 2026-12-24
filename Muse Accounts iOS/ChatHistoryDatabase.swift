@@ -3,6 +3,14 @@ import CryptoKit
 import Foundation
 import SQLite3
 
+extension Notification.Name {
+    /// 某个账号在本机从「没有直连对话记录」变成「有」或反过来时发出，
+    /// 让账号列表刷新，不必为每条流式消息的存储都把整页重算一遍。
+    static let directChatPresenceChanged = Notification.Name(
+        "muse-accounts:ios:direct-chat-presence-changed"
+    )
+}
+
 /// 直连会话读到的一页本地记录：消息按时间从旧到新，可以再往前翻。
 struct DirectHistoryPage {
     let messages: [DirectChatMessage]
@@ -370,6 +378,7 @@ final class ChatHistoryDatabase: ObservableObject {
         let removed = Int(sqlite3_changes(db))
         if removed > 0 {
             objectWillChange.send()
+            notifyDirectPresenceChanged()
         }
         return removed
     }
@@ -410,6 +419,7 @@ final class ChatHistoryDatabase: ObservableObject {
         let removed = Int(sqlite3_changes(db))
         if removed > 0 {
             objectWillChange.send()
+            notifyDirectPresenceChanged()
         }
         return removed
     }
@@ -425,6 +435,7 @@ final class ChatHistoryDatabase: ObservableObject {
         let removed = Int(sqlite3_changes(db))
         if removed > 0 {
             objectWillChange.send()
+            notifyDirectPresenceChanged()
         }
         return removed
     }
@@ -509,6 +520,7 @@ final class ChatHistoryDatabase: ObservableObject {
         threadKey: String
     ) {
         guard db != nil, !messages.isEmpty else { return }
+        let hadDirectMessages = hasDirectMessages(profileID: profileID)
         let sql = """
         INSERT INTO direct_messages
             (id, profile_id, thread_key, role, text, status, error_message,
@@ -568,7 +580,15 @@ final class ChatHistoryDatabase: ObservableObject {
         }
         if changed > 0 {
             objectWillChange.send()
+            if !hadDirectMessages {
+                notifyDirectPresenceChanged()
+            }
         }
+    }
+
+    /// 账号列表只关心「有没有直连对话记录」，流式消息的增改不必让整个列表重算。
+    private func notifyDirectPresenceChanged() {
+        NotificationCenter.default.post(name: .directChatPresenceChanged, object: nil)
     }
 
     private func directMessage(from statement: OpaquePointer) -> DirectChatMessage? {

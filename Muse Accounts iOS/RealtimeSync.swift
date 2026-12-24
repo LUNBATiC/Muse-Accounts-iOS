@@ -693,7 +693,7 @@ final class RealtimeSyncManager: ObservableObject {
         pushTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(1200))
             guard !Task.isCancelled, let self else { return }
-            self.pushCurrentPayload()
+            await self.pushCurrentPayload()
         }
     }
 
@@ -869,12 +869,16 @@ final class RealtimeSyncManager: ObservableObject {
         }
     }
 
-    private func pushCurrentPayload() {
+    private func pushCurrentPayload() async {
         guard isEnabled || isHosting else { return }
-        guard let makePayload,
-              let data = RealtimeSyncCodec.payloadData(makePayload()) else {
-            return
-        }
+        guard let makePayload else { return }
+        let payload = makePayload()
+        // 整份账号资料和设置可能有几百条，编码放到后台线程，避免改完设置后卡一下。
+        let data = await Task.detached(priority: .utility) {
+            RealtimeSyncCodec.payloadData(payload)
+        }.value
+        guard !Task.isCancelled else { return }
+        guard let data else { return }
         if data == lastSyncedData {
             pendingData = nil
             return

@@ -1,6 +1,6 @@
 import Foundation
 
-struct MuseProfile: Identifiable, Codable, Equatable {
+struct MuseProfile: Identifiable, Codable, Equatable, Sendable {
     let id: UUID
     var name: String
     var note: String

@@ -3,14 +3,55 @@ import UIKit
 import UniformTypeIdentifiers
 import Network
 
+/// 记住上一次筛选、排序后的账号列表，输入条件没变时直接复用。
+private final class VisibleProfilesMemo {
+    var key: VisibleProfilesKey?
+    var profiles: [MuseProfile] = []
+}
+
+/// 影响账号列表筛选与排序的全部输入；任何一项变了才重新算一遍。
+private struct VisibleProfilesKey: Equatable {
+    let profilesRevision: Int
+    let profileCount: Int
+    let selectedGroup: String
+    let archivedFilter: String
+    let favoriteFilter: String
+    let pinnedFilter: String
+    let previewFilter: String
+    let areMessagePreviewsRevealed: Bool
+    let selectedSiteHost: String
+    let visitedSiteHost: String
+    let visitedPagesRevision: Int
+    let lastOpenedFilter: String
+    let lastVisitedFilter: String
+    let visitedPagesFilter: String
+    let openedFilter: String
+    let noteFilter: ProfileNoteFilter
+    let quotaFilter: ProfileQuotaFilter
+    let quotaRangeFilter: ProfileQuotaRangeFilter
+    let quotaUpdatedFilter: ProfileQuotaUpdatedFilter
+    let noteTemplateFilter: NoteTemplateFilter
+    let noteTemplateTexts: [String]
+    let directChatFilter: ProfileDirectChatFilter
+    let directChatPresenceRevision: Int
+    let needsReLoginOnly: Bool
+    let newMessagesOnly: Bool
+    let inboxSeenTimestamp: Double
+    let searchText: String
+    let sortOrder: String
+    let reverseSort: Bool
+    let minuteBucket: Int
+}
+
 struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
 
     @StateObject private var store = ProfileStore()
     @StateObject private var realtimeSync = RealtimeSyncManager()
     @ObservedObject private var visitedPageStore = VisitedPageStore.shared
-    @ObservedObject private var chatHistory = ChatHistoryDatabase.shared
     @StateObject private var backgroundStore = AccountListBackgroundStore.shared
+    @State private var directChatPresenceRevision = 0
+    @State private var visibleProfilesMemo = VisibleProfilesMemo()
     @State private var navigationPath: [UUID] = []
     @State private var pendingVisitedAddress: PendingVisitedAddress?
     @AppStorage("muse-accounts:ios:selected-workspace:v1") private var storedSelectedGroup = ""
@@ -137,6 +178,7 @@ struct ContentView: View {
     @State private var isShowingSyncSheet = false
     @State private var isShowingProfileOptions = false
     @State private var syncStatusMessage = ""
+    @State private var cloudBackupTask: Task<Void, Never>?
     @State private var syncUploadTask: Task<Void, Never>?
     @State private var syncRetryPending = false
     @State private var syncTokenReminderShown = false
@@ -211,9 +253,13 @@ struct ContentView: View {
 
     /// Cached previews that arrived after the last time the messages page was left.
     private func isNewMessage(_ profile: MuseProfile) -> Bool {
+        isNewMessage(profile, seenAt: inboxSeenDate)
+    }
+
+    private func isNewMessage(_ profile: MuseProfile, seenAt: Date) -> Bool {
         guard profile.latestMessagePreview != nil, !profile.isMessagePreviewHidden else { return false }
         guard let updatedAt = profile.latestMessagePreviewUpdatedAt else { return false }
-        return updatedAt > inboxSeenDate
+        return updatedAt > seenAt
     }
 
     private var newMessageAccountCount: Int {
@@ -343,9 +389,13 @@ struct ContentView: View {
         }.count
     }
 
-    private func matchesVisitedPageSiteFilter(_ profile: MuseProfile) -> Bool {
-        guard let host = activeVisitedPageSiteHost else { return true }
-        return visitedPageStore.pages(for: profile.id).contains { $0.host == host }
+    private func matchesVisitedPageSiteFilter(
+        _ profile: MuseProfile,
+        host: String?,
+        store: VisitedPageStore
+    ) -> Bool {
+        guard let host else { return true }
+        return store.pages(for: profile.id).contains { $0.host == host }
     }
 
     private var favoriteFilter: ProfileFavoriteFilter {
@@ -373,17 +423,23 @@ struct ContentView: View {
     }
 
     /// Matches accounts by when they last saved a visited page.
-    private func matchesLastVisitedFilter(_ profile: MuseProfile) -> Bool {
-        let newest = VisitedPageStore.shared.newestVisitedAt(for: profile.id)
-        switch lastVisitedFilter {
+    private func matchesLastVisitedFilter(
+        _ profile: MuseProfile,
+        filter: ProfileLastVisitedFilter,
+        store: VisitedPageStore,
+        now: Date
+    ) -> Bool {
+        guard filter != .all else { return true }
+        let newest = store.newestVisitedAt(for: profile.id)
+        switch filter {
         case .all:
             return true
         case .last7Days:
             guard let newest else { return false }
-            return newest >= Date().addingTimeInterval(-7 * 24 * 60 * 60)
+            return newest >= now.addingTimeInterval(-7 * 24 * 60 * 60)
         case .last30Days:
             guard let newest else { return false }
-            return newest >= Date().addingTimeInterval(-30 * 24 * 60 * 60)
+            return newest >= now.addingTimeInterval(-30 * 24 * 60 * 60)
         case .neverVisited:
             return newest == nil
         }
@@ -393,8 +449,8 @@ struct ContentView: View {
         !profile.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    private func matchesNoteFilter(_ profile: MuseProfile) -> Bool {
-        switch noteFilter {
+    private func matchesNoteFilter(_ profile: MuseProfile, filter: ProfileNoteFilter) -> Bool {
+        switch filter {
         case .all:
             return true
         case .withNote:
@@ -410,8 +466,8 @@ struct ContentView: View {
         return !quota.isEmpty
     }
 
-    private func matchesQuotaFilter(_ profile: MuseProfile) -> Bool {
-        switch quotaFilter {
+    private func matchesQuotaFilter(_ profile: MuseProfile, filter: ProfileQuotaFilter) -> Bool {
+        switch filter {
         case .all:
             return true
         case .withQuota:
@@ -423,10 +479,13 @@ struct ContentView: View {
 
     /// Matches accounts by the percentage saved in their quota line. Accounts
     /// without a saved quota percentage only pass 全部.
-    private func matchesQuotaRangeFilter(_ profile: MuseProfile) -> Bool {
-        guard quotaRangeFilter != .all else { return true }
+    private func matchesQuotaRangeFilter(
+        _ profile: MuseProfile,
+        filter: ProfileQuotaRangeFilter
+    ) -> Bool {
+        guard filter != .all else { return true }
         guard let percent = profile.quotaPercent else { return false }
-        switch quotaRangeFilter {
+        switch filter {
         case .all:
             return true
         case .below20:
@@ -442,21 +501,25 @@ struct ContentView: View {
 
     /// Matches accounts by when their saved quota line was last read or
     /// refreshed. Accounts without a saved quota record only pass 全部.
-    private func matchesQuotaUpdatedFilter(_ profile: MuseProfile) -> Bool {
-        guard quotaUpdatedFilter != .all else { return true }
+    private func matchesQuotaUpdatedFilter(
+        _ profile: MuseProfile,
+        filter: ProfileQuotaUpdatedFilter,
+        now: Date
+    ) -> Bool {
+        guard filter != .all else { return true }
         guard hasSavedQuota(profile) else { return false }
-        switch quotaUpdatedFilter {
+        switch filter {
         case .all:
             return true
         case .today:
             guard let updatedAt = profile.quotaUpdatedAt else { return false }
-            return Calendar.current.isDateInToday(updatedAt)
+            return Calendar.current.isDate(updatedAt, inSameDayAs: now)
         case .last7Days:
             guard let updatedAt = profile.quotaUpdatedAt else { return false }
-            return updatedAt >= Date().addingTimeInterval(-7 * 24 * 60 * 60)
+            return updatedAt >= now.addingTimeInterval(-7 * 24 * 60 * 60)
         case .last30Days:
             guard let updatedAt = profile.quotaUpdatedAt else { return false }
-            return updatedAt >= Date().addingTimeInterval(-30 * 24 * 60 * 60)
+            return updatedAt >= now.addingTimeInterval(-30 * 24 * 60 * 60)
         case .neverUpdated:
             return profile.quotaUpdatedAt == nil
         }
@@ -467,14 +530,18 @@ struct ContentView: View {
     }
 
     /// Groups accounts by whether their saved note equals one of the templates.
-    private func matchesNoteTemplateFilter(_ profile: MuseProfile) -> Bool {
-        switch noteTemplateFilter {
+    private func matchesNoteTemplateFilter(
+        _ profile: MuseProfile,
+        filter: NoteTemplateFilter,
+        noteTexts: Set<String>
+    ) -> Bool {
+        switch filter {
         case .all:
             return true
         case .template(let text):
             return noteText(of: profile) == text
         case .other:
-            return matchesOtherNoteTemplate(profile)
+            return !noteTexts.contains(noteText(of: profile))
         }
     }
 
@@ -503,20 +570,24 @@ struct ContentView: View {
         !VisitedPageStore.shared.pages(for: profile.id).isEmpty
     }
 
-    private func matchesVisitedPagesFilter(_ profile: MuseProfile) -> Bool {
-        switch visitedPagesFilter {
+    private func matchesVisitedPagesFilter(
+        _ profile: MuseProfile,
+        filter: ProfileVisitedPagesFilter,
+        store: VisitedPageStore
+    ) -> Bool {
+        switch filter {
         case .all:
             return true
         case .withVisitedPages:
-            return hasSavedVisitedPages(profile)
+            return !store.pages(for: profile.id).isEmpty
         case .withoutVisitedPages:
-            return !hasSavedVisitedPages(profile)
+            return store.pages(for: profile.id).isEmpty
         }
     }
 
     /// True when the account holds at least one local direct chat message.
     private func hasSavedDirectChat(_ profile: MuseProfile) -> Bool {
-        chatHistory.hasDirectMessages(profileID: profile.id)
+        ChatHistoryDatabase.shared.hasDirectMessages(profileID: profile.id)
     }
 
     /// How many saved accounts hold a local direct chat record.
@@ -529,27 +600,35 @@ struct ContentView: View {
         store.profiles.filter { !hasSavedDirectChat($0) }.count
     }
 
-    private func matchesDirectChatFilter(_ profile: MuseProfile) -> Bool {
-        switch directChatFilter {
+    private func matchesDirectChatFilter(
+        _ profile: MuseProfile,
+        filter: ProfileDirectChatFilter,
+        history: ChatHistoryDatabase
+    ) -> Bool {
+        switch filter {
         case .all:
             return true
         case .withDirectChat:
-            return hasSavedDirectChat(profile)
+            return history.hasDirectMessages(profileID: profile.id)
         case .withoutDirectChat:
-            return !hasSavedDirectChat(profile)
+            return !history.hasDirectMessages(profileID: profile.id)
         }
     }
 
-    private func matchesLastOpenedFilter(_ profile: MuseProfile) -> Bool {
-        switch lastOpenedFilter {
+    private func matchesLastOpenedFilter(
+        _ profile: MuseProfile,
+        filter: ProfileLastOpenedFilter,
+        now: Date
+    ) -> Bool {
+        switch filter {
         case .all:
             return true
         case .last7Days:
             guard let lastOpenedAt = profile.lastOpenedAt else { return false }
-            return lastOpenedAt >= Date().addingTimeInterval(-7 * 24 * 60 * 60)
+            return lastOpenedAt >= now.addingTimeInterval(-7 * 24 * 60 * 60)
         case .last30Days:
             guard let lastOpenedAt = profile.lastOpenedAt else { return false }
-            return lastOpenedAt >= Date().addingTimeInterval(-30 * 24 * 60 * 60)
+            return lastOpenedAt >= now.addingTimeInterval(-30 * 24 * 60 * 60)
         case .neverOpened:
             return profile.lastOpenedAt == nil
         }
@@ -573,8 +652,11 @@ struct ContentView: View {
         store.profiles.filter { !$0.hasBeenOpened }.count
     }
 
-    private func matchesOpenedFilter(_ profile: MuseProfile) -> Bool {
-        switch openedFilter {
+    private func matchesOpenedFilter(
+        _ profile: MuseProfile,
+        filter: ProfileOpenedFilter
+    ) -> Bool {
+        switch filter {
         case .all:
             return true
         case .opened:
@@ -711,14 +793,21 @@ struct ContentView: View {
         }
     }
 
-    private func matchesPreviewFilter(_ profile: MuseProfile) -> Bool {
-        switch previewFilter {
+    private func matchesPreviewFilter(
+        _ profile: MuseProfile,
+        filter: ProfilePreviewFilter,
+        revealed: Bool
+    ) -> Bool {
+        let hasVisiblePreview = profile.latestMessagePreview != nil
+            && revealed
+            && !profile.isMessagePreviewHidden
+        switch filter {
         case .all:
             return true
         case .withPreview:
-            return hasVisiblePreview(profile)
+            return hasVisiblePreview
         case .withoutPreview:
-            return !hasVisiblePreview(profile)
+            return !hasVisiblePreview
         }
     }
 
@@ -759,31 +848,107 @@ struct ContentView: View {
     }
 
     private var visibleProfiles: [MuseProfile] {
-        let manualPositions = Dictionary(
-            uniqueKeysWithValues: store.profiles.enumerated().map { ($0.element.id, $0.offset) }
+        let key = visibleProfilesKey
+        if visibleProfilesMemo.key == key {
+            return visibleProfilesMemo.profiles
+        }
+        let computed = computeVisibleProfiles()
+        visibleProfilesMemo.key = key
+        visibleProfilesMemo.profiles = computed
+        return computed
+    }
+
+    private var visibleProfilesKey: VisibleProfilesKey {
+        VisibleProfilesKey(
+            profilesRevision: store.profilesRevision,
+            profileCount: store.profiles.count,
+            selectedGroup: storedSelectedGroup,
+            archivedFilter: storedArchivedFilter,
+            favoriteFilter: storedFavoriteFilter,
+            pinnedFilter: storedPinnedFilter,
+            previewFilter: storedPreviewFilter,
+            areMessagePreviewsRevealed: areMessagePreviewsRevealed,
+            selectedSiteHost: storedSelectedSiteHost,
+            visitedSiteHost: storedVisitedSiteHost,
+            visitedPagesRevision: visitedPageStore.revision,
+            lastOpenedFilter: storedLastOpenedFilter,
+            lastVisitedFilter: storedLastVisitedFilter,
+            visitedPagesFilter: storedVisitedPagesFilter,
+            openedFilter: storedOpenedFilter,
+            noteFilter: noteFilter,
+            quotaFilter: quotaFilter,
+            quotaRangeFilter: quotaRangeFilter,
+            quotaUpdatedFilter: quotaUpdatedFilter,
+            noteTemplateFilter: noteTemplateFilter,
+            noteTemplateTexts: noteTemplates.templates.map(\.text),
+            directChatFilter: directChatFilter,
+            directChatPresenceRevision: directChatPresenceRevision,
+            needsReLoginOnly: needsReLoginOnly,
+            newMessagesOnly: newMessagesOnly,
+            inboxSeenTimestamp: inboxSeenTimestamp,
+            searchText: searchText,
+            sortOrder: storedSortOrder,
+            reverseSort: storedReverseSort,
+            minuteBucket: Int(Date().timeIntervalSince1970 / 60)
         )
+    }
+
+    private func computeVisibleProfiles() -> [MuseProfile] {
+        let profiles = store.profiles
+        let sortOrder = self.sortOrder
+        let reverseSortEnabled = self.reverseSortEnabled
+        let manualPositions: [UUID: Int] = sortOrder == .manual
+            ? Dictionary(
+                uniqueKeysWithValues: profiles.enumerated().map { ($0.element.id, $0.offset) }
+            )
+            : [:]
+        let selectedGroup = self.selectedGroup
+        let archivedFilter = self.archivedFilter
+        let favoriteFilter = self.favoriteFilter
+        let pinnedFilter = self.pinnedFilter
+        let previewFilter = self.previewFilter
+        let noteFilter = self.noteFilter
+        let quotaFilter = self.quotaFilter
+        let quotaRangeFilter = self.quotaRangeFilter
+        let quotaUpdatedFilter = self.quotaUpdatedFilter
+        let noteTemplateFilter = self.noteTemplateFilter
+        let noteTexts = Set(noteTemplates.templates.map(\.text))
+        let visitedPagesFilter = self.visitedPagesFilter
+        let directChatFilter = self.directChatFilter
+        let lastOpenedFilter = self.lastOpenedFilter
+        let openedFilter = self.openedFilter
+        let lastVisitedFilter = self.lastVisitedFilter
+        let needsReLoginOnly = self.needsReLoginOnly
+        let newMessagesOnly = self.newMessagesOnly
+        let revealedPreviews = areMessagePreviewsRevealed
+        let activeSiteHost = self.activeSiteHost
+        let visitedHost = activeVisitedPageSiteHost
         let query = normalizedSearchText
-        return store.profiles
+        let now = Date()
+        let seenAt = inboxSeenDate
+        let visitedStore = VisitedPageStore.shared
+        let history = ChatHistoryDatabase.shared
+        return profiles
             .filter { profile in
                 (archivedFilter == .archived ? profile.isArchived : !profile.isArchived)
                     && (selectedGroup == nil || profile.group == selectedGroup)
                     && (favoriteFilter == .all || profile.isFavorite)
                     && (pinnedFilter == .all || profile.pinnedAt != nil)
                     && (!needsReLoginOnly || profile.needsReLogin)
-                    && (!newMessagesOnly || isNewMessage(profile))
+                    && (!newMessagesOnly || isNewMessage(profile, seenAt: seenAt))
                     && (activeSiteHost == nil || profile.siteHost == activeSiteHost)
-                    && matchesVisitedPageSiteFilter(profile)
-                    && matchesPreviewFilter(profile)
-                    && matchesNoteFilter(profile)
-                    && matchesQuotaFilter(profile)
-                    && matchesQuotaRangeFilter(profile)
-                    && matchesQuotaUpdatedFilter(profile)
-                    && matchesNoteTemplateFilter(profile)
-                    && matchesVisitedPagesFilter(profile)
-                    && matchesDirectChatFilter(profile)
-                    && matchesLastOpenedFilter(profile)
-                    && matchesOpenedFilter(profile)
-                    && matchesLastVisitedFilter(profile)
+                    && matchesVisitedPageSiteFilter(profile, host: visitedHost, store: visitedStore)
+                    && matchesPreviewFilter(profile, filter: previewFilter, revealed: revealedPreviews)
+                    && matchesNoteFilter(profile, filter: noteFilter)
+                    && matchesQuotaFilter(profile, filter: quotaFilter)
+                    && matchesQuotaRangeFilter(profile, filter: quotaRangeFilter)
+                    && matchesQuotaUpdatedFilter(profile, filter: quotaUpdatedFilter, now: now)
+                    && matchesNoteTemplateFilter(profile, filter: noteTemplateFilter, noteTexts: noteTexts)
+                    && matchesVisitedPagesFilter(profile, filter: visitedPagesFilter, store: visitedStore)
+                    && matchesDirectChatFilter(profile, filter: directChatFilter, history: history)
+                    && matchesLastOpenedFilter(profile, filter: lastOpenedFilter, now: now)
+                    && matchesOpenedFilter(profile, filter: openedFilter)
+                    && matchesLastVisitedFilter(profile, filter: lastVisitedFilter, store: visitedStore, now: now)
                     && (query.isEmpty
                         || profile.matchesSearch(query)
                         || matchesCachedMessagePreview(profile, query: query)
@@ -1058,6 +1223,12 @@ struct ContentView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
             MusePagePool.shared.evictAllButActive()
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
+            MusePagePool.shared.evictIdlePages()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .directChatPresenceChanged)) { _ in
+            directChatPresenceRevision &+= 1
+        }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
             handleLeavingApp()
         }
@@ -1252,22 +1423,8 @@ struct ContentView: View {
     }
 
     private func performLaunchTasks() async {
-        Haptics.prepare()
-        realtimeSync.configure(
-            makePayload: { currentSyncPayload() },
-            applyPayload: { payload in applyRealtimePayload(payload) }
-        )
-        realtimeSync.activate()
-        // 上次开着 MCP 服务时，启动回到前台就按开关继续监听。
-        MCPServer.shared.refreshForForeground()
-        RemoteChatBridge.shared.refreshForForeground()
-        Task {
-            try? await Task.sleep(for: .milliseconds(700))
-            withAnimation(.easeOut(duration: 0.25)) {
-                isShowingLaunchSplash = false
-            }
-        }
-        await restoreFromICloudIfNeeded()
+        // 先把页面回调和第一屏需要的状态装好；备份、同步和后台刷新稍后再做，
+        // 这样启动时主线程不用同时扛着磁盘、网络和整页重绘。
         MusePagePool.shared.onPreviewCaptured = { profileID, text in
             store.updateLatestMessagePreview(profileID, text: text)
             LocalNotices.shared.notify(
@@ -1288,10 +1445,7 @@ struct ContentView: View {
         }
         LocalNotices.shared.install()
         LocalNotices.shared.activeProfileID = navigationPath.last
-        authenticateForLockIfNeeded()
         SharedPageInbox.shared.reload()
-        startSyncRetryMonitor()
-        ICloudBackup.refreshAvailability()
         if let notice = store.loadNotice {
             batchFavoriteMessage = notice
             store.loadNotice = nil
@@ -1300,10 +1454,46 @@ struct ContentView: View {
         if let pending = PendingDeepLink.takePending() {
             handleDeepLink(pending)
         }
-        await automaticSyncOnLaunch()
-        MuseQuotaRefresher.shared.refreshIfNeeded(profiles: store.profiles, store: store)
-        DirectRefreshCenter.shared.activate(store: store)
+        authenticateForLockIfNeeded()
         presentPendingSharedPageIfNeeded()
+        Task {
+            try? await Task.sleep(for: .milliseconds(700))
+            withAnimation(.easeOut(duration: 0.25)) {
+                isShowingLaunchSplash = false
+            }
+        }
+
+        // 让第一帧先呈现，再启动长连接、监听与本地网络服务这些不急着这一刻做的事。
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(180))
+            guard !Task.isCancelled else { return }
+            startDeferredLaunchWork()
+        }
+
+        await restoreFromICloudIfNeeded()
+        await automaticSyncOnLaunch()
+        // 额度刷新和直连定时刷新也错开第一帧；回到前台时它们仍照常工作。
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(900))
+            guard !Task.isCancelled else { return }
+            MuseQuotaRefresher.shared.refreshIfNeeded(profiles: store.profiles, store: store)
+            DirectRefreshCenter.shared.activate(store: store)
+        }
+    }
+
+    /// 启动时稍后再做的事：预热触感、实时同步长连接、MCP 与远程聊天监听。
+    private func startDeferredLaunchWork() {
+        Haptics.prepare()
+        realtimeSync.configure(
+            makePayload: { currentSyncPayload() },
+            applyPayload: { payload in applyRealtimePayload(payload) }
+        )
+        realtimeSync.activate()
+        // 上次开着 MCP 服务时，启动回到前台就按开关继续监听。
+        MCPServer.shared.refreshForForeground()
+        RemoteChatBridge.shared.refreshForForeground()
+        startSyncRetryMonitor()
+        ICloudBackup.refreshAvailability()
     }
 
     /// 从 Safari 分享扩展回到 App 后，有待处理的网页就弹出来让用户选择保存到笔记或发给群聊。
@@ -1331,7 +1521,8 @@ struct ContentView: View {
     /// Leaving the app either locks at once or starts the chosen delay; a delay keeps
     /// the list unlocked until its time has passed.
     private func handleLeavingApp() {
-        saveToICloud()
+        saveToICloudImmediately()
+        store.flushPendingSaves()
         DirectRefreshCenter.shared.deactivate()
         realtimeSync.pause()
         // 离开 App 前先停掉 MCP 服务；开关保留着，回来再开。
@@ -1636,12 +1827,7 @@ struct ContentView: View {
         actions.openNotebook = { isShowingNotebook = true }
         actions.openEncryptedBackup = { beginEncryptedBackupExport() }
         actions.openICloudBackup = {
-            saveToICloud()
-            if ICloudBackup.isAvailable {
-                batchFavoriteMessage = "已备份到 iCloud"
-            } else {
-                batchFavoriteMessage = KeychainBackup.load() != nil ? "已备份到本机钥匙串" : "备份失败"
-            }
+            backupToICloudNow()
         }
         actions.openSync = { isShowingSyncSheet = true }
         actions.openWebDAV = { isShowingWebDAV = true }
@@ -3820,14 +4006,7 @@ struct ContentView: View {
             },
             onOpenSync: { runAfterOptionsDismiss { isShowingSyncSheet = true } },
             onBackupToICloud: {
-                saveToICloud()
-                if ICloudBackup.isAvailable {
-                    batchFavoriteMessage = "已备份到 iCloud"
-                } else {
-                    batchFavoriteMessage = KeychainBackup.load() != nil
-                        ? "已备份到本机钥匙串"
-                        : "备份失败"
-                }
+                backupToICloudNow()
                 isShowingProfileOptions = false
             },
             onRestoreFromICloud: {
@@ -4993,25 +5172,84 @@ struct ContentView: View {
         return message
     }
 
+    /// 日常改动后稍等片刻再备份，短时间内的多次改动合并成一次；编码与写盘都在后台。
     private func saveToICloud() {
+        scheduleLocalBackup(afterMilliseconds: 200)
+    }
+
+    /// 离开前台时不等合并延迟，立刻把最新一份交给后台写。
+    private func saveToICloudImmediately() {
+        scheduleLocalBackup(afterMilliseconds: nil)
+    }
+
+    private func scheduleLocalBackup(afterMilliseconds delay: UInt64?) {
+        guard !store.isLoadDeferred else { return }
+        cloudBackupTask?.cancel()
+        cloudBackupTask = Task { @MainActor in
+            if let delay {
+                try? await Task.sleep(nanoseconds: delay * 1_000_000)
+                guard !Task.isCancelled else { return }
+            }
+            let outcome = await performLocalBackup()
+            guard !Task.isCancelled else { return }
+            cloudBackupTask = nil
+            applyLocalBackupOutcome(outcome)
+        }
+    }
+
+    /// 把账号资料、设置和最近访问一起编码后写到 iCloud（不可用时退回本机钥匙串）。
+    /// 这些都在后台线程做，主线程只先取一份值类型快照。
+    private func performLocalBackup() async -> (cloud: Bool, keychain: Bool) {
+        guard !store.isLoadDeferred else { return (false, false) }
         // A list that could not be read yet is never backed up as empty over a
         // good copy, either in iCloud or in the keychain.
-        guard !store.isLoadDeferred else { return }
-        let visitedPages = VisitedPageStore.shared.pagesByProfileID(for: store.profiles)
-        let savedToCloud = ICloudBackup.save(
-            profiles: store.profiles,
-            settings: currentAppSettingsBackup,
-            visitedPages: visitedPages
-        )
-        if !savedToCloud {
-            let savedToKeychain = KeychainBackup.save(
-                profiles: store.profiles,
-                settings: currentAppSettingsBackup,
+        let profiles = store.profiles
+        let settings = currentAppSettingsBackup
+        let visitedPages = VisitedPageStore.shared.pagesByProfileID(for: profiles)
+        return await Task.detached(priority: .utility) { () -> (cloud: Bool, keychain: Bool) in
+            let savedToCloud = ICloudBackup.save(
+                profiles: profiles,
+                settings: settings,
                 visitedPages: visitedPages
             )
-            keychainBackupFailed = !savedToKeychain
-        } else {
+            if savedToCloud {
+                return (cloud: true, keychain: false)
+            }
+            let savedToKeychain = KeychainBackup.save(
+                profiles: profiles,
+                settings: settings,
+                visitedPages: visitedPages
+            )
+            return (cloud: false, keychain: savedToKeychain)
+        }.value
+    }
+
+    private func applyLocalBackupOutcome(_ outcome: (cloud: Bool, keychain: Bool)) {
+        if outcome.cloud {
             keychainBackupFailed = false
+        } else {
+            keychainBackupFailed = !outcome.keychain
+        }
+    }
+
+    /// 用户点「备份」时立刻做一次，完成后按真实结果提示。
+    private func backupToICloudNow() {
+        guard !store.isLoadDeferred else {
+            batchFavoriteMessage = "备份失败"
+            return
+        }
+        cloudBackupTask?.cancel()
+        cloudBackupTask = nil
+        Task { @MainActor in
+            let outcome = await performLocalBackup()
+            applyLocalBackupOutcome(outcome)
+            if outcome.cloud {
+                batchFavoriteMessage = "已备份到 iCloud"
+            } else if outcome.keychain {
+                batchFavoriteMessage = "已备份到本机钥匙串"
+            } else {
+                batchFavoriteMessage = "备份失败"
+            }
         }
     }
 

@@ -21,7 +21,7 @@ enum SyncClient {
         let error: String
     }
 
-    struct Payload: Codable {
+    struct Payload: Codable, Sendable {
         let accounts: [MuseProfile]
         let settings: AppSettingsBackup?
         let v: Int = 1

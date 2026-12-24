@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 
 /// The app's list settings carried by a backup. Every field is optional so older
 /// backups without settings still decode and leave the current settings as they are.
-struct AppSettingsBackup: Codable {
+struct AppSettingsBackup: Codable, Sendable {
     let isGroupingByWorkspace: Bool?
     let listLayout: String?
     let previewLength: Int?

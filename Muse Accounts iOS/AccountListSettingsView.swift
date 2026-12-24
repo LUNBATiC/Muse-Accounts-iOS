@@ -65,7 +65,7 @@ struct AccountListSettingsView: View {
     @State private var isShowingLockBackgroundError = false
 
     @ObservedObject private var visitedPageStore = VisitedPageStore.shared
-    @ObservedObject private var chatHistory = ChatHistoryDatabase.shared
+    @State private var directChatPresenceRevision = 0
     @AppStorage("muse-accounts:ios:compact-cards:v1") private var usesCompactCards = false
     @AppStorage("muse-accounts:ios:background-intensity:v1") private var backgroundIntensity = 0.5
     @State private var isShowingClearPreviewsConfirmation = false
@@ -324,7 +324,10 @@ struct AccountListSettingsView: View {
 
     /// Accounts that currently have local direct-chat messages, in list order.
     private var accountsWithDirectChat: [MuseProfile] {
-        accountProfiles.filter { chatHistory.hasDirectMessages(profileID: $0.id) }
+        _ = directChatPresenceRevision
+        return accountProfiles.filter {
+            ChatHistoryDatabase.shared.hasDirectMessages(profileID: $0.id)
+        }
     }
 
     /// Every account's local direct-chat messages, one block per account: the
@@ -333,7 +336,7 @@ struct AccountListSettingsView: View {
     /// replies are left out, and accounts with no saved messages are skipped.
     private var allDirectChatText: String {
         accountsWithDirectChat.compactMap { profile -> String? in
-            let lines = chatHistory.allDirectMessages(profileID: profile.id).compactMap { message -> String? in
+            let lines = ChatHistoryDatabase.shared.allDirectMessages(profileID: profile.id).compactMap { message -> String? in
                 let text = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !text.isEmpty else { return nil }
                 let flattened = text
@@ -731,6 +734,9 @@ struct AccountListSettingsView: View {
                       let limit = retention.limit else { return }
                 ChatHistoryDatabase.shared.trimDirectMessages(keeping: limit)
             }
+            .onReceive(NotificationCenter.default.publisher(for: .directChatPresenceChanged)) { _ in
+                directChatPresenceRevision &+= 1
+            }
             .alert("无法设置锁定背景", isPresented: $isShowingLockBackgroundError) {
                 Button("好", role: .cancel) {}
             } message: {
@@ -909,12 +915,12 @@ struct AccountListSettingsView: View {
                 Text("只删除本机保存的历史文字；账号、备注、资料、设置、缓存的消息预览和 Muse 会话都会保留。")
             }
             .confirmationDialog(
-                "清除全部 \(chatHistory.directMessageAccountCount) 个账号的直连对话？",
+                "清除全部 \(ChatHistoryDatabase.shared.directMessageAccountCount) 个账号的直连对话？",
                 isPresented: $isShowingClearDirectChatConfirmation,
                 titleVisibility: .visible
             ) {
                 Button("清除直连对话", role: .destructive) {
-                    chatHistory.clearAllDirectMessages()
+                    ChatHistoryDatabase.shared.clearAllDirectMessages()
                 }
                 Button("取消", role: .cancel) {}
             } message: {
@@ -1253,12 +1259,12 @@ struct AccountListSettingsView: View {
             } label: {
                 Label("清除全部直连对话", systemImage: "eraser")
             }
-            .disabled(chatHistory.directMessageAccountCount == 0)
+            .disabled(ChatHistoryDatabase.shared.directMessageAccountCount == 0)
         } header: {
             Text("直连对话")
         } footer: {
             Text("选择后只清理每个账号较早的多余本地对话记录，保留最近的消息、已保存的附件文件、账号资料与 Muse 会话；没有记录时不会改动。")
-            Text("本机一共保存了 \(chatHistory.totalDirectMessageCount) 条直连对话消息，有 \(chatHistory.directMessageAccountCount) 个账号保存了记录。")
+            Text("本机一共保存了 \(ChatHistoryDatabase.shared.totalDirectMessageCount) 条直连对话消息，有 \(ChatHistoryDatabase.shared.directMessageAccountCount) 个账号保存了记录。")
         }
     }
 
